@@ -14,29 +14,31 @@ export const dataModelGraphKey = (workspace: string, template: string, schema?: 
 const NODE_WIDTH = 150;
 const NODE_HEIGHT = 40;
 
+// DependencyGraph already draws the node box; this only fills it.
 const SchemaNode = ({ data }: { data: SchemaNodeData }) => (
-  <div
-    title={data.name}
-    style={{
-      width: NODE_WIDTH,
-      height: NODE_HEIGHT,
-      boxSizing: 'border-box',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      padding: '0 8px',
-      borderRadius: 6,
-      border: `${data.focused ? 2 : 1}px ${data.kind === 'schema' ? 'solid' : 'dashed'} ${data.color ?? 'var(--cmp-border, #888)'}`,
-      background: 'var(--cmp-bg, transparent)',
-      fontSize: 13,
-      fontWeight: data.focused ? 600 : 400,
-      overflow: 'hidden',
-      textOverflow: 'ellipsis',
-      whiteSpace: 'nowrap'
-    }}
-  >
-    {data.name}
-  </div>
+  <>
+    <span
+      style={{
+        flex: 'none',
+        width: 10,
+        height: 10,
+        borderRadius: 3,
+        background: data.color ?? 'var(--base-fg-dimmed)'
+      }}
+    />
+    <span
+      title={data.name}
+      style={{
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+        fontWeight: data.focused ? 600 : 400,
+        fontStyle: data.kind === 'schema' ? 'normal' : 'italic'
+      }}
+    >
+      {data.name}
+    </span>
+  </>
 );
 
 export const SchemaRelationDiagram = ({ config }: { config: SchemaRelationDiagramConfig }) => {
