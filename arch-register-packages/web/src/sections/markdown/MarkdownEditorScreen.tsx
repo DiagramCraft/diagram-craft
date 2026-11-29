@@ -359,6 +359,8 @@ export const MarkdownEditorScreen = () => {
           historyMode={historyMode}
           compareMode={compareMode}
           updatedLabel={updatedLabel}
+          presentSlide={isDraft ? undefined : search.present}
+          onPresentChange={(slide, replace) => updateSearch({ present: slide }, replace)}
           dialogs={<MarkdownEditorDialogs fileName={file?.name ?? ''} controller={controller} />}
         />
       </MarkdownDiagramSessionContext.Provider>

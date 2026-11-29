@@ -1,0 +1,134 @@
+.root {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  background: var(--base-bg);
+  color: var(--base-fg);
+}
+
+.progress {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 3px;
+  background: var(--accent-bg, var(--base-fg));
+  transition: width 0.2s ease;
+  z-index: 2;
+}
+
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.slideScroll {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  display: flex;
+  padding: 48px 72px 72px;
+}
+
+.slide {
+  composes: articleTypography from "../articleTypography.module.css";
+  width: 100%;
+  max-width: 1000px;
+  margin: auto;
+}
+
+/* Narrow edge click zones; kept thin so they never cover interactive widgets */
+.zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 56px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  z-index: 1;
+}
+
+.zone:disabled {
+  cursor: default;
+}
+
+.zonePrev {
+  left: 0;
+}
+
+.zoneNext {
+  right: 0;
+}
+
+.controls {
+  position: absolute;
+  right: 16px;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  opacity: 0.55;
+  transition: opacity 0.15s ease;
+  z-index: 3;
+}
+
+.controls:hover,
+.controls:focus-within {
+  opacity: 1;
+}
+
+.indicator {
+  min-width: 56px;
+  text-align: center;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--base-fg-secondary);
+}
+
+.overview {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  overflow-y: auto;
+  padding: 64px 12vw;
+  background: var(--base-bg);
+}
+
+.overviewList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.overviewItem,
+.overviewItemActive {
+  display: flex;
+  gap: 14px;
+  align-items: baseline;
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid var(--panel-border);
+  border-radius: var(--r-md);
+  background: var(--cmp-bg);
+  color: var(--base-fg);
+  font-size: 16px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.overviewItemActive {
+  border-color: var(--base-fg);
+}
+
+.overviewNumber {
+  min-width: 28px;
+  color: var(--base-fg-secondary);
+  font-variant-numeric: tabular-nums;
+}
