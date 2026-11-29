@@ -693,7 +693,8 @@ const exportContentNodes = async (
       type: node.type,
       size_bytes: node.size_bytes,
       is_template: node.is_template,
-      is_workspace_template: node.is_workspace_template
+      is_workspace_template: node.is_workspace_template,
+      is_folder_default: node.is_folder_default ?? false
     };
 
     // Add content file references and read actual content if requested

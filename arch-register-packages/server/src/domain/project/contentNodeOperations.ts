@@ -19,13 +19,15 @@ import {
   contentParentId,
   ENTITY_SCOPE,
   PROJECT_SCOPE,
+  resolveContentScopeForNode,
   WORKSPACE_SCOPE,
   type ContentScopeResolver
 } from './contentScope';
 import {
   projectDbErrorMessages,
   requireNonProjectContentAccess,
-  assertContentPathWritable
+  assertContentPathWritable,
+  assertContentNodeWritable
 } from './projectOperationHelpers';
 
 const listScopedContentNodes = async (
@@ -260,4 +262,60 @@ export const createWorkspaceFolder = async (
     event,
     'Failed to create workspace folder'
   );
+};
+
+export const setFolderDefaultPage = async (
+  db: DatabaseAdapter,
+  workspace: string,
+  fileId: string,
+  isFolderDefault: boolean,
+  event: AuthenticatedEvent
+): Promise<ProjectFile> => {
+  return runAuthorizedOperation({
+    db: db,
+    event: event,
+    scope: { kind: 'workspace', workspace: workspace },
+    fallback: 'Failed to update folder default page',
+    dbErrorMessages: projectDbErrorMessages,
+    operation: async ({ ws, authCtx }) => {
+      const node = await db.project.contentNodes.getAnyContentNodeById(ws, fileId);
+      httpAssert.present(node, { status: 404, message: `File '${fileId}' not found` });
+      const resolved = await resolveContentScopeForNode(db, ws, authCtx, node, 'edit');
+      assertContentNodeWritable(node);
+      httpAssert.true(node.type === 'markdown', {
+        status: 400,
+        message: 'Only wiki pages can be a folder default page'
+      });
+      httpAssert.true(node.parent_id !== null, {
+        status: 400,
+        message: 'Only pages inside a folder can be a folder default page'
+      });
+
+      if (node.is_folder_default !== isFolderDefault) {
+        await db.project.contentNodes.setContentNodeFolderDefault(
+          ws,
+          node.id,
+          isFolderDefault,
+          new Date()
+        );
+        await logAudit(db, {
+          userId: authCtx.userId,
+          workspace: ws,
+          operation: 'update',
+          entityType: 'content_node',
+          entityId: node.id,
+          entityName: node.path,
+          changes: {
+            old: { is_folder_default: node.is_folder_default },
+            new: { is_folder_default: isFolderDefault }
+          },
+          metadata: { ...resolved.auditMetadata, path: node.path }
+        });
+      }
+
+      const updated = await db.project.contentNodes.getAnyContentNodeById(ws, node.id);
+      if (resolved.kind === 'project') updated!.project_public_id = resolved.projectPublicId;
+      return toApiProjectFile(updated!);
+    }
+  });
 };

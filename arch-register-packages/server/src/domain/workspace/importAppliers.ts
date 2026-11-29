@@ -1495,6 +1495,9 @@ export const importContentNodes = async (
           created_byIfNew: null,
           updated_by: authCtx.userId
         } satisfies ContentNodeDbUpsert);
+        if (node.is_folder_default && node.type === 'markdown' && parentId) {
+          await tx.project.contentNodes.setContentNodeFolderDefault(workspace, row.id, true, now);
+        }
         if (node.type !== 'folder') {
           if (projectId) {
             await tx.project.contentNodes.updateContentNodeDerivedData(

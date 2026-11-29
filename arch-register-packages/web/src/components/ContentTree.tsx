@@ -8,6 +8,7 @@ import {
   TbFolder,
   TbFolderOpen,
   TbFolderSymlink,
+  TbHome,
   TbPencil,
   TbPlus,
   TbTrash,
@@ -199,6 +200,7 @@ export const ContentTree = forwardRef<ContentTreeHandle, Props>(function Content
       depth={depth}
       icon={getFileNodeIcon(file.type, 13, file.original_filename ?? file.name)}
       label={file.original_filename ?? file.name}
+      trailing={file.is_folder_default ? <TbHome size={11} /> : undefined}
       active={file.id === activeFileId}
       onClick={() => (file.type === 'file' ? onDownload(file) : onFileClick(file))}
       onContextMenu={
@@ -237,7 +239,9 @@ export const ContentTree = forwardRef<ContentTreeHandle, Props>(function Content
           onExpand={() => toggle(node.path)}
           onClick={() => {
             expand(node.path);
-            onFolderClick(node.path);
+            const defaultPage = node.files.find(f => f.is_folder_default);
+            if (defaultPage) onFileClick(defaultPage);
+            else onFolderClick(node.path);
           }}
           onContextMenu={
             node.read_only

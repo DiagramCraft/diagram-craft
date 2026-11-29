@@ -102,6 +102,7 @@ export const toApiProjectFile = (file: InternalProjectFile): ProjectFile => ({
   unresolved_comment_count: file.unresolved_comment_count,
   is_template: file.is_template,
   is_workspace_template: file.is_workspace_template,
+  is_folder_default: file.is_folder_default ?? false,
   preview_svg: file.preview_svg,
   created_at: file.created_at.toISOString(),
   updated_at: file.updated_at.toISOString(),

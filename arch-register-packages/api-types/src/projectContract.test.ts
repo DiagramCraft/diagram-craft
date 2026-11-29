@@ -17,6 +17,7 @@ const expectedProjectOperations = [
   'deleteFile',
   'cloneFile',
   'relocateFile',
+  'setFolderDefaultPage',
   'updateTemplateStatus',
   'listEntities',
   'listEntityProjects',
@@ -93,7 +94,7 @@ describe('document AI action test contract', () => {
 describe('project contract composition', () => {
   it('keeps every focused project operation in the public router', () => {
     expect(Object.keys(projectContract.projects)).toEqual(expectedProjectOperations);
-    expect(Object.keys(projectContract.projects)).toHaveLength(60);
+    expect(Object.keys(projectContract.projects)).toHaveLength(61);
   });
 
   it('retains the complete document discovery fragment', () => {

@@ -33,6 +33,10 @@ export const projectFileSchema = z.object({
     .boolean()
     .optional()
     .describe('Whether the file is a workspace-level template'),
+  is_folder_default: z
+    .boolean()
+    .optional()
+    .describe('Whether the page opens when its folder is clicked'),
   preview_svg: z.string().nullable().optional().describe('SVG preview of the file (for diagrams)'),
   created_at: z.string().describe('ISO 8601 creation timestamp'),
   updated_at: z.string().describe('ISO 8601 last update timestamp'),
@@ -236,6 +240,27 @@ const projectContentProjectContract = {
         params: wsAndId,
         query: z.object({ path: z.string().describe('Current file path') }),
         body: z.object({ newPath: z.string().describe('New file path') })
+      })
+    )
+    .output(projectFileSchema),
+  setFolderDefaultPage: oc
+    .route({
+      method: 'PUT',
+      path: '/{workspace}/content/{fileId}/folder-default',
+      inputStructure: 'detailed',
+      summary: 'Set folder default page',
+      description:
+        'Marks a wiki page as the default page of its folder, replacing any previous default.',
+      tags: ['Projects']
+    })
+    .input(
+      z.object({
+        params: z.object({ workspace: z.string(), fileId: z.string() }),
+        body: z.object({
+          is_folder_default: z
+            .boolean()
+            .describe('Whether the page opens when its folder is clicked')
+        })
       })
     )
     .output(projectFileSchema),

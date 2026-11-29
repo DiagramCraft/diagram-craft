@@ -206,6 +206,33 @@ export class PostgresContentNodeDatabase
     }
   }
 
+  async setContentNodeFolderDefault(
+    workspace: string,
+    nodeId: string,
+    isFolderDefault: boolean,
+    updated_at: Date
+  ) {
+    try {
+      await this.sql.begin(async tx => {
+        if (isFolderDefault) {
+          await tx`
+            UPDATE content_node
+            SET is_folder_default = FALSE, updated_at = ${updated_at}
+            WHERE workspace = ${workspace} AND is_folder_default AND id <> ${nodeId}
+              AND parent_id = (SELECT parent_id FROM content_node WHERE workspace = ${workspace} AND id = ${nodeId})
+          `;
+        }
+        await tx`
+          UPDATE content_node
+          SET is_folder_default = ${isFolderDefault}, updated_at = ${updated_at}
+          WHERE workspace = ${workspace} AND id = ${nodeId}
+        `;
+      });
+    } catch (error) {
+      return normalizePostgresError(error);
+    }
+  }
+
   async upsertContentMetadata(input: {
     workspace: string;
     node_id: string;
@@ -406,7 +433,8 @@ export class PostgresContentNodeDatabase
     try {
       await this.sql`
         UPDATE content_node
-        SET parent_id = ${input.parent_id}, path = ${input.path}, name = ${input.name},
+        SET is_folder_default = CASE WHEN parent_id IS NOT DISTINCT FROM ${input.parent_id}::uuid THEN is_folder_default ELSE FALSE END,
+            parent_id = ${input.parent_id}, path = ${input.path}, name = ${input.name},
             original_filename = ${input.original_filename}, size_bytes = ${input.size_bytes},
             comment_count = ${input.comment_count},
             unresolved_comment_count = ${input.unresolved_comment_count},

@@ -15,6 +15,7 @@ import {
   listEntityContentNodes,
   listProjectFiles,
   listWorkspaceContentNodes,
+  setFolderDefaultPage,
   updateTemplateStatus
 } from './contentNodeOperations';
 import {
@@ -138,6 +139,17 @@ export const projectContentHandlers = {
       context.event
     );
   }),
+  setFolderDefaultPage: projectRouter.projects.setFolderDefaultPage.handler(
+    async ({ input, context }) => {
+      return await setFolderDefaultPage(
+        context.db,
+        input.params.workspace,
+        input.params.fileId,
+        input.body.is_folder_default,
+        context.event
+      );
+    }
+  ),
   updateTemplateStatus: projectRouter.projects.updateTemplateStatus.handler(
     async ({ input, context }) => {
       return await updateTemplateStatus(

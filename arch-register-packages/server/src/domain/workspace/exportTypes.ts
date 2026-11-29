@@ -228,6 +228,7 @@ export type ExportContentNode = {
   size_bytes: number;
   is_template: boolean;
   is_workspace_template: boolean;
+  is_folder_default?: boolean;
   content_file?: string;
   preview_file?: string;
 };

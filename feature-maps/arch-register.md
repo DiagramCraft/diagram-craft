@@ -1278,6 +1278,9 @@
           Backlinks under "Linked in text".
           Pages have readable URLs based on their path (for example `…/wiki/standards/api-design-guide`); older
           id-based links keep working and redirect to the path URL.
+          A wiki page can be marked as its folder's default page (one per folder, in workspace, project and entity
+          content); clicking the folder in the content tree then opens that page, and "Show folder contents" on the
+          page shows the plain folder listing. Moving the page to another folder clears the mark.
 
         - @id:ar.projects.revisions Users can inspect, create, restore, and validate revisions for supported project and
           workspace documents.
