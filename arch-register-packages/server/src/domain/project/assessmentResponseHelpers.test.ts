@@ -353,4 +353,34 @@ describe('buildAssessmentResultsCsvData', () => {
 
     expect(result.rows).toHaveLength(1);
   });
+
+  it('evaluates _completeness against the entity value for scope membership', () => {
+    const gte = makeAssessment({
+      scope_conditions: [{ fieldId: '_completeness', op: 'gte', value: 50 }]
+    });
+    expect(isEntityInAssessmentScope(makeEntity({ completeness: 80 }), gte)).toBe(true);
+    expect(isEntityInAssessmentScope(makeEntity({ completeness: 20 }), gte)).toBe(false);
+  });
+
+  it('uses caller-visible completeness when an auth context is supplied', () => {
+    const authCtx = buildAuthorizationContext({
+      userId: 'user-1',
+      globalRoles: [],
+      workspaceRole: null,
+      workspaceCapabilityCeiling: ['content.view'],
+      teamAssignments: [],
+      schemas: [],
+      entities: [],
+      grants: []
+    });
+    const schema = { id: 'schema-service', fields: [], groups: [] } as unknown as SchemaDbResult;
+    const assessment = makeAssessment({
+      scope_conditions: [{ fieldId: '_completeness', op: 'gte', value: 100 }]
+    });
+    // description, owner and lifecycle all filled and no expected fields -> 100
+    const entity = makeEntity({ description: 'd', lifecycle: 'live', completeness: 0 });
+    expect(isEntityInAssessmentScope(entity, assessment, { authCtx, schemas: [schema] })).toBe(
+      true
+    );
+  });
 });

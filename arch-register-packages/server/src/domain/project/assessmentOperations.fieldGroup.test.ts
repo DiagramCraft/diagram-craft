@@ -193,4 +193,52 @@ describe('assessment scope condition operations', () => {
     expect(db.project.assessments.createAssessment).not.toHaveBeenCalled();
     expect(db.project.assessments.updateAssessment).not.toHaveBeenCalled();
   });
+
+  it('clears stale conditions when an empty list is submitted', async () => {
+    setAuthContext(makeAuthContext('admin'));
+    const db = makeDb(makeAssessment([unknownCondition]));
+
+    await expect(
+      updateAssessment(db, 'ws-1', 'assessment-1', { ...updateBody, scope_conditions: [] }, event)
+    ).resolves.toMatchObject({ scope_conditions: [] });
+  });
+
+  it('preserves hidden protected conditions when an empty list is submitted', async () => {
+    setAuthContext(makeAuthContext('none'));
+    const db = makeDb(makeAssessment([condition]));
+
+    await updateAssessment(
+      db,
+      'ws-1',
+      'assessment-1',
+      { ...updateBody, scope_conditions: [] },
+      event
+    );
+
+    expect(db.project.assessments.updateAssessment).toHaveBeenCalledWith(
+      'ws-1',
+      'project-1',
+      'assessment-1',
+      expect.objectContaining({ scope_conditions: [condition] })
+    );
+  });
+
+  it('rejects a scope-only update that would invalidate retained conditions', async () => {
+    setAuthContext(makeAuthContext('admin'));
+    const otherSchema = { id: 'schema-other', fields: [], groups: [] } as never;
+    const db = makeDb(makeAssessment([condition]));
+    vi.mocked(db.catalog.listSchemas).mockResolvedValue([schema, otherSchema]);
+
+    const { scope_conditions: _omit, ...scopeOnly } = updateBody;
+    await expect(
+      updateAssessment(
+        db,
+        'ws-1',
+        'assessment-1',
+        { ...scopeOnly, scope: ['schema-service', 'schema-other'] } as UpdateAssessmentRequest,
+        event
+      )
+    ).rejects.toMatchObject({ status: 403 });
+    expect(db.project.assessments.updateAssessment).not.toHaveBeenCalled();
+  });
 });

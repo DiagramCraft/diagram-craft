@@ -45,6 +45,22 @@ const conditionIsRestricted = (
   );
 };
 
+// A condition is stale when it references a custom field that no longer exists in one of the
+// (resolvable) scoped schemas. Stale conditions are not protected by any field group, so an
+// authorized editor may remove them.
+const conditionIsStale = (
+  condition: FilterCondition,
+  scope: string[],
+  schemas: SchemaDbResult[]
+): boolean => {
+  if (ASSESSMENT_SCOPE_BUILTIN_FIELD_IDS.has(condition.fieldId)) return false;
+  const scopedSchemas = scope.map(schemaId => schemas.find(schema => schema.id === schemaId));
+  if (scopedSchemas.length === 0 || scopedSchemas.some(schema => schema == null)) return false;
+  return scopedSchemas.some(
+    schema => !schema!.fields.some(field => field.id === condition.fieldId)
+  );
+};
+
 export const restrictedAssessmentScopeConditions = (
   assessment: Pick<AssessmentDbResult, 'scope' | 'scope_conditions'>,
   schemas: SchemaDbResult[],
@@ -86,11 +102,17 @@ export const mergeVisibleAssessmentScopeConditions = (
   authCtx: WorkspaceAuthorizationContext
 ): FilterCondition[] => [
   ...requestedConditions,
-  ...restrictedAssessmentScopeConditions(existing, schemas, authCtx)
+  // Stale conditions are dropped; only permission-protected predicates are preserved
+  ...restrictedAssessmentScopeConditions(existing, schemas, authCtx).filter(
+    condition => !conditionIsStale(condition, existing.scope, schemas)
+  )
 ];
 
 export const assessmentScopeHasRestrictedConditions = (
   assessment: Pick<AssessmentDbResult, 'scope' | 'scope_conditions'>,
   schemas: SchemaDbResult[],
   authCtx: WorkspaceAuthorizationContext | null
-): boolean => restrictedAssessmentScopeConditions(assessment, schemas, authCtx).length > 0;
+): boolean =>
+  assessment.scope_conditions.some(condition =>
+    conditionIsRestricted(condition, assessment.scope, schemas, authCtx)
+  );

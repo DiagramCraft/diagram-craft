@@ -38,7 +38,8 @@ import { materializeDerivedFields } from '../derived/derivedFields';
 import {
   assessmentScopeHasRestrictedConditions,
   assertAssessmentScopeConditionsAuthorized,
-  mergeVisibleAssessmentScopeConditions
+  mergeVisibleAssessmentScopeConditions,
+  visibleAssessmentScopeConditions
 } from './assessmentScopeAccess';
 
 export {
@@ -94,13 +95,15 @@ const getAssessmentStats = async (
     entities ? Promise.resolve(entities) : listAllCatalogEntities(db, ws),
     getTeamAcknowledgeStatus(db, ws, row)
   ]);
+  const hasRestrictedConditions = assessmentScopeHasRestrictedConditions(row, schemas, authCtx);
   const scopedEntityIds = new Set(
     scopedEntities
-      .filter(entity => isEntityInAssessmentScope(entity, row, { authCtx, schemas }))
+      .filter(entity =>
+        isEntityInAssessmentScope(entity, row, { authCtx, schemas, hasRestrictedConditions })
+      )
       .map(entity => entity.id)
   );
   const scopedResponses = responses.filter(response => scopedEntityIds.has(response.entity_id));
-  const hasRestrictedConditions = assessmentScopeHasRestrictedConditions(row, schemas, authCtx);
   return {
     response_count: hasRestrictedConditions ? 0 : responses.length,
     completed_entity_count: countCompletedEntities(scopedResponses, row),
@@ -292,6 +295,14 @@ export const updateAssessment = async (
         assertAssessmentScopeConditionsAuthorized(
           requestedScope,
           body.scope_conditions,
+          schemas,
+          authCtx
+        );
+      } else if (Array.isArray(body.scope)) {
+        // A scope change must not leave retained conditions invalid for the new scope
+        assertAssessmentScopeConditionsAuthorized(
+          requestedScope,
+          visibleAssessmentScopeConditions(existing, schemas, authCtx),
           schemas,
           authCtx
         );
