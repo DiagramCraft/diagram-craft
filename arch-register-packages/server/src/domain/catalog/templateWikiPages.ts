@@ -72,7 +72,7 @@ const bold = (names: string[]): string => names.map(n => `**${n}**`).join(' or '
 const endpointNames = (refs: SymbolicReference[] | 'any', template: SchemaTemplate): string[] =>
   refs === 'any' ? ['any schema'] : refs.map(ref => schemaName(ref, template));
 
-const cardinality = (min: number, max: number): string => {
+export const cardinality = (min: number, max: number): string => {
   if (max === 1) return min >= 1 ? 'exactly one' : 'at most one';
   if (max < 0) return min >= 1 ? 'one or more' : 'any number of';
   return min === max ? `exactly ${min}` : `${min} to ${max}`;
@@ -167,7 +167,14 @@ const relationshipsSection = (template: SchemaTemplate, schema: TemplateSchema):
   list('Structure', [...outgoing, ...composedOf]);
   list('Referenced by', referencedBy);
   list('Relations to other entities', typed);
-  return lines.length > 0 ? ['## Relationships', '', ...lines] : [];
+  if (lines.length === 0) return [];
+  return [
+    '## Relationships',
+    '',
+    `<SchemaRelationDiagram template="${template.id}" schema="${schema.symId}" />`,
+    '',
+    ...lines
+  ];
 };
 
 const fieldTypeLabel = (field: SymbolicField, template: SchemaTemplate): string => {
@@ -241,6 +248,10 @@ const overviewPage = (template: SchemaTemplate): string => {
       lines.push(`- [${schema.name}](./${schema.symId}) — ${schema.description}`);
     }
     lines.push('');
+  }
+
+  if (template.schemas.length > 0) {
+    lines.push(`<SchemaRelationDiagram template="${template.id}" />`, '');
   }
 
   const structure = template.schemas.flatMap(schema =>

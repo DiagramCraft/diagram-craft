@@ -16,6 +16,8 @@ import {
   buildProjectTemplatesResponse,
   type ProjectWithFiles
 } from './templateHelpers';
+import { SCHEMA_TEMPLATES } from './schemaTemplates';
+import { buildTemplateSchemaGraph } from './templateSchemaGraph';
 import type {
   SerializedDiagram,
   SerializedDiagramDocument
@@ -93,6 +95,33 @@ const parseTemplateDiagramDocument = (
   }
 
   return parsed as SerializedDiagramDocument;
+};
+
+export const getDataModelGraph = async (
+  db: DatabaseAdapter,
+  workspace: string,
+  templateId: string,
+  schemaSymId: string | undefined,
+  event: AuthenticatedEvent
+): Promise<ReturnType<typeof buildTemplateSchemaGraph>> => {
+  return runAuthorizedOperation({
+    db: db,
+    event: event,
+    scope: { kind: 'workspace', workspace: workspace },
+    fallback: 'Failed to retrieve data model graph',
+    dbErrorMessages,
+    operation: async () => {
+      const template = SCHEMA_TEMPLATES.find(t => t.id === templateId);
+      httpAssert.present(template, { status: 404, message: `Template '${templateId}' not found` });
+      if (schemaSymId !== undefined) {
+        httpAssert.present(
+          template.schemas.find(s => s.symId === schemaSymId),
+          { status: 404, message: `Schema '${schemaSymId}' not found in template '${templateId}'` }
+        );
+      }
+      return buildTemplateSchemaGraph(template, { focusSymId: schemaSymId });
+    }
+  });
 };
 
 export const listAllTemplates = async (
