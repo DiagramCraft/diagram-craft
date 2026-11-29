@@ -5,6 +5,7 @@ import { MarkdownEditorPane } from './MarkdownEditorPane';
 import { MarkdownHistoryPanel } from './MarkdownHistoryPanel';
 import { MarkdownPropertiesPanel } from './MarkdownPropertiesPanel';
 import { AiActionResultPanel } from './AiActionResultPanel';
+import { SlideShow } from './present/SlideShow';
 import type { MarkdownEditorController } from './useMarkdownEditorController';
 import styles from './MarkdownEditorScreen.module.css';
 import type { MarkdownRevisionSummary } from '@arch-register/api-types/projectMarkdownContract';
@@ -30,6 +31,9 @@ export type MarkdownEditorContentProps = {
   compareMode: 'to-current' | 'changes-in-version';
   updatedLabel: string | null;
   dialogs: ReactNode;
+  /** 1-based slide number when the slide show is active */
+  presentSlide?: number;
+  onPresentChange: (slide: number | undefined, replace?: boolean) => void;
 };
 
 export const MarkdownEditorContent = ({
@@ -52,7 +56,9 @@ export const MarkdownEditorContent = ({
   historyMode,
   compareMode,
   updatedLabel,
-  dialogs
+  dialogs,
+  presentSlide,
+  onPresentChange
 }: MarkdownEditorContentProps) => {
   const {
     document: documentState,
@@ -113,6 +119,7 @@ export const MarkdownEditorContent = ({
             if (!isReadOnly) attachmentState.fileInputRef.current?.click();
           },
           onEnterEdit: screen.onEnterEdit,
+          onPresent: () => onPresentChange(1),
           onOpenHistory: history.onOpenHistory,
           onRenameRequest: fileActions.onRequestRename,
           onDeleteRequest: fileActions.onRequestDelete
@@ -215,6 +222,16 @@ export const MarkdownEditorContent = ({
         onClose={ai.closeAiActionPanel}
         onContinueInConversation={result => void ai.onContinueInConversation(result)}
       />
+
+      {presentSlide !== undefined && !isDraft && (
+        <SlideShow
+          body={body}
+          title={documentState.resolvedTitle}
+          slide={presentSlide}
+          onSlideChange={slide => onPresentChange(slide, true)}
+          onExit={() => onPresentChange(undefined, true)}
+        />
+      )}
 
       {dialogs}
     </div>

@@ -8,6 +8,7 @@ import {
   TbMessageCircle,
   TbMessageOff,
   TbPencil,
+  TbPlayerPlay,
   TbTrash,
   TbUpload
 } from 'react-icons/tb';
@@ -20,6 +21,7 @@ import styles from './MarkdownEditorScreen.module.css';
 type MarkdownEditorHeaderActions = {
   onAttachClick: () => void;
   onEnterEdit: () => void;
+  onPresent: () => void;
   onOpenHistory: () => void;
   onRenameRequest: () => void;
   onDeleteRequest: () => void;
@@ -146,6 +148,14 @@ export const MarkdownEditorHeader = (props: {
               )}
             </div>
           )}
+          <Button
+            icon={<TbPlayerPlay size={13} />}
+            title="Present as slide show"
+            onClick={actions.onPresent}
+            disabled={!isViewMode}
+          >
+            Present
+          </Button>
           <Button
             icon={<TbPencil size={13} />}
             onClick={actions.onEnterEdit}

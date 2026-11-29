@@ -1283,6 +1283,10 @@
           A wiki page can be marked as its folder's default page (one per folder, in workspace, project and entity
           content); clicking the folder in the content tree then opens that page, and "Show folder contents" on the
           page shows the plain folder listing. Moving the page to another folder clears the mark.
+          A wiki page can be presented as a full-screen slide show ("Present"): each top-level heading starts a new
+          slide, content before the first heading becomes a title slide, and embedded widgets render as in the page.
+          Slides are navigated with the keyboard or on-screen controls, with a slide overview and a deep-linkable
+          slide number.
 
         - @id:ar.projects.revisions Users can inspect, create, restore, and validate revisions for supported project and
           workspace documents.

@@ -306,6 +306,11 @@ describe('validateMarkdownSearch', () => {
     });
   });
 
+  it('parses the present slide number', () => {
+    expect(validateMarkdownSearch({ present: '3' }).present).toBe(3);
+    expect(validateMarkdownSearch({ present: '0' }).present).toBeUndefined();
+  });
+
   it('parses compare-to-current params', () => {
     expect(
       validateMarkdownSearch({

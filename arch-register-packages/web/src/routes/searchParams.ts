@@ -123,7 +123,9 @@ const markdownSearchSchema = defineSearchParamSchema({
   revisionId: stringCodec,
   historyMode: enumCodec(['preview', 'compare'] as const),
   compareMode: enumCodec(['to-current', 'changes-in-version'] as const),
-  diagramSessionId: stringCodec
+  diagramSessionId: stringCodec,
+  // 1-based slide number; presence turns on the full-screen slide show
+  present: positivePageCodec
 });
 
 export type MarkdownSearchParams = SearchParamsFromSchema<typeof markdownSearchSchema>;
