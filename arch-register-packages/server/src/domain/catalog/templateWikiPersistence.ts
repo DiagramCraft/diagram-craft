@@ -37,6 +37,14 @@ export const persistTemplateWikiPages = async (
       updated_at: now,
       updated_by: userId
     });
+    if (created && node.isFolderDefault) {
+      await db.project.contentNodes.setContentNodeFolderDefault(
+        options.workspaceId,
+        created.id,
+        true,
+        now
+      );
+    }
     if (created && node.body !== undefined) {
       await storage.write(
         options.workspaceId,

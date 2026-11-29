@@ -24,9 +24,12 @@ import {
   projectDetailRoute,
   projectDiagramRoute,
   projectMarkdownRoute,
-  workspaceMarkdownRoute
+  workspaceMarkdownRoute,
+  projectContentFolderRoute,
+  entityContentFolderRoute,
+  workspaceContentFolderRoute
 } from '../../routes/publicObjectRoutes';
-import { markdownPageRef } from '../../lib/contentPath';
+import { markdownPageRef, parentPath } from '../../lib/contentPath';
 import { useWikiNodeId } from '../../hooks/useWikiNodeId';
 import { applicationWorkspacePath } from '../../lib/applicationApi';
 import { downloadUrl } from '../../lib/browserDownload';
@@ -144,6 +147,18 @@ export const MarkdownEditorScreen = () => {
       navigate({ to: '/$workspaceSlug/content', params: { workspaceSlug } });
     }
   }, [entityId, navigate, projectId, workspaceSlug]);
+
+  const folderPath = file ? parentPath(file.path) : null;
+  const handleShowFolderContents = useCallback(() => {
+    if (folderPath === null) return;
+    if (projectId) {
+      navigate(projectContentFolderRoute(workspaceSlug, asProjectPublicId(projectId), folderPath));
+    } else if (entityId) {
+      navigate(entityContentFolderRoute(workspaceSlug, asEntityPublicId(entityId), folderPath));
+    } else {
+      navigate(workspaceContentFolderRoute(workspaceSlug, folderPath));
+    }
+  }, [entityId, folderPath, navigate, projectId, workspaceSlug]);
 
   const exitMarkdownEditor = useCallback(() => {
     updateSearch({
@@ -337,6 +352,7 @@ export const MarkdownEditorScreen = () => {
           hasWikiComments={hasWikiComments}
           openWikiCommentsCount={openWikiCommentsCount}
           onNavigateBack={handleNavigateBack}
+          onShowFolderContents={folderPath === null ? undefined : handleShowFolderContents}
           revisions={revisions}
           revisionsLoading={revisionsLoading}
           selectedRevisionId={selectedRevisionId}

@@ -1,7 +1,15 @@
 import type { ReactNode } from 'react';
 import type { ProjectFile } from '@arch-register/api-types/projectContentContract';
 import { Menu } from '@diagram-craft/app-components/src/Menu';
-import { TbCopy, TbDownload, TbFolder, TbFolderOpen, TbPencil, TbTrash } from 'react-icons/tb';
+import {
+  TbCopy,
+  TbDownload,
+  TbFolder,
+  TbFolderOpen,
+  TbHome,
+  TbPencil,
+  TbTrash
+} from 'react-icons/tb';
 import type { useContentScopeOperations } from '../hooks/useContentScope';
 import { parentPath, type ContentFolderNode } from '../lib/contentPath';
 
@@ -96,6 +104,16 @@ export const ContentFileMenuItems = ({
         </Menu.Item>
         <MoveNodes file={file} nodes={tree} current={current} operations={operations} />
       </Menu.SubMenu>
+      {file.type === 'markdown' && current !== null && (
+        <Menu.Item
+          leftSlot={<TbHome size={13} />}
+          onClick={() =>
+            operations.setFolderDefault.mutate({ file, value: !file.is_folder_default })
+          }
+        >
+          {file.is_folder_default ? 'Remove as folder default page' : 'Use as folder default page'}
+        </Menu.Item>
+      )}
       {extraItems}
       <Menu.Item leftSlot={<TbPencil size={13} />} onClick={onRename}>
         Rename

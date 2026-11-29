@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import {
   TbFileText,
+  TbFolderOpen,
   TbHistory,
   TbMessage2,
   TbMessageCircle,
@@ -22,6 +23,8 @@ type MarkdownEditorHeaderActions = {
   onOpenHistory: () => void;
   onRenameRequest: () => void;
   onDeleteRequest: () => void;
+  /** Opens the plain folder listing; omitted for pages at the content root. */
+  onShowFolderContents?: () => void;
 };
 
 type CommentsToggle = {
@@ -155,6 +158,15 @@ export const MarkdownEditorHeader = (props: {
             disabled={!isViewMode}
             items={[
               { label: 'Versions', icon: <TbHistory size={13} />, onClick: actions.onOpenHistory },
+              ...(actions.onShowFolderContents
+                ? [
+                    {
+                      label: 'Show folder contents',
+                      icon: <TbFolderOpen size={13} />,
+                      onClick: actions.onShowFolderContents
+                    }
+                  ]
+                : []),
               { label: 'Rename', icon: <TbPencil size={13} />, onClick: actions.onRenameRequest },
               {
                 label: 'Delete',

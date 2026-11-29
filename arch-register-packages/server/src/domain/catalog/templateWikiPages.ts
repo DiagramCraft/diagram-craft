@@ -18,6 +18,8 @@ export type TemplateWikiNode = {
   name: string;
   type: 'folder' | 'markdown';
   body?: string;
+  /** Opens when the containing folder is clicked. */
+  isFolderDefault?: boolean;
 };
 
 export type TemplateWikiOptions = {
@@ -323,7 +325,8 @@ export const buildTemplateWikiPages = (options: TemplateWikiOptions): TemplateWi
     path: `${DATA_MODEL_FOLDER_PATH}/index`,
     name: 'Data Model',
     type: 'markdown',
-    body: indexPage(templates)
+    body: indexPage(templates),
+    isFolderDefault: true
   });
 
   for (const template of templates) {
@@ -342,7 +345,8 @@ export const buildTemplateWikiPages = (options: TemplateWikiOptions): TemplateWi
       path: `${templatePath}/overview`,
       name: `${template.name} overview`,
       type: 'markdown',
-      body: overviewPage(template)
+      body: overviewPage(template),
+      isFolderDefault: true
     });
     for (const schema of template.schemas) {
       const path = `${templatePath}/${schema.symId}`;

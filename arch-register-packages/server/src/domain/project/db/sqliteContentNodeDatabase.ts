@@ -180,6 +180,27 @@ export class SqliteContentNodeDatabase extends SqliteDatabaseBase implements Con
     );
   }
 
+  async setContentNodeFolderDefault(
+    workspace: string,
+    nodeId: string,
+    isFolderDefault: boolean,
+    updated_at: Date
+  ) {
+    const tx = this.db.transaction(() => {
+      if (isFolderDefault) {
+        this.run(
+          'UPDATE content_node SET is_folder_default = 0, updated_at = ? WHERE workspace = ? AND is_folder_default = 1 AND parent_id = (SELECT parent_id FROM content_node WHERE workspace = ? AND id = ?) AND id <> ?',
+          [updated_at.toISOString(), workspace, workspace, nodeId, nodeId]
+        );
+      }
+      this.run(
+        'UPDATE content_node SET is_folder_default = ?, updated_at = ? WHERE workspace = ? AND id = ?',
+        [isFolderDefault ? 1 : 0, updated_at.toISOString(), workspace, nodeId]
+      );
+    });
+    tx();
+  }
+
   async upsertContentMetadata(input: {
     workspace: string;
     node_id: string;
@@ -333,8 +354,9 @@ export class SqliteContentNodeDatabase extends SqliteDatabaseBase implements Con
 
   async relocateContentNode(workspace: string, nodeId: string, input: ContentNodeDbRelocate) {
     this.run(
-      'UPDATE content_node SET parent_id = ?, path = ?, name = ?, original_filename = ?, size_bytes = ?, comment_count = ?, unresolved_comment_count = ?, updated_at = ?, updated_by = ? WHERE workspace = ? AND id = ?',
+      'UPDATE content_node SET is_folder_default = CASE WHEN parent_id IS ? THEN is_folder_default ELSE 0 END, parent_id = ?, path = ?, name = ?, original_filename = ?, size_bytes = ?, comment_count = ?, unresolved_comment_count = ?, updated_at = ?, updated_by = ? WHERE workspace = ? AND id = ?',
       [
+        input.parent_id,
         input.parent_id,
         input.path,
         input.name,

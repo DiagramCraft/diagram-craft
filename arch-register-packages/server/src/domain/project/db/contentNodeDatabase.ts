@@ -32,6 +32,7 @@ export type ContentNodeDbResult = {
   unresolved_comment_count: number;
   is_template: boolean;
   is_workspace_template: boolean;
+  is_folder_default?: boolean;
   preview_svg: string | null;
   created_at: Date;
   updated_at: Date;
@@ -107,6 +108,7 @@ export const contentNodeMapper = (row: DatabaseRow): ContentNodeDbResult => ({
   unresolved_comment_count: Number(row['unresolved_comment_count'] ?? 0),
   is_template: databaseBoolean(row['is_template']),
   is_workspace_template: databaseBoolean(row['is_workspace_template']),
+  is_folder_default: databaseBoolean(row['is_folder_default']),
   preview_svg: row['preview_svg'] == null ? null : String(row['preview_svg']),
   created_at: databaseDate(row['created_at']),
   updated_at: databaseDate(row['updated_at']),
@@ -195,6 +197,12 @@ export type ContentNodeDatabase = {
     fileId: string,
     isTemplate: boolean,
     isWorkspaceTemplate: boolean,
+    updated_at: Date
+  ): Promise<void>;
+  setContentNodeFolderDefault(
+    ws: string,
+    nodeId: string,
+    isFolderDefault: boolean,
     updated_at: Date
   ): Promise<void>;
   upsertContentMetadata(input: ContentMetadataDbUpsert): Promise<void>;

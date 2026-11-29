@@ -257,6 +257,7 @@ const exportContentNodeSchema = z
     size_bytes: z.number().int().nonnegative(),
     is_template: z.boolean(),
     is_workspace_template: z.boolean(),
+    is_folder_default: z.boolean().optional(),
     content_file: z.string().optional(),
     preview_file: z.string().optional()
   })

@@ -67408,6 +67408,10 @@
                                       "type": "boolean",
                                       "description": "Whether the file is a workspace-level template"
                                     },
+                                    "is_folder_default": {
+                                      "type": "boolean",
+                                      "description": "Whether the page opens when its folder is clicked"
+                                    },
                                     "preview_svg": {
                                       "anyOf": [
                                         {
@@ -67700,6 +67704,10 @@
                               "is_workspace_template": {
                                 "type": "boolean",
                                 "description": "Whether the file is a workspace-level template"
+                              },
+                              "is_folder_default": {
+                                "type": "boolean",
+                                "description": "Whether the page opens when its folder is clicked"
                               },
                               "preview_svg": {
                                 "anyOf": [
@@ -68361,6 +68369,10 @@
                                   "type": "boolean",
                                   "description": "Whether the file is a workspace-level template"
                                 },
+                                "is_folder_default": {
+                                  "type": "boolean",
+                                  "description": "Whether the page opens when its folder is clicked"
+                                },
                                 "preview_svg": {
                                   "anyOf": [
                                     {
@@ -68653,6 +68665,10 @@
                           "is_workspace_template": {
                             "type": "boolean",
                             "description": "Whether the file is a workspace-level template"
+                          },
+                          "is_folder_default": {
+                            "type": "boolean",
+                            "description": "Whether the page opens when its folder is clicked"
                           },
                           "preview_svg": {
                             "anyOf": [
@@ -68988,6 +69004,10 @@
                     "is_workspace_template": {
                       "type": "boolean",
                       "description": "Whether the file is a workspace-level template"
+                    },
+                    "is_folder_default": {
+                      "type": "boolean",
+                      "description": "Whether the page opens when its folder is clicked"
                     },
                     "preview_svg": {
                       "anyOf": [
@@ -69382,6 +69402,10 @@
                             "is_workspace_template": {
                               "type": "boolean",
                               "description": "Whether the file is a workspace-level template"
+                            },
+                            "is_folder_default": {
+                              "type": "boolean",
+                              "description": "Whether the page opens when its folder is clicked"
                             },
                             "preview_svg": {
                               "anyOf": [
@@ -69914,6 +69938,10 @@
                       "type": "boolean",
                       "description": "Whether the file is a workspace-level template"
                     },
+                    "is_folder_default": {
+                      "type": "boolean",
+                      "description": "Whether the page opens when its folder is clicked"
+                    },
                     "preview_svg": {
                       "anyOf": [
                         {
@@ -70246,6 +70274,336 @@
                     "is_workspace_template": {
                       "type": "boolean",
                       "description": "Whether the file is a workspace-level template"
+                    },
+                    "is_folder_default": {
+                      "type": "boolean",
+                      "description": "Whether the page opens when its folder is clicked"
+                    },
+                    "preview_svg": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "SVG preview of the file (for diagrams)"
+                    },
+                    "created_at": {
+                      "type": "string",
+                      "description": "ISO 8601 creation timestamp"
+                    },
+                    "updated_at": {
+                      "type": "string",
+                      "description": "ISO 8601 last update timestamp"
+                    },
+                    "type": {
+                      "enum": [
+                        "diagram",
+                        "folder",
+                        "markdown",
+                        "file"
+                      ],
+                      "type": "string",
+                      "description": "File type"
+                    },
+                    "created_by": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "User who created the file"
+                    },
+                    "updated_by": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "User who last updated the file"
+                    },
+                    "mime_type": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "MIME type for generic files"
+                    },
+                    "original_filename": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Original filename for uploaded files"
+                    },
+                    "document_type_icon": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Assigned document type icon for markdown files"
+                    },
+                    "read_only": {
+                      "type": "boolean",
+                      "description": "Whether this content is managed by an external mount"
+                    },
+                    "mount_id": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "External content mount identifier"
+                    },
+                    "content_metadata": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Content title"
+                            },
+                            "description": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Content description"
+                            },
+                            "company": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Company name"
+                            },
+                            "category": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Content category"
+                            },
+                            "keywords": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "Content keywords"
+                            }
+                          },
+                          "required": [
+                            "title",
+                            "description",
+                            "company",
+                            "category",
+                            "keywords"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Content metadata (for diagrams)"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "project_id",
+                    "path",
+                    "name",
+                    "size_bytes",
+                    "created_at",
+                    "updated_at",
+                    "type",
+                    "content_metadata"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/{workspace}/content/{fileId}/folder-default": {
+      "put": {
+        "operationId": "projects.setFolderDefaultPage",
+        "summary": "Set folder default page",
+        "description": "Marks a wiki page as the default page of its folder, replacing any previous default.",
+        "tags": [
+          "Projects",
+          "Projects"
+        ],
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fileId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "is_folder_default": {
+                    "type": "boolean",
+                    "description": "Whether the page opens when its folder is clicked"
+                  }
+                },
+                "required": [
+                  "is_folder_default"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "Unique file identifier"
+                    },
+                    "project_id": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Parent project identifier (null for entity/workspace files)"
+                    },
+                    "entity_id": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Parent entity identifier (null for project/workspace files)"
+                    },
+                    "project_public_id": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Public project identifier"
+                    },
+                    "path": {
+                      "type": "string",
+                      "description": "File path within the project/entity/workspace"
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "File name"
+                    },
+                    "role": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "attachment-container"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Special file role"
+                    },
+                    "size_bytes": {
+                      "type": "number",
+                      "description": "File size in bytes"
+                    },
+                    "comment_count": {
+                      "type": "number",
+                      "description": "Number of comments on the file"
+                    },
+                    "unresolved_comment_count": {
+                      "type": "number",
+                      "description": "Number of unresolved comments"
+                    },
+                    "is_template": {
+                      "type": "boolean",
+                      "description": "Whether the file is a project template"
+                    },
+                    "is_workspace_template": {
+                      "type": "boolean",
+                      "description": "Whether the file is a workspace-level template"
+                    },
+                    "is_folder_default": {
+                      "type": "boolean",
+                      "description": "Whether the page opens when its folder is clicked"
                     },
                     "preview_svg": {
                       "anyOf": [
@@ -70584,6 +70942,10 @@
                     "is_workspace_template": {
                       "type": "boolean",
                       "description": "Whether the file is a workspace-level template"
+                    },
+                    "is_folder_default": {
+                      "type": "boolean",
+                      "description": "Whether the page opens when its folder is clicked"
                     },
                     "preview_svg": {
                       "anyOf": [
@@ -71589,6 +71951,10 @@
                             "type": "boolean",
                             "description": "Whether the file is a workspace-level template"
                           },
+                          "is_folder_default": {
+                            "type": "boolean",
+                            "description": "Whether the page opens when its folder is clicked"
+                          },
                           "preview_svg": {
                             "anyOf": [
                               {
@@ -71949,6 +72315,10 @@
                                   "type": "boolean",
                                   "description": "Whether the file is a workspace-level template"
                                 },
+                                "is_folder_default": {
+                                  "type": "boolean",
+                                  "description": "Whether the page opens when its folder is clicked"
+                                },
                                 "preview_svg": {
                                   "anyOf": [
                                     {
@@ -72241,6 +72611,10 @@
                           "is_workspace_template": {
                             "type": "boolean",
                             "description": "Whether the file is a workspace-level template"
+                          },
+                          "is_folder_default": {
+                            "type": "boolean",
+                            "description": "Whether the page opens when its folder is clicked"
                           },
                           "preview_svg": {
                             "anyOf": [
@@ -72585,6 +72959,10 @@
                             "is_workspace_template": {
                               "type": "boolean",
                               "description": "Whether the file is a workspace-level template"
+                            },
+                            "is_folder_default": {
+                              "type": "boolean",
+                              "description": "Whether the page opens when its folder is clicked"
                             },
                             "preview_svg": {
                               "anyOf": [
@@ -72994,6 +73372,10 @@
                       "type": "boolean",
                       "description": "Whether the file is a workspace-level template"
                     },
+                    "is_folder_default": {
+                      "type": "boolean",
+                      "description": "Whether the page opens when its folder is clicked"
+                    },
                     "preview_svg": {
                       "anyOf": [
                         {
@@ -73367,6 +73749,10 @@
                                   "type": "boolean",
                                   "description": "Whether the file is a workspace-level template"
                                 },
+                                "is_folder_default": {
+                                  "type": "boolean",
+                                  "description": "Whether the page opens when its folder is clicked"
+                                },
                                 "preview_svg": {
                                   "anyOf": [
                                     {
@@ -73659,6 +74045,10 @@
                           "is_workspace_template": {
                             "type": "boolean",
                             "description": "Whether the file is a workspace-level template"
+                          },
+                          "is_folder_default": {
+                            "type": "boolean",
+                            "description": "Whether the page opens when its folder is clicked"
                           },
                           "preview_svg": {
                             "anyOf": [
@@ -74068,6 +74458,10 @@
                       "type": "boolean",
                       "description": "Whether the file is a workspace-level template"
                     },
+                    "is_folder_default": {
+                      "type": "boolean",
+                      "description": "Whether the page opens when its folder is clicked"
+                    },
                     "preview_svg": {
                       "anyOf": [
                         {
@@ -74401,6 +74795,10 @@
                     "is_workspace_template": {
                       "type": "boolean",
                       "description": "Whether the file is a workspace-level template"
+                    },
+                    "is_folder_default": {
+                      "type": "boolean",
+                      "description": "Whether the page opens when its folder is clicked"
                     },
                     "preview_svg": {
                       "anyOf": [
@@ -74774,6 +75172,10 @@
                       "type": "boolean",
                       "description": "Whether the file is a workspace-level template"
                     },
+                    "is_folder_default": {
+                      "type": "boolean",
+                      "description": "Whether the page opens when its folder is clicked"
+                    },
                     "preview_svg": {
                       "anyOf": [
                         {
@@ -75092,6 +75494,10 @@
                     "is_workspace_template": {
                       "type": "boolean",
                       "description": "Whether the file is a workspace-level template"
+                    },
+                    "is_folder_default": {
+                      "type": "boolean",
+                      "description": "Whether the page opens when its folder is clicked"
                     },
                     "preview_svg": {
                       "anyOf": [
@@ -75475,6 +75881,10 @@
                             "is_workspace_template": {
                               "type": "boolean",
                               "description": "Whether the file is a workspace-level template"
+                            },
+                            "is_folder_default": {
+                              "type": "boolean",
+                              "description": "Whether the page opens when its folder is clicked"
                             },
                             "preview_svg": {
                               "anyOf": [
@@ -75871,6 +76281,10 @@
                       "type": "boolean",
                       "description": "Whether the file is a workspace-level template"
                     },
+                    "is_folder_default": {
+                      "type": "boolean",
+                      "description": "Whether the page opens when its folder is clicked"
+                    },
                     "preview_svg": {
                       "anyOf": [
                         {
@@ -76195,6 +76609,10 @@
                     "is_workspace_template": {
                       "type": "boolean",
                       "description": "Whether the file is a workspace-level template"
+                    },
+                    "is_folder_default": {
+                      "type": "boolean",
+                      "description": "Whether the page opens when its folder is clicked"
                     },
                     "preview_svg": {
                       "anyOf": [
@@ -76570,6 +76988,10 @@
                       "type": "boolean",
                       "description": "Whether the file is a workspace-level template"
                     },
+                    "is_folder_default": {
+                      "type": "boolean",
+                      "description": "Whether the page opens when its folder is clicked"
+                    },
                     "preview_svg": {
                       "anyOf": [
                         {
@@ -76897,6 +77319,10 @@
                       "type": "boolean",
                       "description": "Whether the file is a workspace-level template"
                     },
+                    "is_folder_default": {
+                      "type": "boolean",
+                      "description": "Whether the page opens when its folder is clicked"
+                    },
                     "preview_svg": {
                       "anyOf": [
                         {
@@ -77215,6 +77641,10 @@
                       "type": "boolean",
                       "description": "Whether the file is a workspace-level template"
                     },
+                    "is_folder_default": {
+                      "type": "boolean",
+                      "description": "Whether the page opens when its folder is clicked"
+                    },
                     "preview_svg": {
                       "anyOf": [
                         {
@@ -77518,6 +77948,10 @@
                     "is_workspace_template": {
                       "type": "boolean",
                       "description": "Whether the file is a workspace-level template"
+                    },
+                    "is_folder_default": {
+                      "type": "boolean",
+                      "description": "Whether the page opens when its folder is clicked"
                     },
                     "preview_svg": {
                       "anyOf": [
@@ -77927,6 +78361,10 @@
                           "is_workspace_template": {
                             "type": "boolean",
                             "description": "Whether the file is a workspace-level template"
+                          },
+                          "is_folder_default": {
+                            "type": "boolean",
+                            "description": "Whether the page opens when its folder is clicked"
                           },
                           "preview_svg": {
                             "anyOf": [
@@ -79117,6 +79555,10 @@
                       "type": "boolean",
                       "description": "Whether the file is a workspace-level template"
                     },
+                    "is_folder_default": {
+                      "type": "boolean",
+                      "description": "Whether the page opens when its folder is clicked"
+                    },
                     "preview_svg": {
                       "anyOf": [
                         {
@@ -79501,6 +79943,10 @@
                       "type": "boolean",
                       "description": "Whether the file is a workspace-level template"
                     },
+                    "is_folder_default": {
+                      "type": "boolean",
+                      "description": "Whether the page opens when its folder is clicked"
+                    },
                     "preview_svg": {
                       "anyOf": [
                         {
@@ -79875,6 +80321,10 @@
                     "is_workspace_template": {
                       "type": "boolean",
                       "description": "Whether the file is a workspace-level template"
+                    },
+                    "is_folder_default": {
+                      "type": "boolean",
+                      "description": "Whether the page opens when its folder is clicked"
                     },
                     "preview_svg": {
                       "anyOf": [
@@ -80797,6 +81247,10 @@
                       "type": "boolean",
                       "description": "Whether the file is a workspace-level template"
                     },
+                    "is_folder_default": {
+                      "type": "boolean",
+                      "description": "Whether the page opens when its folder is clicked"
+                    },
                     "preview_svg": {
                       "anyOf": [
                         {
@@ -81129,6 +81583,10 @@
                       "type": "boolean",
                       "description": "Whether the file is a workspace-level template"
                     },
+                    "is_folder_default": {
+                      "type": "boolean",
+                      "description": "Whether the page opens when its folder is clicked"
+                    },
                     "preview_svg": {
                       "anyOf": [
                         {
@@ -81436,6 +81894,10 @@
                           "is_workspace_template": {
                             "type": "boolean",
                             "description": "Whether the file is a workspace-level template"
+                          },
+                          "is_folder_default": {
+                            "type": "boolean",
+                            "description": "Whether the page opens when its folder is clicked"
                           },
                           "preview_svg": {
                             "anyOf": [
@@ -81822,6 +82284,10 @@
                           "is_workspace_template": {
                             "type": "boolean",
                             "description": "Whether the file is a workspace-level template"
+                          },
+                          "is_folder_default": {
+                            "type": "boolean",
+                            "description": "Whether the page opens when its folder is clicked"
                           },
                           "preview_svg": {
                             "anyOf": [
@@ -82903,6 +83369,10 @@
                           "is_workspace_template": {
                             "type": "boolean",
                             "description": "Whether the file is a workspace-level template"
+                          },
+                          "is_folder_default": {
+                            "type": "boolean",
+                            "description": "Whether the page opens when its folder is clicked"
                           },
                           "preview_svg": {
                             "anyOf": [
@@ -156683,6 +157153,10 @@
                             "type": "boolean",
                             "description": "Whether the file is a workspace-level template"
                           },
+                          "is_folder_default": {
+                            "type": "boolean",
+                            "description": "Whether the page opens when its folder is clicked"
+                          },
                           "preview_svg": {
                             "anyOf": [
                               {
@@ -156956,6 +157430,10 @@
                             "is_workspace_template": {
                               "type": "boolean",
                               "description": "Whether the file is a workspace-level template"
+                            },
+                            "is_folder_default": {
+                              "type": "boolean",
+                              "description": "Whether the page opens when its folder is clicked"
                             },
                             "preview_svg": {
                               "anyOf": [
@@ -157274,6 +157752,10 @@
                             "type": "boolean",
                             "description": "Whether the file is a workspace-level template"
                           },
+                          "is_folder_default": {
+                            "type": "boolean",
+                            "description": "Whether the page opens when its folder is clicked"
+                          },
                           "preview_svg": {
                             "anyOf": [
                               {
@@ -157542,6 +158024,10 @@
                           "is_workspace_template": {
                             "type": "boolean",
                             "description": "Whether the file is a workspace-level template"
+                          },
+                          "is_folder_default": {
+                            "type": "boolean",
+                            "description": "Whether the page opens when its folder is clicked"
                           },
                           "preview_svg": {
                             "anyOf": [
@@ -157889,6 +158375,10 @@
                       "type": "boolean",
                       "description": "Whether the file is a workspace-level template"
                     },
+                    "is_folder_default": {
+                      "type": "boolean",
+                      "description": "Whether the page opens when its folder is clicked"
+                    },
                     "preview_svg": {
                       "anyOf": [
                         {
@@ -158231,6 +158721,10 @@
                     "is_workspace_template": {
                       "type": "boolean",
                       "description": "Whether the file is a workspace-level template"
+                    },
+                    "is_folder_default": {
+                      "type": "boolean",
+                      "description": "Whether the page opens when its folder is clicked"
                     },
                     "preview_svg": {
                       "anyOf": [

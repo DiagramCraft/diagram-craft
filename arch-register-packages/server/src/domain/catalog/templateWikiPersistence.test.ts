@@ -24,6 +24,12 @@ describe('persistTemplateWikiPages', () => {
       const stored = await storage.read(workspaceId, workspaceId, overview.id);
       expect(JSON.parse(stored!.toString('utf8')).body).toBe(overview.body);
 
+      const stored2 = await provisioned.db.project.contentNodes.getAnyContentNodeById(
+        workspaceId,
+        overview.id
+      );
+      expect(stored2!.is_folder_default).toBe(true);
+
       await storage.write(
         workspaceId,
         workspaceId,

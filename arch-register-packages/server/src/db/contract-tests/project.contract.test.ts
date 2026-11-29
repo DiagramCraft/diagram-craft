@@ -5,6 +5,7 @@ import { DatabaseError } from '../database';
 import {
   createFixtureEntity,
   createFixtureProject,
+  createFixtureUser,
   createFixtureWorkspace,
   createFullFixtureSet
 } from '../testSupport/fixtures';
@@ -109,6 +110,68 @@ runContractSuiteAgainstBothDrivers('ProjectDatabase', getDb => {
       expect(node.is_workspace_template).toBe(false);
       expect(node.metadata_keywords).toEqual([]);
       expect(node.created_at).toBeInstanceOf(Date);
+    });
+
+    it('keeps one folder default page per folder and clears it on relocate', async () => {
+      const db = getDb();
+      const { workspace, project } = await createFullFixtureSet(db);
+      const now = new Date();
+      const user = await createFixtureUser(db);
+      const base = {
+        workspace,
+        project_id: project,
+        size_bytes: 1,
+        comment_count: 0,
+        unresolved_comment_count: 0,
+        updated_at: now,
+        created_atIfNew: now
+      };
+      const folder = await db.project.contentNodes.upsertContentNode({
+        ...base,
+        path: 'docs',
+        name: 'docs',
+        type: 'folder'
+      });
+      const other = await db.project.contentNodes.upsertContentNode({
+        ...base,
+        path: 'other',
+        name: 'other',
+        type: 'folder'
+      });
+      const a = await db.project.contentNodes.upsertContentNode({
+        ...base,
+        parent_id: folder.id,
+        path: 'docs/a.md',
+        name: 'a',
+        type: 'markdown'
+      });
+      const b = await db.project.contentNodes.upsertContentNode({
+        ...base,
+        parent_id: folder.id,
+        path: 'docs/b.md',
+        name: 'b',
+        type: 'markdown'
+      });
+
+      await db.project.contentNodes.setContentNodeFolderDefault(workspace, a.id, true, now);
+      await db.project.contentNodes.setContentNodeFolderDefault(workspace, b.id, true, now);
+      let nodes = await db.project.contentNodes.listContentNodes(workspace, project);
+      expect(nodes.find(n => n.id === a.id)!.is_folder_default).toBe(false);
+      expect(nodes.find(n => n.id === b.id)!.is_folder_default).toBe(true);
+
+      await db.project.contentNodes.relocateContentNode(workspace, b.id, {
+        parent_id: other.id,
+        path: 'other/b.md',
+        name: 'b',
+        original_filename: null,
+        size_bytes: 1,
+        comment_count: 0,
+        unresolved_comment_count: 0,
+        updated_at: now,
+        updated_by: user.id
+      });
+      nodes = await db.project.contentNodes.listContentNodes(workspace, project);
+      expect(nodes.find(n => n.id === b.id)!.is_folder_default).toBe(false);
     });
 
     it('updates the same content node in place on repeated upsert', async () => {

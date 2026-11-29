@@ -350,7 +350,17 @@ export const useContentScopeOperations = (scope: ContentScope) => {
     onSuccess
   });
 
+  const setFolderDefault = useMutation({
+    mutationFn: ({ file, value }: { file: ProjectFile; value: boolean }) =>
+      orpcClient.projects.setFolderDefaultPage({
+        params: { workspace: scope.workspaceId, fileId: file.id },
+        body: { is_folder_default: value }
+      }),
+    onSuccess
+  });
+
   return {
+    setFolderDefault,
     createFolder,
     createDiagram,
     createDiagramFromTemplate,

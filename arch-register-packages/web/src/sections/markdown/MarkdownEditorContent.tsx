@@ -22,6 +22,7 @@ export type MarkdownEditorContentProps = {
   hasWikiComments: boolean;
   openWikiCommentsCount: number;
   onNavigateBack: () => void;
+  onShowFolderContents?: () => void;
   revisions: MarkdownRevisionSummary[];
   revisionsLoading: boolean;
   selectedRevisionId: string | undefined;
@@ -44,6 +45,7 @@ export const MarkdownEditorContent = ({
   hasWikiComments,
   openWikiCommentsCount,
   onNavigateBack,
+  onShowFolderContents,
   revisions,
   revisionsLoading,
   selectedRevisionId,
@@ -106,6 +108,7 @@ export const MarkdownEditorContent = ({
         isUploadingAttachment={attachmentState.isUploading}
         onNavigateBack={onNavigateBack}
         actions={{
+          onShowFolderContents,
           onAttachClick: () => {
             if (!isReadOnly) attachmentState.fileInputRef.current?.click();
           },
