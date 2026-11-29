@@ -133,4 +133,27 @@ describe('assessment scope field-group authorization', () => {
       mergeVisibleAssessmentScopeConditions(assessment, [...requested], [schema], authCtx())
     ).toEqual([...requested, { fieldId: 'secret', op: 'equals', value: 'classified' }]);
   });
+
+  it('drops stale conditions but keeps permission-protected ones on merge', () => {
+    const withStale: Pick<AssessmentDbResult, 'scope' | 'scope_conditions'> = {
+      ...assessment,
+      scope_conditions: [
+        ...assessment.scope_conditions,
+        { fieldId: 'removed_field', op: 'equals', value: 'x' }
+      ]
+    };
+    expect(mergeVisibleAssessmentScopeConditions(withStale, [], [schema], authCtx())).toEqual([
+      { fieldId: 'secret', op: 'equals', value: 'classified' }
+    ]);
+  });
+
+  it('keeps conditions when a scoped schema is missing', () => {
+    const missing: Pick<AssessmentDbResult, 'scope' | 'scope_conditions'> = {
+      scope: ['schema-gone'],
+      scope_conditions: [{ fieldId: 'x', op: 'equals', value: 'y' }]
+    };
+    expect(mergeVisibleAssessmentScopeConditions(missing, [], [schema], authCtx())).toEqual(
+      missing.scope_conditions
+    );
+  });
 });

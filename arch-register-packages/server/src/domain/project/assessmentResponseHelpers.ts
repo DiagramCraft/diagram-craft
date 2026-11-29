@@ -8,6 +8,7 @@ import { getInlineAssessmentEnumOptions } from '@arch-register/api-types/assessm
 import type { WorkspaceAuthorizationContext } from '@arch-register/permissions';
 import type { SchemaDbResult } from '../catalog/db/catalogDatabase';
 import { assessmentScopeHasRestrictedConditions } from './assessmentScopeAccess';
+import { computeEntityCompleteness } from '../../utils/completeness';
 
 export const toApiAssessmentResponse = (
   row: AssessmentResponseDbResult,
@@ -39,18 +40,28 @@ export const isEntityInAssessmentScope = (
   options: {
     authCtx?: WorkspaceAuthorizationContext | null;
     schemas?: SchemaDbResult[];
+    // Precomputed result of assessmentScopeHasRestrictedConditions, to avoid per-entity checks
+    hasRestrictedConditions?: boolean;
   } = {}
 ): boolean => {
   if (!assessment.scope.includes(entity.schema_id)) return false;
-  if (
-    options.authCtx &&
-    options.schemas &&
-    assessmentScopeHasRestrictedConditions(assessment, options.schemas, options.authCtx)
-  ) {
-    return false;
+  if (options.authCtx) {
+    const restricted =
+      options.hasRestrictedConditions ??
+      (options.schemas
+        ? assessmentScopeHasRestrictedConditions(assessment, options.schemas, options.authCtx)
+        : false);
+    if (restricted) return false;
   }
+  if (assessment.scope_conditions.length === 0) return true;
+
+  const schema = options.schemas?.find(s => s.id === entity.schema_id);
+  const completeness =
+    options.authCtx && schema
+      ? computeEntityCompleteness(entity, schema, options.authCtx)
+      : entity.completeness;
   return assessment.scope_conditions.every(condition =>
-    matchesFilterCondition(entity, condition, null)
+    matchesFilterCondition(entity, condition, completeness)
   );
 };
 
@@ -80,8 +91,14 @@ export const buildAssessmentResultsCsvData = (
     ...CSV_COLUMNS_STATIC_TAIL
   ];
 
+  const hasRestrictedConditions =
+    options.authCtx && options.schemas
+      ? assessmentScopeHasRestrictedConditions(assessment, options.schemas, options.authCtx)
+      : undefined;
+  const scopeOptions = { ...options, hasRestrictedConditions };
+
   const rows = entities
-    .filter(entity => isEntityInAssessmentScope(entity, assessment, options))
+    .filter(entity => isEntityInAssessmentScope(entity, assessment, scopeOptions))
     .sort((a, b) => a.name.localeCompare(b.name))
     .map(entity => {
       const response = responseByEntity.get(entity.id);

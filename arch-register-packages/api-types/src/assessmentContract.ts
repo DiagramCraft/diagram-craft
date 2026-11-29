@@ -131,7 +131,9 @@ const assessmentSchema = z.object({
   scope: z.array(z.string()).describe('Entity schema ids this assessment applies to'),
   scope_conditions: z
     .array(filterConditionSchema)
-    .describe('Additional AND-combined entity filters this assessment scope applies'),
+    .describe(
+      'Additional AND-combined entity filters this assessment scope applies. Reads may return a partial list that omits conditions on fields the caller cannot view; updates preserve those hidden conditions. Conditions on fields that no longer exist are removed when the list is resubmitted without them'
+    ),
   fields: z.array(assessmentFieldSchema).describe('Assessment field definitions'),
   groups: z
     .array(assessmentGroupSchema)
@@ -159,12 +161,20 @@ const assessmentSchema = z.object({
     .string()
     .nullable()
     .describe('ISO 8601 timestamp when this assessment will next automatically reopen'),
-  response_count: z.number().int().min(0).describe('Number of entities with a recorded response'),
+  response_count: z
+    .number()
+    .int()
+    .min(0)
+    .describe(
+      'Number of entities with a recorded response. Reported as 0 when the caller cannot see every scope condition'
+    ),
   completed_entity_count: z
     .number()
     .int()
     .min(0)
-    .describe('Number of entities whose response has all required fields filled in'),
+    .describe(
+      'Number of entities whose response has all required fields filled in. May be 0 when the caller cannot see every scope condition'
+    ),
   team_acknowledge_status: z
     .array(
       z.object({
@@ -207,7 +217,9 @@ const assessmentBodySchema = z
       z
         .array(filterConditionSchema)
         .optional()
-        .describe('Additional AND-combined entity filters this assessment scope applies')
+        .describe(
+          'Additional AND-combined entity filters this assessment scope applies. Reads may return a partial list that omits conditions on fields the caller cannot view; updates preserve those hidden conditions. Conditions on fields that no longer exist are removed when the list is resubmitted without them'
+        )
     ),
     fields: z.preprocess(
       value => (Array.isArray(value) ? value : undefined),

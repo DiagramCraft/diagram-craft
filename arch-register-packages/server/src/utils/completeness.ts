@@ -1,4 +1,4 @@
-import type { AuthorizationContext } from '@arch-register/permissions';
+import type { WorkspaceAuthorizationContext } from '@arch-register/permissions';
 import { Entity, SchemaDbResult } from '../domain/catalog/db/catalogDatabase';
 import { restrictedFieldIds } from '../domain/auth/fieldGroupAccessControl';
 
@@ -26,7 +26,7 @@ type CompletenessInput = Pick<Entity, 'description' | 'owner' | 'lifecycle' | 'd
 export const computeEntityCompleteness = (
   entity: CompletenessInput,
   schema: SchemaDbResult,
-  authCtx: AuthorizationContext | null = null
+  authCtx: WorkspaceAuthorizationContext | null = null
 ): number => {
   const restricted = restrictedFieldIds(authCtx, schema);
   const expectedFields = schema.fields.filter(

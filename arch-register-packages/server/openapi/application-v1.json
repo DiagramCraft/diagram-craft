@@ -173021,7 +173021,7 @@
                             "op"
                           ]
                         },
-                        "description": "Additional AND-combined entity filters this assessment scope applies"
+                        "description": "Additional AND-combined entity filters this assessment scope applies. Reads may return a partial list that omits conditions on fields the caller cannot view; updates preserve those hidden conditions. Conditions on fields that no longer exist are removed when the list is resubmitted without them"
                       },
                       "fields": {
                         "type": "array",
@@ -173416,13 +173416,13 @@
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 9007199254740991,
-                        "description": "Number of entities with a recorded response"
+                        "description": "Number of entities with a recorded response. Reported as 0 when the caller cannot see every scope condition"
                       },
                       "completed_entity_count": {
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 9007199254740991,
-                        "description": "Number of entities whose response has all required fields filled in"
+                        "description": "Number of entities whose response has all required fields filled in. May be 0 when the caller cannot see every scope condition"
                       },
                       "team_acknowledge_status": {
                         "type": "array",
@@ -173610,7 +173610,7 @@
                         "op"
                       ]
                     },
-                    "description": "Additional AND-combined entity filters this assessment scope applies"
+                    "description": "Additional AND-combined entity filters this assessment scope applies. Reads may return a partial list that omits conditions on fields the caller cannot view; updates preserve those hidden conditions. Conditions on fields that no longer exist are removed when the list is resubmitted without them"
                   },
                   "fields": {
                     "type": "array",
@@ -174099,7 +174099,7 @@
                           "op"
                         ]
                       },
-                      "description": "Additional AND-combined entity filters this assessment scope applies"
+                      "description": "Additional AND-combined entity filters this assessment scope applies. Reads may return a partial list that omits conditions on fields the caller cannot view; updates preserve those hidden conditions. Conditions on fields that no longer exist are removed when the list is resubmitted without them"
                     },
                     "fields": {
                       "type": "array",
@@ -174494,13 +174494,13 @@
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991,
-                      "description": "Number of entities with a recorded response"
+                      "description": "Number of entities with a recorded response. Reported as 0 when the caller cannot see every scope condition"
                     },
                     "completed_entity_count": {
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991,
-                      "description": "Number of entities whose response has all required fields filled in"
+                      "description": "Number of entities whose response has all required fields filled in. May be 0 when the caller cannot see every scope condition"
                     },
                     "team_acknowledge_status": {
                       "type": "array",
@@ -174716,7 +174716,7 @@
                           "op"
                         ]
                       },
-                      "description": "Additional AND-combined entity filters this assessment scope applies"
+                      "description": "Additional AND-combined entity filters this assessment scope applies. Reads may return a partial list that omits conditions on fields the caller cannot view; updates preserve those hidden conditions. Conditions on fields that no longer exist are removed when the list is resubmitted without them"
                     },
                     "fields": {
                       "type": "array",
@@ -175111,13 +175111,13 @@
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991,
-                      "description": "Number of entities with a recorded response"
+                      "description": "Number of entities with a recorded response. Reported as 0 when the caller cannot see every scope condition"
                     },
                     "completed_entity_count": {
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991,
-                      "description": "Number of entities whose response has all required fields filled in"
+                      "description": "Number of entities whose response has all required fields filled in. May be 0 when the caller cannot see every scope condition"
                     },
                     "team_acknowledge_status": {
                       "type": "array",
@@ -175313,7 +175313,7 @@
                         "op"
                       ]
                     },
-                    "description": "Additional AND-combined entity filters this assessment scope applies"
+                    "description": "Additional AND-combined entity filters this assessment scope applies. Reads may return a partial list that omits conditions on fields the caller cannot view; updates preserve those hidden conditions. Conditions on fields that no longer exist are removed when the list is resubmitted without them"
                   },
                   "fields": {
                     "type": "array",
@@ -175802,7 +175802,7 @@
                           "op"
                         ]
                       },
-                      "description": "Additional AND-combined entity filters this assessment scope applies"
+                      "description": "Additional AND-combined entity filters this assessment scope applies. Reads may return a partial list that omits conditions on fields the caller cannot view; updates preserve those hidden conditions. Conditions on fields that no longer exist are removed when the list is resubmitted without them"
                     },
                     "fields": {
                       "type": "array",
@@ -176197,13 +176197,13 @@
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991,
-                      "description": "Number of entities with a recorded response"
+                      "description": "Number of entities with a recorded response. Reported as 0 when the caller cannot see every scope condition"
                     },
                     "completed_entity_count": {
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991,
-                      "description": "Number of entities whose response has all required fields filled in"
+                      "description": "Number of entities whose response has all required fields filled in. May be 0 when the caller cannot see every scope condition"
                     },
                     "team_acknowledge_status": {
                       "type": "array",
@@ -176498,7 +176498,7 @@
                           "op"
                         ]
                       },
-                      "description": "Additional AND-combined entity filters this assessment scope applies"
+                      "description": "Additional AND-combined entity filters this assessment scope applies. Reads may return a partial list that omits conditions on fields the caller cannot view; updates preserve those hidden conditions. Conditions on fields that no longer exist are removed when the list is resubmitted without them"
                     },
                     "fields": {
                       "type": "array",
@@ -176893,13 +176893,13 @@
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991,
-                      "description": "Number of entities with a recorded response"
+                      "description": "Number of entities with a recorded response. Reported as 0 when the caller cannot see every scope condition"
                     },
                     "completed_entity_count": {
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991,
-                      "description": "Number of entities whose response has all required fields filled in"
+                      "description": "Number of entities whose response has all required fields filled in. May be 0 when the caller cannot see every scope condition"
                     },
                     "team_acknowledge_status": {
                       "type": "array",
