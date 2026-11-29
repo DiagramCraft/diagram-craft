@@ -97,3 +97,15 @@ describe('buildTemplateWikiPages', () => {
     expect(overview).toContain('→ *Provides APIs* →');
   });
 });
+
+describe('schema relation diagrams', () => {
+  test('embeds a diagram on the overview and on schema pages with relationships', () => {
+    const pages = buildTemplateWikiPages({ workspaceId: 'ws', templateIds: ['default'] });
+    const overview = pages.find(p => p.path === 'data-model/default/overview')!;
+    expect(overview.body).toContain('<SchemaRelationDiagram template="default" />');
+    const component = pages.find(p => p.path === 'data-model/default/component')!;
+    expect(component.body).toContain(
+      '<SchemaRelationDiagram template="default" schema="component" />'
+    );
+  });
+});

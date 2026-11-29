@@ -4,6 +4,7 @@ import type { AuthenticatedEvent } from '../../middleware/auth';
 import { createOrpcHandler } from '../../utils/orpcHandler';
 import { orpcErrorMiddleware } from '../../utils/orpcErrors';
 import {
+  getDataModelGraph,
   listAllTemplates,
   listProjectTemplates,
   toggleTemplateStatus,
@@ -24,6 +25,16 @@ const templateRouter = implement(workspaceTemplateContract)
 
 export const workspaceTemplateORPCRouter = templateRouter.router({
   templates: {
+    dataModelGraph: templateRouter.templates.dataModelGraph.handler(async ({ input, context }) => {
+      return await getDataModelGraph(
+        context.db,
+        input.params.workspace,
+        input.params.template,
+        input.query.schema,
+        context.event
+      );
+    }),
+
     listAll: templateRouter.templates.listAll.handler(async ({ input, context }) => {
       return await listAllTemplates(context.db, input.params.workspace, context.event);
     }),

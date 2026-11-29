@@ -25,8 +25,50 @@ const projectTemplatesResponseSchema = z.object({
 
 // ── Contract ──────────────────────────────────────────────────
 
+const schemaGraphResponseSchema = z.object({
+  templateId: z.string(),
+  nodes: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      kind: z.enum(['schema', 'external', 'any']),
+      symId: z.string().optional(),
+      color: z.string().optional(),
+      icon: z.string().optional(),
+      category: z.string().optional()
+    })
+  ),
+  edges: z.array(
+    z.object({
+      id: z.string(),
+      from: z.string(),
+      to: z.string(),
+      kind: z.enum(['containment', 'reference', 'relation']),
+      label: z.string(),
+      cardinality: z.string().optional()
+    })
+  )
+});
+
 export const workspaceTemplateContract = oc.tag('Templates').router({
   templates: {
+    dataModelGraph: oc
+      .route({
+        method: 'GET',
+        path: '/{workspace}/data-model/{template}/graph',
+        inputStructure: 'detailed',
+        summary: 'Get data model schema graph',
+        description:
+          'Returns how the schemas of a data model template relate (containment, references and typed relations). With the schema query parameter, only that schema and its direct neighbours are returned.',
+        tags: ['Templates']
+      })
+      .input(
+        z.object({
+          params: ws.extend({ template: z.string() }),
+          query: z.object({ schema: z.string().optional() })
+        })
+      )
+      .output(schemaGraphResponseSchema),
     listAll: oc
       .route({
         method: 'GET',

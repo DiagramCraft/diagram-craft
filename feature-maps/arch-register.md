@@ -183,7 +183,9 @@
           Each selected template also adds documentation pages to a top-level `data-model/` folder in Content,
           describing the template, its schemas and how their entities relate (for example that a Component belongs
           to a System); they are created with the workspace, are also part of the bootstrapped dataset, and are never
-          overwritten once created.
+          overwritten once created. The overview page shows a diagram of how the template's schemas relate, and each
+          schema page a diagram of the schema and its direct neighbours; containment, references and typed relations
+          are drawn with distinct line styles, labelled with their cardinality.
 
         - @id:ar.workspace.configuration Administrators can configure workspace lifecycle states, assessment types,
           teams, roles, members,
