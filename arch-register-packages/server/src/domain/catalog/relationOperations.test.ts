@@ -481,7 +481,7 @@ describe('batchUpdateWorkspaceRelations', () => {
 
     const results = await batchUpdateWorkspaceRelations(
       db,
-      'ws-1',
+      'workspace-slug',
       [
         { id: existing.id, version: 1, changes: { note: 'stale' } },
         { id: 'missing', changes: { note: 'x' } },
@@ -495,8 +495,25 @@ describe('batchUpdateWorkspaceRelations', () => {
     expect(updateRelation).toHaveBeenCalledWith(
       'ws-1',
       existing.id,
-      expect.objectContaining({ data: { note: 'after' } })
+      expect.objectContaining({ data: { note: 'after' } }),
+      2
     );
+  });
+
+  it('reports a conflict when the conditional write cannot update the relation', async () => {
+    const existing = makeRelationRow({ version: 2 });
+    const { db, createEntityVersion } = makeDb(existing);
+    vi.mocked(db.relation.updateRelation).mockResolvedValueOnce(null);
+
+    const [result] = await batchUpdateWorkspaceRelations(
+      db,
+      'workspace-slug',
+      [{ id: existing.id, version: 2, changes: { note: 'after' } }],
+      eventForAuthCtx()
+    );
+
+    expect(result?.status).toBe('conflict');
+    expect(createEntityVersion).not.toHaveBeenCalled();
   });
 });
 

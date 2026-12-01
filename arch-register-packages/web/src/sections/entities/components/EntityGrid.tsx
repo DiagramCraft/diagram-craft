@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { TbX } from 'react-icons/tb';
 import { Button } from '@diagram-craft/app-components/Button';
-import type { EntityRecord } from '@arch-register/api-types/entityContract';
+import type { EntityBatchPatch, EntityRecord } from '@arch-register/api-types/entityContract';
 import type { EntitySchema } from '@arch-register/api-types/schemaContract';
 import type { RelationSchema } from '@arch-register/api-types/relationSchemaContract';
 import type { WorkspaceTeam } from '@arch-register/api-types/workspaceConfigContract';
@@ -11,7 +11,10 @@ import { useWorkspaceAuthorization } from '../../../auth/WorkspaceAuthorizationC
 import { DataTable, type DataTableColumn } from '../../../components/table/DataTable';
 import { useStagedGridEdits, type RowResult } from '../../../components/table/useStagedGridEdits';
 import { useBatchUpdateEntities } from '../../../hooks/useEntities';
-import { useSubmitBulkEntityChangeApproval } from '../../../hooks/useEntityChanges';
+import {
+  useSubmitBulkEntityChangeApproval,
+  useSubmitEntityChangeApproval
+} from '../../../hooks/useEntityChanges';
 import { useEnums } from '../../../hooks/useEnums';
 import { useWorkspaceMembers } from '../../../hooks/useWorkspaceMembers';
 import { entitiesBySchemaQuery, invalidateEntityQueries } from '../../../queries/entities';
@@ -73,6 +76,7 @@ export const EntityGrid = ({
     [members, teams]
   );
   const batchUpdate = useBatchUpdateEntities(workspaceId);
+  const submitProposal = useSubmitEntityChangeApproval(workspaceId);
   const submitBulkProposal = useSubmitBulkEntityChangeApproval(workspaceId);
 
   // Reference and typedRelation cells pick from entities of the schemas their field allows
@@ -183,7 +187,14 @@ export const EntityGrid = ({
     (_rowId: string, columnId: string, value: unknown) => specById.get(columnId)?.validate(value),
     [specById]
   );
-  const grid = useStagedGridEdits({ getSaved, validate });
+  const getRowVersion = useCallback(
+    (rowId: string) => {
+      const row = rowById.get(rowId);
+      return row ? (row._version ?? 1) : undefined;
+    },
+    [rowById]
+  );
+  const grid = useStagedGridEdits({ getSaved, getRowVersion, validate });
 
   const columns = useMemo<DataTableColumn<GridRow>[]>(
     () =>
@@ -232,18 +243,23 @@ export const EntityGrid = ({
     setSummary(null);
     const results: RowResult[] = [];
     try {
-      const direct: { id: string; version?: number; changes: Record<string, unknown> }[] = [];
-      const approval: { entity: EntityRecord; changes: Record<string, unknown> }[] = [];
+      const direct: EntityBatchPatch[] = [];
+      const approval: {
+        entity: EntityRecord;
+        version: number;
+        changes: Record<string, unknown>;
+      }[] = [];
       for (const id of grid.dirtyRowIds) {
         const entity = rowById.get(id);
-        if (!entity) continue;
+        const version = grid.baseVersions[id];
+        if (!entity || version === undefined) continue;
         if (entity.canEdit === false) {
           results.push({ id, status: 'skipped', message: 'No edit permission' });
           continue;
         }
         const changes = buildRowChanges(specs, entity, grid.staged[id] ?? {});
-        if (entityRequiresApproval(entity, schemaMap)) approval.push({ entity, changes });
-        else direct.push({ id, version: entity._version, changes });
+        if (entityRequiresApproval(entity, schemaMap)) approval.push({ entity, version, changes });
+        else direct.push({ id, version, changes });
       }
 
       if (direct.length > 0) {
@@ -263,39 +279,53 @@ export const EntityGrid = ({
         }
         return true;
       });
-      if (approvalRows.length === 1) {
-        results.push({
-          id: approvalRows[0]!.entity._uid,
-          status: 'skipped',
-          message:
-            'A change proposal needs at least two changed entities; edit this one on its page'
-        });
-      } else if (approvalRows.length > 1) {
-        try {
-          const members = await Promise.all(
-            approvalRows.map(async ({ entity, changes }) => {
+      const members = (
+        await Promise.all(
+          approvalRows.map(async ({ entity, version, changes }) => {
+            try {
               const full = await orpcClient.entities.get({
                 params: { workspace: workspaceId, id: entity._uid }
               });
+              if ((full._version ?? 1) !== version) {
+                results.push({
+                  id: entity._uid,
+                  status: 'conflict',
+                  message: 'The entity was changed by someone else after it was loaded'
+                });
+                return undefined;
+              }
               return {
                 entityId: entity._uid,
-                baseVersion: full._version ?? 1,
+                baseVersion: version,
                 proposedState: {
                   ...buildBaseMutationBody(full, schemaMap.get(entity._schema.id)?.schema),
                   ...changes
                 }
               };
-            })
-          );
-          await submitBulkProposal.mutateAsync({ members });
-          proposed = approvalRows.length;
-          for (const { entity } of approvalRows) {
-            results.push({ id: entity._uid, status: 'applied' });
+            } catch (error) {
+              results.push({
+                id: entity._uid,
+                status: 'invalid',
+                message: error instanceof Error ? error.message : 'Failed to load entity'
+              });
+              return undefined;
+            }
+          })
+        )
+      ).filter(member => member !== undefined);
+      const [firstMember] = members;
+      if (firstMember) {
+        try {
+          if (members.length === 1) await submitProposal.mutateAsync(firstMember);
+          else await submitBulkProposal.mutateAsync({ members });
+          proposed = members.length;
+          for (const { entityId } of members) {
+            results.push({ id: entityId, status: 'applied' });
           }
         } catch (error) {
-          for (const { entity } of approvalRows) {
+          for (const { entityId } of members) {
             results.push({
-              id: entity._uid,
+              id: entityId,
               status: 'invalid',
               message: error instanceof Error ? error.message : 'Failed to submit change proposal'
             });
@@ -384,10 +414,14 @@ export const EntityGrid = ({
         getRowId={row => row._uid}
         cellSelection
         virtualRows={{ rowHeight: ROW_HEIGHT }}
-        onCellsEdit={edits => {
-          setPasteProblems([]);
-          grid.edit(edits);
-        }}
+        onCellsEdit={
+          saving
+            ? undefined
+            : edits => {
+                setPasteProblems([]);
+                grid.edit(edits);
+              }
+        }
         isCellDirty={grid.isDirty}
         getCellError={grid.getError}
         onPasteRejected={rejected => setPasteProblems(rejected.map(r => r.error))}

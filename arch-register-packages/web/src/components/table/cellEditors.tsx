@@ -182,16 +182,27 @@ const reference: CellEditor<string | null> = {
   },
   Editor: ({ value, seed, options = [], error, onCommit, onCancel }) => {
     const current = options.find(o => o.value === value);
-    const [draft, setDraft] = useState(seed ?? current?.label ?? '');
-    const [active, setActive] = useState(0);
-    const needle =
-      seed === undefined && draft === (current?.label ?? '') ? '' : draft.toLowerCase();
+    const [draft, setDraft] = useState(seed ?? current?.label ?? value ?? '');
+    const [searching, setSearching] = useState(seed !== undefined);
+    const [active, setActive] = useState<number | null>(null);
+    const needle = searching ? draft.trim().toLowerCase() : '';
     const filtered = options.filter(o => o.label.toLowerCase().includes(needle)).slice(0, 50);
+    const highlighted = active ?? (searching ? -1 : filtered.findIndex(o => o.value === value));
     const commitDraft = (navigation: EditNav) => {
+      const selected = active === null ? undefined : filtered[active];
+      if (selected) return onCommit({ value: selected.value }, navigation);
+      if (!searching) return onCommit({ value }, navigation);
       if (draft.trim() === '') return onCommit({ value: null }, navigation);
-      const choice = filtered[active] ?? matchOption(draft, options);
+      const choice =
+        matchOption(draft, options) ?? (filtered.length === 1 ? filtered[0] : undefined);
       if (choice) return onCommit({ value: choice.value }, navigation);
-      onCommit({ error: `'${draft.trim()}' was not found` }, navigation);
+      onCommit(
+        {
+          error:
+            filtered.length > 1 ? 'Choose a matching option' : `'${draft.trim()}' was not found`
+        },
+        navigation
+      );
     };
     return (
       <div className={styles.popoverHost}>
@@ -205,7 +216,8 @@ const reference: CellEditor<string | null> = {
           value={draft}
           onChange={ev => {
             setDraft(ev.target.value);
-            setActive(0);
+            setSearching(true);
+            setActive(null);
           }}
           onFocus={ev => {
             const end = ev.target.value.length;
@@ -215,10 +227,10 @@ const reference: CellEditor<string | null> = {
           onKeyDown={ev => {
             if (ev.key === 'ArrowDown') {
               ev.preventDefault();
-              setActive(a => Math.min(a + 1, filtered.length - 1));
+              setActive(Math.min(highlighted + 1, filtered.length - 1));
             } else if (ev.key === 'ArrowUp') {
               ev.preventDefault();
-              setActive(a => Math.max(a - 1, 0));
+              setActive(Math.max(highlighted - 1, 0));
             } else if (ev.key === 'Enter' || ev.key === 'Tab') {
               ev.preventDefault();
               commitDraft(nav(ev));
@@ -236,8 +248,8 @@ const reference: CellEditor<string | null> = {
               key={o.value}
               role="option"
               tabIndex={-1}
-              aria-selected={i === active}
-              data-active={i === active ? '' : undefined}
+              aria-selected={i === highlighted}
+              data-active={i === highlighted ? '' : undefined}
               className={styles.popoverItem}
               // mousedown (not click) so the input's blur does not discard the choice first
               onMouseDown={ev => {

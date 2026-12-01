@@ -1,5 +1,8 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { registerCellEditor, resolveCellEditor, type CellEditor } from './cellEditors';
 
 const props = { onCommit: () => {}, onCancel: () => {} };
@@ -48,6 +51,57 @@ describe('cell editor registry', () => {
     expect(html).toContain('>A</option>');
     expect(html).toContain('>B</option>');
   });
+});
+
+describe('reference editor keyboard commits', () => {
+  test.each([
+    { key: 'Tab', value: 'b', seed: undefined, expected: { value: 'b' }, direction: 'right' },
+    { key: 'Enter', value: 'b', seed: undefined, expected: { value: 'b' }, direction: 'down' },
+    {
+      key: 'Tab',
+      value: 'unlisted',
+      seed: undefined,
+      expected: { value: 'unlisted' },
+      direction: 'right'
+    },
+    { key: 'Enter', value: 'a', seed: 'Beta', expected: { value: 'b' }, direction: 'down' }
+  ])(
+    'commits $expected.value on $key with an initial value of $value',
+    ({ key, value, seed, expected, direction }) => {
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      const host = document.createElement('div');
+      document.body.append(host);
+      const root = createRoot(host);
+      const { Editor } = resolveCellEditor('reference')!;
+      const onCommit = vi.fn();
+      try {
+        act(() =>
+          root.render(
+            <Editor
+              {...props}
+              value={value}
+              seed={seed}
+              options={[
+                { value: 'a', label: 'Alpha Beta' },
+                { value: 'b', label: 'Beta' }
+              ]}
+              onCommit={onCommit}
+            />
+          )
+        );
+        act(() => {
+          host
+            .querySelector('input')!
+            .dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+        });
+        expect(onCommit).toHaveBeenCalledWith(expected, direction);
+      } finally {
+        act(() => root.unmount());
+        host.remove();
+        vi.unstubAllGlobals();
+      }
+    }
+  );
 });
 
 describe('cell editor parse (paste)', () => {

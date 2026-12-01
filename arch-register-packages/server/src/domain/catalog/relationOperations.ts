@@ -55,6 +55,11 @@ const dbErrorMessages = {
   foreign: 'Relation endpoints or schema could not be resolved'
 } as const;
 
+const relationVersionConflict = {
+  status: 412,
+  message: 'The relation was changed by someone else after it was loaded'
+};
+
 const checker = new PermissionChecker();
 
 export const listAllRelations = async (
@@ -330,7 +335,8 @@ export const updateWorkspaceRelation = async (
   workspace: string,
   id: string,
   body: Record<string, unknown>,
-  event: AuthenticatedEvent
+  event: AuthenticatedEvent,
+  batchOptions?: Pick<RelationBatchPatch, 'version'>
 ): Promise<RelationRecord> => {
   return runAuthorizedOperation({
     db: db,
@@ -358,6 +364,9 @@ export const updateWorkspaceRelation = async (
         oldRow.schema_id,
         oldRow.owner
       );
+      if (batchOptions?.version !== undefined) {
+        httpAssert.true(oldRow.version === batchOptions.version, relationVersionConflict);
+      }
       await assertRelationMutationsSupported(db, ws, schema, oldRow);
 
       const data = extractRelationFieldData(body);
@@ -407,10 +416,16 @@ export const updateWorkspaceRelation = async (
             version: oldRow.version + 1,
             updated_at: new Date()
           },
-          actor: { id: authCtx.userId }
+          actor: { id: authCtx.userId },
+          expectedVersion: batchOptions ? oldRow.version : undefined
         })
       );
-      httpAssert.present(row, { status: 404, message: `Relation '${id}' not found` });
+      httpAssert.present(
+        row,
+        batchOptions
+          ? relationVersionConflict
+          : { status: 404, message: `Relation '${id}' not found` }
+      );
 
       return toRedactedApiRelation(row, authCtx, schema);
     }
@@ -662,20 +677,14 @@ export const batchUpdateWorkspaceRelations = async (
   for (const patch of patches) {
     const { id } = patch;
     try {
-      const current = await db.relation.getRelation(workspace, id);
-      if (!current) {
-        results.push({ id, status: 'invalid', message: `Relation '${id}' not found` });
-        continue;
-      }
-      if (patch.version !== undefined && patch.version !== current.version) {
-        results.push({
-          id,
-          status: 'conflict',
-          message: 'The relation was changed by someone else after it was loaded'
-        });
-        continue;
-      }
-      const relation = await updateWorkspaceRelation(db, workspace, id, patch.changes, event);
+      const relation = await updateWorkspaceRelation(
+        db,
+        workspace,
+        id,
+        patch.changes,
+        event,
+        patch
+      );
       results.push({ id, status: 'applied', relation });
     } catch (error) {
       const status =
@@ -684,7 +693,8 @@ export const batchUpdateWorkspaceRelations = async (
           : undefined;
       results.push({
         id,
-        status: status === 403 || status === 409 ? 'skipped' : 'invalid',
+        status:
+          status === 412 ? 'conflict' : status === 403 || status === 409 ? 'skipped' : 'invalid',
         message: error instanceof Error ? error.message : 'Failed to update relation'
       });
     }

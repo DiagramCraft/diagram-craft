@@ -180,6 +180,19 @@ runContractSuiteAgainstBothDrivers('RelationDatabase', getDb => {
       expect(updated!.data).toEqual({ note: 'updated note' });
       expect(updated!.version).toBe(2);
 
+      const laterUpdate = { data: { note: 'newer note' }, version: 3, updated_at: new Date() };
+      expect(await db.relation.updateRelation(workspace, relation.id, laterUpdate, 1)).toBeNull();
+      expect(await db.relation.getRelation(workspace, relation.id)).toMatchObject({
+        data: { note: 'updated note' },
+        version: 2
+      });
+      expect(
+        await db.relation.updateRelation(workspace, relation.id, laterUpdate, 2)
+      ).toMatchObject({
+        data: laterUpdate.data,
+        version: 3
+      });
+
       expect(await db.relation.countRelationsForSchema(workspace, relationSchemaId)).toBe(1);
 
       const deleted = await db.relation.deleteRelation(workspace, relation.id);

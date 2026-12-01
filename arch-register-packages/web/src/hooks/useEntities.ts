@@ -25,6 +25,7 @@ import {
   invalidateEntityDeletion
 } from '../queries/entities';
 import { invalidateEntityVersionQueries } from '../queries/entityVersions';
+import { relationKeys } from '../queries/relations';
 import { orpcClient } from '../lib/orpcClient';
 
 const dedupeAndSortIds = (ids: readonly string[]): string[] => [...new Set(ids)].sort();
@@ -144,15 +145,20 @@ export const useBatchUpdateEntities = (workspaceId: string) => {
   return useMutation({
     mutationFn: (patches: EntityBatchPatch[]) =>
       orpcClient.entities.batchUpdate({ params: { workspace: workspaceId }, body: { patches } }),
-    onSuccess: async response => {
-      const applied = response.results.filter(r => r.status === 'applied').map(r => r.id);
-      if (applied.length === 0) return;
+    onSuccess: async (response, patches) => {
+      const applied = new Set(response.results.filter(r => r.status === 'applied').map(r => r.id));
+      if (applied.size === 0) return;
+      if (patches.some(patch => applied.has(patch.id) && patch.changes._relations !== undefined)) {
+        await queryClient.invalidateQueries({ queryKey: relationKeys.workspaceLists(workspaceId) });
+      }
       await Promise.all(
-        applied.map(entityId => invalidateEntityDetails(queryClient, workspaceId, entityId))
+        [...applied].map(entityId => invalidateEntityDetails(queryClient, workspaceId, entityId))
       );
       await invalidateEntityQueries(queryClient, workspaceId);
       await Promise.all(
-        applied.map(entityId => invalidateEntityVersionQueries(queryClient, workspaceId, entityId))
+        [...applied].map(entityId =>
+          invalidateEntityVersionQueries(queryClient, workspaceId, entityId)
+        )
       );
     }
   });

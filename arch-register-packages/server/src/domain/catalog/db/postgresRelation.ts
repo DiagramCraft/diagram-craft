@@ -315,7 +315,12 @@ export class PostgresRelationDatabase extends PostgresDatabaseBase implements Re
     }
   }
 
-  async updateRelation(workspace: string, id: string, input: RelationDbUpdate) {
+  async updateRelation(
+    workspace: string,
+    id: string,
+    input: RelationDbUpdate,
+    expectedVersion?: number
+  ) {
     try {
       // undefined = leave unchanged, so owner/lifecycle/approval_policy_override are only
       // added to the SET clause when the caller actually supplied a value (including explicit
@@ -341,9 +346,14 @@ export class PostgresRelationDatabase extends PostgresDatabaseBase implements Re
       const workspaceIdx = params.length;
       params.push(id);
       const idIdx = params.length;
+      let versionCondition = '';
+      if (expectedVersion !== undefined) {
+        params.push(expectedVersion);
+        versionCondition = ` AND deleted_at IS NULL AND version = $${params.length}`;
+      }
 
       const rows = await this.sql.unsafe<DatabaseRow[]>(
-        `UPDATE catalog_record SET ${setClauses.join(', ')} WHERE workspace = $${workspaceIdx} AND id = $${idIdx} AND kind = 'relation' RETURNING id`,
+        `UPDATE catalog_record SET ${setClauses.join(', ')} WHERE workspace = $${workspaceIdx} AND id = $${idIdx} AND kind = 'relation'${versionCondition} RETURNING id`,
         params as Parameters<typeof this.sql.unsafe>[1]
       );
       if (!rows[0]) return null;

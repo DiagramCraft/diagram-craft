@@ -86,7 +86,8 @@ export const RelationGrid = ({
     (_rowId: string, columnId: string, value: unknown) => specById.get(columnId)?.validate(value),
     [specById]
   );
-  const grid = useStagedGridEdits({ getSaved, validate });
+  const getRowVersion = useCallback((rowId: string) => rowById.get(rowId)?._version, [rowById]);
+  const grid = useStagedGridEdits({ getSaved, getRowVersion, validate });
 
   const columns = useMemo<DataTableColumn<GridRow>[]>(
     () =>
@@ -137,11 +138,12 @@ export const RelationGrid = ({
     try {
       const patches = ids.flatMap(id => {
         const relation = rowById.get(id);
-        return relation
+        const version = grid.baseVersions[id];
+        return relation && version !== undefined
           ? [
               {
                 id,
-                version: relation._version,
+                version,
                 changes: buildRowChanges(specs, relation, grid.staged[id] ?? {})
               }
             ]
@@ -226,10 +228,14 @@ export const RelationGrid = ({
         getRowId={row => row._uid}
         cellSelection
         virtualRows={{ rowHeight: ROW_HEIGHT }}
-        onCellsEdit={edits => {
-          setPasteProblems([]);
-          grid.edit(edits);
-        }}
+        onCellsEdit={
+          saving
+            ? undefined
+            : edits => {
+                setPasteProblems([]);
+                grid.edit(edits);
+              }
+        }
         isCellDirty={grid.isDirty}
         getCellError={grid.getError}
         onPasteRejected={rejected => setPasteProblems(rejected.map(r => r.error))}

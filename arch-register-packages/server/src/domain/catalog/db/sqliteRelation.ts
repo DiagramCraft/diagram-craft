@@ -331,7 +331,12 @@ export class SqliteRelationDatabase extends SqliteDatabaseBase implements Relati
     return (await this.getRelation(input.workspace, input.id))!;
   }
 
-  async updateRelation(workspace: string, id: string, input: RelationDbUpdate) {
+  async updateRelation(
+    workspace: string,
+    id: string,
+    input: RelationDbUpdate,
+    expectedVersion?: number
+  ) {
     // undefined = leave unchanged, so owner/lifecycle/approval_policy_override are only added
     // to the SET clause when the caller actually supplied a value (including explicit null).
     const setClauses = ['data = ?', 'version = ?'];
@@ -352,11 +357,15 @@ export class SqliteRelationDatabase extends SqliteDatabaseBase implements Relati
     setClauses.push('updated_at = ?');
     params.push(input.updated_at.toISOString());
 
-    this.run(
-      `UPDATE catalog_record SET ${setClauses.join(', ')} WHERE workspace = ? AND id = ? AND kind = 'relation'`,
-      [...params, workspace, id]
+    params.push(workspace, id);
+    const versionCondition =
+      expectedVersion === undefined ? '' : ' AND deleted_at IS NULL AND version = ?';
+    if (expectedVersion !== undefined) params.push(expectedVersion);
+    const result = this.run(
+      `UPDATE catalog_record SET ${setClauses.join(', ')} WHERE workspace = ? AND id = ? AND kind = 'relation'${versionCondition}`,
+      params
     );
-    return await this.getRelation(workspace, id);
+    return result.changes === 0 ? null : await this.getRelation(workspace, id);
   }
 
   async updateRelationDerivedFields(workspace: string, id: string, data: Record<string, unknown>) {

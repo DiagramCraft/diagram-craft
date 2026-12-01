@@ -1003,8 +1003,9 @@
           marked cells with per-cell validation until saved or discarded; a partial save reports each row as saved,
           skipped, conflicting with a newer version, awaiting approval or invalid, and leaves unsaved rows staged.
           Derived, externally managed and access-restricted cells are read-only, rows require edit permission, and
-          entities that need approval are bundled into a multi-entity change proposal. Relation endpoints cannot be
-          changed, and relations that need approval are skipped. Large tables render only the visible rows.
+          entities that need approval are submitted together, using a single-entity proposal when only one row needs
+          approval. Relation endpoints cannot be changed, and relations that need approval are skipped. Large tables
+          render only the visible rows.
 
         - @id:ar.entities.templates Users can create entities from configured templates and use templates to standardize
           recurring entity structures, including ordered defaults for multi-valued scalar fields.

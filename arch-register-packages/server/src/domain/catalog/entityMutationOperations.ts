@@ -78,6 +78,11 @@ type SupportedCurrencyLookup = (
   workspace: string
 ) => Promise<{ currencies: Array<{ code: string }> }>;
 
+const entityVersionConflict = {
+  status: 412,
+  message: 'The entity was changed by someone else after it was loaded'
+};
+
 const getSupportedCurrencyCodes = async (db: DatabaseAdapter, workspace: string) => {
   // Keep lightweight test and extension adapters working while all production workspace
   // implementations expose supported-currency configuration.
@@ -531,6 +536,7 @@ export const updateEntityWithPayload = async (
     versionKind?: EntityVersionKind;
     appliedCaseRevisionId?: string | null;
     projectId?: string;
+    expectedVersion?: number;
   }
 ): Promise<EntityRecord> => {
   const lifecycleValues = await getLifecycleValues(db, workspace);
@@ -567,6 +573,10 @@ export const updateEntityWithPayload = async (
         ).values()
       ];
       httpAssert.present(oldRow, { status: 404, message: `Data record '${id}' not found` });
+      const expectedVersion = versionOptions?.expectedVersion;
+      if (expectedVersion !== undefined) {
+        httpAssert.true((oldRow.version ?? 1) === expectedVersion, entityVersionConflict);
+      }
       httpAssert.present(schema, {
         status: 404,
         message: `Schema '${payload.schemaId}' not found`
@@ -855,10 +865,16 @@ export const updateEntityWithPayload = async (
             : {})
         },
         versionKind: versionOptions?.versionKind,
-        appliedCaseRevisionId: versionOptions?.appliedCaseRevisionId
+        appliedCaseRevisionId: versionOptions?.appliedCaseRevisionId,
+        expectedVersion
       });
 
-      httpAssert.present(row, { status: 404, message: `Data record '${id}' not found` });
+      httpAssert.present(
+        row,
+        expectedVersion === undefined
+          ? { status: 404, message: `Data record '${id}' not found` }
+          : entityVersionConflict
+      );
       const recalculatedAvailable = await recalculateEntityDerivedFields(tx, workspace);
       const recalculated = recalculatedAvailable
         ? ((await tx.catalog.getEntity(workspace, id)) ?? row)
@@ -925,11 +941,12 @@ export const batchUpdateEntities = async (
         results.push({ id, status: 'invalid', message: `Data record '${id}' not found` });
         continue;
       }
-      if (patch.version !== undefined && patch.version !== (current.version ?? 1)) {
+      const currentVersion = current.version ?? 1;
+      if (patch.version !== undefined && patch.version !== currentVersion) {
         results.push({
           id,
           status: 'conflict',
-          message: 'The entity was changed by someone else after it was loaded'
+          message: entityVersionConflict.message
         });
         continue;
       }
@@ -966,14 +983,15 @@ export const batchUpdateEntities = async (
         id,
         parseEntityMutationPayload(body),
         authCtx,
-        actor
+        actor,
+        { expectedVersion: currentVersion }
       );
       results.push({ id, status: 'applied', entity });
     } catch (error) {
       const status = errorStatus(error);
       results.push({
         id,
-        status: status === 403 ? 'skipped' : 'invalid',
+        status: status === 412 ? 'conflict' : status === 403 ? 'skipped' : 'invalid',
         message: errorMessage(error)
       });
     }
