@@ -9,6 +9,7 @@ import {
   queryWorkspaceRelations,
   getWorkspaceRelation,
   createWorkspaceRelation,
+  batchUpdateWorkspaceRelations,
   updateWorkspaceRelation,
   deleteWorkspaceRelation,
   listTypedRelationsForEntity
@@ -114,6 +115,16 @@ export const workspaceRelationORPCRouter = relationRouter.router({
         input.body,
         context.event
       );
+    }),
+    batchUpdate: relationRouter.relations.batchUpdate.handler(async ({ input, context }) => {
+      return {
+        results: await batchUpdateWorkspaceRelations(
+          context.db,
+          input.params.workspace,
+          input.body.patches,
+          context.event
+        )
+      };
     }),
     remove: relationRouter.relations.remove.handler(async ({ input, context }) => {
       return await deleteWorkspaceRelation(

@@ -40,6 +40,8 @@ import {
   requireTypedRelationEdit
 } from './relationAccessControl';
 import type {
+  RelationBatchPatch,
+  RelationBatchResult,
   RelationRecord,
   RelationListFilters,
   EntityTypedRelations
@@ -643,4 +645,49 @@ export const listTypedRelationsForEntity = async (
       };
     }
   });
+};
+
+/**
+ * Applies per-relation patches independently so one failing row never blocks the others. Each
+ * patch goes through the regular update path. Relations that require an approved change proposal
+ * are reported as skipped, since relation approvals are single-record only.
+ */
+export const batchUpdateWorkspaceRelations = async (
+  db: DatabaseAdapter,
+  workspace: string,
+  patches: RelationBatchPatch[],
+  event: AuthenticatedEvent
+): Promise<RelationBatchResult[]> => {
+  const results: RelationBatchResult[] = [];
+  for (const patch of patches) {
+    const { id } = patch;
+    try {
+      const current = await db.relation.getRelation(workspace, id);
+      if (!current) {
+        results.push({ id, status: 'invalid', message: `Relation '${id}' not found` });
+        continue;
+      }
+      if (patch.version !== undefined && patch.version !== current.version) {
+        results.push({
+          id,
+          status: 'conflict',
+          message: 'The relation was changed by someone else after it was loaded'
+        });
+        continue;
+      }
+      const relation = await updateWorkspaceRelation(db, workspace, id, patch.changes, event);
+      results.push({ id, status: 'applied', relation });
+    } catch (error) {
+      const status =
+        typeof error === 'object' && error !== null && 'status' in error
+          ? Number((error as { status: unknown }).status)
+          : undefined;
+      results.push({
+        id,
+        status: status === 403 || status === 409 ? 'skipped' : 'invalid',
+        message: error instanceof Error ? error.message : 'Failed to update relation'
+      });
+    }
+  }
+  return results;
 };

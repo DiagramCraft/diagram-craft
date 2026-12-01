@@ -27,6 +27,7 @@ import { getEntityUsage } from './entityUsageOperations';
 import { getEntityJsonProjection } from './entityProjectionOperations';
 import {
   createEntityWithPayload,
+  batchUpdateEntities,
   bulkCreateEntitiesWithPayloads,
   updateEntityWithPayload,
   cloneEntity,
@@ -213,6 +214,17 @@ const entityHandlers = {
       authCtx,
       { id: auditUser.id, displayName: auditUser.display_name }
     );
+  }),
+
+  batchUpdate: entityRouter.entities.batchUpdate.handler(async ({ input, context }) => {
+    const { workspace, authCtx } = context;
+    const auditUser = context.event.context.user;
+    return {
+      results: await batchUpdateEntities(context.db, workspace, input.body.patches, authCtx, {
+        id: auditUser.id,
+        displayName: auditUser.display_name
+      })
+    };
   }),
 
   clone: entityRouter.entities.clone.handler(async ({ input, context }) => {
