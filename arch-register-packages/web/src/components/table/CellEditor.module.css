@@ -38,3 +38,41 @@
   align-items: center;
   padding: 0 10px;
 }
+
+/* Dropdown list for searchable/multi-value editors, anchored under the cell */
+.popoverHost {
+  position: relative;
+  width: 100%;
+}
+
+.popover {
+  position: absolute;
+  top: calc(100% + 9px);
+  left: -10px;
+  z-index: 10;
+  min-width: 14rem;
+  max-height: 14rem;
+  margin: 0;
+  padding: 0.25rem;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--panel-border);
+  border-radius: var(--r-md);
+  background: var(--panel-bg);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.15);
+}
+
+.popoverItem {
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--r-sm, 4px);
+  cursor: pointer;
+}
+
+.popoverItem[data-active] {
+  background: var(--accent-bg-subtle, rgb(127 127 127 / 0.15));
+}
+
+.popoverEmpty {
+  padding: 0.25rem 0.5rem;
+  color: var(--text-muted, inherit);
+}

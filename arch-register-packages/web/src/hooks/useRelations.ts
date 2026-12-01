@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { EntityQuery } from '@arch-register/api-types/entityQueryIR';
+import type { RelationBatchPatch } from '@arch-register/api-types/relationContract';
 import {
   entityTypedRelationsQuery,
   invalidateRelationEndpoints,
@@ -93,6 +94,28 @@ export const useUpdateRelation = (workspaceId: string) => {
         updated._in.id,
         updated._out.id
       ]);
+    }
+  });
+};
+
+// Hook for updating many relation instances in one request; one result per patch
+export const useBatchUpdateRelations = (workspaceId: string) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (patches: RelationBatchPatch[]) =>
+      orpcClient.relations.batchUpdate({ params: { workspace: workspaceId }, body: { patches } }),
+    onSuccess: async response => {
+      const applied = response.results.flatMap(r => (r.relation ? [r.relation] : []));
+      for (const relation of applied) {
+        setRelationDetailCache(queryClient, workspaceId, relation._uid, relation);
+      }
+      if (applied.length === 0) return;
+      await invalidateRelationEndpoints(
+        queryClient,
+        workspaceId,
+        applied.flatMap(r => [r._in.id, r._out.id])
+      );
     }
   });
 };

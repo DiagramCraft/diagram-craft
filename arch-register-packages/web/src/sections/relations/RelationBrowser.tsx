@@ -8,7 +8,8 @@ import {
   TbTrash,
   TbDownload,
   TbUpload,
-  TbAffiliate
+  TbAffiliate,
+  TbTable
 } from 'react-icons/tb';
 import { DeleteConfirmationDialog } from '@diagram-craft/app-components/DeleteConfirmationDialog';
 import styles from './RelationBrowser.module.css';
@@ -26,6 +27,7 @@ import { TitleMenu } from '../../components/TitleMenu';
 import { useEntityDrawer } from '../entities/entityDrawer/useEntityDrawer';
 import { useWorkspaceContext } from '../../layouts/WorkspaceContext';
 import { useTeams, useLifecycleStates } from '../../hooks/useWorkspaceConfig';
+import type { WorkspaceTeam } from '@arch-register/api-types/workspaceConfigContract';
 import { useSavedViews, useCreateSavedView, useUpdateSavedView } from '../../hooks/useSavedViews';
 import { useDeleteRelation } from '../../hooks/useRelations';
 import { useEntitiesByIds } from '../../hooks/useEntities';
@@ -48,6 +50,7 @@ import { PROJECTION_FIELD_PREFIX } from '../entities/components/entityDisplayFie
 import { exportRelationsToCSV } from '../../lib/relationCsv';
 import { downloadBlob } from '../../lib/browserDownload';
 import { RelationGraphView } from './RelationGraphView';
+import { RelationGrid } from './RelationGrid';
 
 // Standalone relation-rooted browser (#2689/#2784): lists relation instances via the /relations/query
 // endpoint, distinct from the entity-embedded relation tab (EntityRelationsTab/RelationRecordList),
@@ -104,6 +107,10 @@ export const RelationBrowser = ({ workspaceId }: { workspaceId: string }) => {
   const { openEntityDrawer } = useEntityDrawer();
   const { permissions } = useWorkspaceContext();
 
+  // Spreadsheet-style editing needs a single relation schema so the columns are its fields
+  const [gridMode, setGridMode] = useState(false);
+  const canEditGrid = view === 'table' && activeSchema != null;
+  const gridActive = gridMode && canEditGrid;
   const [selectedRelationId, setSelectedRelationId] = useState<string | null>(null);
   const [blastRadiusRelationId, setBlastRadiusRelationId] = useState<string | null>(null);
   const [isSavingView, setIsSavingView] = useState(false);
@@ -421,6 +428,14 @@ export const RelationBrowser = ({ workspaceId }: { workspaceId: string }) => {
   }
 
   menuItems.push({
+    label: gridMode ? 'Stop editing as grid' : 'Edit as grid',
+    icon: <TbTable size={14} />,
+    // Needs the Table view filtered to a single relation schema; a grid that is already on can be left
+    disabled: !canEditGrid && !gridMode,
+    onClick: () => setGridMode(!gridMode)
+  });
+
+  menuItems.push({
     label: 'Export CSV',
     icon: <TbDownload size={14} />,
     onClick: handleExport
@@ -500,7 +515,16 @@ export const RelationBrowser = ({ workspaceId }: { workspaceId: string }) => {
         </div>
       </ViewControls>
 
-      {view === 'table' ? (
+      {gridActive && activeSchema ? (
+        <RelationGrid
+          workspaceId={workspaceId}
+          schema={activeSchema}
+          rows={relations}
+          teams={owners as WorkspaceTeam[]}
+          lifecycleStates={lifecycleStates}
+          onExit={() => setGridMode(false)}
+        />
+      ) : view === 'table' ? (
         <DataTable
           // Remount when the column set changes (another saved view / schema) so local
           // widths don't leak between unrelated column sets.

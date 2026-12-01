@@ -3,6 +3,7 @@ import {
   useId,
   useRef,
   useState,
+  type ClipboardEvent,
   type ComponentProps,
   type KeyboardEvent,
   type MouseEvent,
@@ -31,6 +32,7 @@ import { useColumnSizing } from './useColumnSizing';
 import { useColumnLayout } from './useColumnLayout';
 import { ColumnChooser } from './ColumnChooser';
 import { EditableCell } from './EditableCell';
+import { resolveCellEditor } from './cellEditors';
 import editorStyles from './CellEditor.module.css';
 import {
   getEditStart,
@@ -48,6 +50,8 @@ import {
   getSelectedRange,
   isColumnSelected,
   moveFocus,
+  parseTsv,
+  planPaste,
   selectAll,
   selectCell,
   selectColumns,
@@ -61,6 +65,13 @@ import {
 // Per-column presentation options, read from `columnDef.meta`. They map 1:1 onto props of the
 // existing Table.* cells so DataTable renders identically to a hand-written Table.
 export type CellEdit = { rowId: string; columnId: string; value: unknown };
+
+// A pasted value that could not be applied (unparseable or failing the column's validation)
+export type RejectedPaste = { rowId: string; columnId: string; text: string; error: string };
+
+// Windowed rendering for large tables: only rows near the viewport are in the DOM. Needs a bounded
+// height (`scrollY`) and rows of a fixed height that never wrap.
+export type VirtualRows = { rowHeight: number; overscan?: number; threshold?: number };
 
 export type DataTableColumnMeta = CellEditingMeta & {
   sortable?: boolean;
@@ -157,6 +168,12 @@ type DataTableProps<T extends RowData> = RootProps & {
   // Marks cells with unsaved changes (a corner marker); typically driven by a pending-changes map when
   // batching edits. The table only draws the marker, merging pending values into `data` is up to the caller.
   isCellDirty?: (rowId: string, columnId: string) => boolean;
+  // Marks cells holding an invalid pending value; the returned message is shown as the cell tooltip
+  getCellError?: (rowId: string, columnId: string) => string | null | undefined;
+  // Ctrl/Cmd+V pastes TSV (as copied from spreadsheets) into the selected range via the column
+  // editor's `parse`; values that cannot be applied are reported here instead of being dropped silently
+  onPasteRejected?: (rejected: RejectedPaste[]) => void;
+  virtualRows?: VirtualRows;
   editingCell?: EditingState;
   onEditingChange?: (editing: EditingState) => void;
   // Custom placement for the chooser; receives the chooser element (null when columnChooser is off)
@@ -195,6 +212,9 @@ export const DataTable = <T extends RowData>({
   onCellEdit,
   onCellsEdit,
   isCellDirty,
+  getCellError,
+  onPasteRejected,
+  virtualRows,
   editingCell,
   onEditingChange,
   renderToolbar,
@@ -307,6 +327,49 @@ export const DataTable = <T extends RowData>({
     return () => document.removeEventListener('mouseup', stop);
   }, []);
 
+  const [wrapEl, setWrapEl] = useState<HTMLDivElement | null>(null);
+  const [viewport, setViewport] = useState({ top: 0, height: 0 });
+  useEffect(() => {
+    if (!wrapEl || !virtualRows) return;
+    const update = () => setViewport({ top: wrapEl.scrollTop, height: wrapEl.clientHeight });
+    update();
+    wrapEl.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+    return () => {
+      wrapEl.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+    };
+  }, [wrapEl, virtualRows]);
+  const virtualized = !!virtualRows && rows.length >= (virtualRows.threshold ?? 200);
+  const windowStart = virtualized
+    ? Math.max(0, Math.floor(viewport.top / virtualRows.rowHeight) - (virtualRows.overscan ?? 10))
+    : 0;
+  const windowEnd = virtualized
+    ? Math.min(
+        rows.length,
+        Math.ceil(
+          (viewport.top + Math.max(viewport.height, virtualRows.rowHeight)) / virtualRows.rowHeight
+        ) + (virtualRows.overscan ?? 10)
+      )
+    : rows.length;
+  const renderedRows = virtualized ? rows.slice(windowStart, windowEnd) : rows;
+
+  // Keyboard navigation can move the focus outside the rendered window; scroll it into view
+  const focusRowId = focus?.rowId;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only react to focus changes, otherwise manual scrolling would snap back
+  useEffect(() => {
+    if (!virtualized || !wrapEl || !virtualRows || focusRowId === undefined) return;
+    const index = rowIds.indexOf(focusRowId);
+    if (index < 0) return;
+    const headerHeight = wrapEl.querySelector('thead')?.getBoundingClientRect().height ?? 0;
+    const top = index * virtualRows.rowHeight;
+    const bottom = top + virtualRows.rowHeight;
+    if (top < wrapEl.scrollTop) wrapEl.scrollTop = top;
+    else if (bottom > wrapEl.scrollTop + wrapEl.clientHeight - headerHeight) {
+      wrapEl.scrollTop = bottom - wrapEl.clientHeight + headerHeight;
+    }
+  }, [focusRowId, virtualized]);
+
   const [editing, setEditing] = useCellEditing({ editingCell, onEditingChange });
   const columnById = (id: string) => table.getColumn(id)?.columnDef.meta;
   const canEdit = (rowId: string, colId: string) =>
@@ -345,6 +408,57 @@ export const DataTable = <T extends RowData>({
       }
     }
     applyEdits(edits);
+  };
+
+  // Fill down (Ctrl+D): the top row of the range is copied into the rows below it
+  const fillDown = () => {
+    if (!range || range.r1 === range.r0) return;
+    const source = rows[range.r0]!;
+    const edits: CellEdit[] = [];
+    for (const col of selectableColumns.slice(range.c0, range.c1 + 1)) {
+      const meta = col.columnDef.meta;
+      const value = source.getValue(col.id);
+      if (validateValue(meta?.validate, value) !== null) continue;
+      for (const row of rows.slice(range.r0 + 1, range.r1 + 1)) {
+        if (canEdit(row.id, col.id)) edits.push({ rowId: row.id, columnId: col.id, value });
+      }
+    }
+    applyEdits(edits);
+  };
+
+  const onTablePaste = (ev: ClipboardEvent<HTMLTableElement>) => {
+    if (ev.target !== ev.currentTarget || !range) return;
+    const text = ev.clipboardData.getData('text/plain');
+    if (text === '') return;
+    ev.preventDefault();
+    const edits: CellEdit[] = [];
+    const rejected: RejectedPaste[] = [];
+    for (const target of planPaste(parseTsv(text), range, rows.length, columnIds.length)) {
+      const row = rows[target.r]!;
+      const col = selectableColumns[target.c]!;
+      if (!canEdit(row.id, col.id)) continue;
+      const meta = col.columnDef.meta!;
+      const editor = resolveCellEditor(meta.editor);
+      const reject = (error: string) =>
+        rejected.push({ rowId: row.id, columnId: col.id, text: target.text, error });
+      if (!editor?.parse) {
+        reject('This column does not accept pasted values');
+        continue;
+      }
+      const parsed = editor.parse(target.text, {
+        options: meta.options,
+        value: row.getValue(col.id)
+      });
+      if ('error' in parsed) {
+        reject(parsed.error);
+        continue;
+      }
+      const error = validateValue(meta.validate, parsed.value);
+      if (error !== null) reject(error);
+      else edits.push({ rowId: row.id, columnId: col.id, value: parsed.value });
+    }
+    applyEdits(edits);
+    if (rejected.length > 0) onPasteRejected?.(rejected);
   };
 
   const onCellMouseDown = (ev: MouseEvent, cell: CellRef) => {
@@ -403,6 +517,9 @@ export const DataTable = <T extends RowData>({
     } else if (mod && ev.key.toLowerCase() === 'c') {
       ev.preventDefault();
       copyRange();
+    } else if (mod && ev.key.toLowerCase() === 'd') {
+      ev.preventDefault();
+      fillDown();
     } else if (ev.key === 'Escape') {
       setCells(null);
     } else if (focus && (ev.key === 'Delete' || ev.key === 'Backspace')) {
@@ -452,12 +569,14 @@ export const DataTable = <T extends RowData>({
         {...rootProps}
         columnCount={leafColumnCount}
         layout={resizable ? 'fixed' : rootProps.layout}
+        wrapRef={virtualRows ? setWrapEl : undefined}
         {...(cellSelectionEnabled
           ? {
               role: 'grid',
               tabIndex: 0,
               'aria-multiselectable': true,
               onKeyDown: onTableKeyDown,
+              onPaste: onTablePaste,
               'data-cell-selection': tableId
             }
           : {})}
@@ -535,127 +654,144 @@ export const DataTable = <T extends RowData>({
           {rows.length === 0 && emptyState !== undefined && (
             <Table.EmptyRow colSpan={leafColumnCount}>{emptyState}</Table.EmptyRow>
           )}
-          {rows.map((row, rowIndex) => (
-            <Table.Row
-              key={row.id}
-              selected={isRowSelected?.(row.original) ?? (selectable && row.getIsSelected())}
-              muted={isRowMuted?.(row.original)}
-              onClick={
-                onRowClick
-                  ? () => {
-                      // A drag-select ends with a click on the last cell; it is not a row click
-                      if (didDrag.current) {
-                        didDrag.current = false;
-                        return;
-                      }
-                      onRowClick(row.original);
-                    }
-                  : undefined
-              }
-              onContextMenu={
-                onRowContextMenu ? ev => onRowContextMenu(row.original, ev) : undefined
-              }
-              tabIndex={onRowClick && rowKeyboardActivation ? 0 : undefined}
-              onKeyDown={
-                onRowClick && rowKeyboardActivation
-                  ? (ev: KeyboardEvent<HTMLTableRowElement>) => {
-                      // Keys from nested controls (buttons, links, inputs) belong to those controls
-                      if (ev.target !== ev.currentTarget) return;
-                      if (ev.key === 'Enter' || ev.key === ' ') {
-                        ev.preventDefault();
+          {virtualized && windowStart > 0 && (
+            <tr aria-hidden style={{ height: windowStart * virtualRows.rowHeight }}>
+              <td colSpan={leafColumnCount} style={{ padding: 0, border: 0 }} />
+            </tr>
+          )}
+          {renderedRows.map((row, windowIndex) => {
+            const rowIndex = windowStart + windowIndex;
+            return (
+              <Table.Row
+                key={row.id}
+                style={virtualized ? { height: virtualRows.rowHeight } : undefined}
+                selected={isRowSelected?.(row.original) ?? (selectable && row.getIsSelected())}
+                muted={isRowMuted?.(row.original)}
+                onClick={
+                  onRowClick
+                    ? () => {
+                        // A drag-select ends with a click on the last cell; it is not a row click
+                        if (didDrag.current) {
+                          didDrag.current = false;
+                          return;
+                        }
                         onRowClick(row.original);
                       }
-                    }
-                  : undefined
-              }
-            >
-              {selectable && (
-                <Table.CheckboxCell
-                  aria-label="Select row"
-                  sticky={checkboxOffset > 0}
-                  style={checkboxOffset > 0 ? { left: 0 } : undefined}
-                  checked={row.getIsSelected()}
-                  onChange={row.getToggleSelectedHandler()}
-                />
-              )}
-              {row.getVisibleCells().map(cell => {
-                const meta = cell.column.columnDef.meta;
-                const columnIndex = columnIds.indexOf(cell.column.id);
-                const ref: CellRef = { rowId: row.id, columnId: cell.column.id };
-                const state =
-                  range && columnIndex >= 0
-                    ? getCellState(range, focus, rowIndex, columnIndex, row.id, cell.column.id)
-                    : undefined;
-                const isEditing =
-                  editing?.cell.rowId === row.id &&
-                  editing.cell.columnId === cell.column.id &&
-                  canEdit(row.id, cell.column.id);
-                const selectionProps =
-                  cellSelectionEnabled && columnIndex >= 0 && !meta?.interactive
-                    ? {
-                        'aria-selected': state?.selected ?? false,
-                        'data-selected': state?.selected ? '' : undefined,
-                        'data-active': state?.active ? '' : undefined,
-                        'data-edge-top': state?.edgeTop ? '' : undefined,
-                        'data-edge-right': state?.edgeRight ? '' : undefined,
-                        'data-edge-bottom': state?.edgeBottom ? '' : undefined,
-                        'data-edge-left': state?.edgeLeft ? '' : undefined,
-                        // Clicks inside an editor must not start a selection drag
-                        onMouseDown: isEditing
-                          ? undefined
-                          : (ev: MouseEvent) => onCellMouseDown(ev, ref),
-                        onMouseEnter: isEditing ? undefined : () => onCellMouseEnter(ref)
+                    : undefined
+                }
+                onContextMenu={
+                  onRowContextMenu ? ev => onRowContextMenu(row.original, ev) : undefined
+                }
+                tabIndex={onRowClick && rowKeyboardActivation ? 0 : undefined}
+                onKeyDown={
+                  onRowClick && rowKeyboardActivation
+                    ? (ev: KeyboardEvent<HTMLTableRowElement>) => {
+                        // Keys from nested controls (buttons, links, inputs) belong to those controls
+                        if (ev.target !== ev.currentTarget) return;
+                        if (ev.key === 'Enter' || ev.key === ' ') {
+                          ev.preventDefault();
+                          onRowClick(row.original);
+                        }
                       }
-                    : undefined;
-                return (
-                  <Table.Cell
-                    key={cell.id}
-                    {...selectionProps}
-                    align={meta?.align}
-                    numeric={meta?.numeric}
-                    sticky={cell.column.getIsPinned() === 'start'}
-                    style={stickyStyle(cell.column)}
-                    width={resizable ? cell.column.getSize() : meta?.width}
-                    primary={meta?.primary}
-                    interactive={meta?.interactive}
-                    data-editing={isEditing ? '' : undefined}
-                    data-dirty={isCellDirty?.(row.id, cell.column.id) ? '' : undefined}
-                    aria-description={
-                      isCellDirty?.(row.id, cell.column.id) ? 'Modified, not saved' : undefined
-                    }
-                    onDoubleClick={
-                      canEdit(row.id, cell.column.id) && !isEditing
-                        ? () => {
-                            setCells(selectCell(ref));
-                            setEditing({ cell: ref });
-                          }
-                        : undefined
-                    }
-                  >
-                    {isEditing && meta ? (
-                      // The original content stays in the flow (hidden) so the editor, which is laid
-                      // over the cell, cannot change the column width
-                      <div className={editorStyles.host}>
-                        <div className={editorStyles.placeholder}>
-                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    : undefined
+                }
+              >
+                {selectable && (
+                  <Table.CheckboxCell
+                    aria-label="Select row"
+                    sticky={checkboxOffset > 0}
+                    style={checkboxOffset > 0 ? { left: 0 } : undefined}
+                    checked={row.getIsSelected()}
+                    onChange={row.getToggleSelectedHandler()}
+                  />
+                )}
+                {row.getVisibleCells().map(cell => {
+                  const meta = cell.column.columnDef.meta;
+                  const columnIndex = columnIds.indexOf(cell.column.id);
+                  const ref: CellRef = { rowId: row.id, columnId: cell.column.id };
+                  const state =
+                    range && columnIndex >= 0
+                      ? getCellState(range, focus, rowIndex, columnIndex, row.id, cell.column.id)
+                      : undefined;
+                  const isEditing =
+                    editing?.cell.rowId === row.id &&
+                    editing.cell.columnId === cell.column.id &&
+                    canEdit(row.id, cell.column.id);
+                  const selectionProps =
+                    cellSelectionEnabled && columnIndex >= 0 && !meta?.interactive
+                      ? {
+                          'aria-selected': state?.selected ?? false,
+                          'data-selected': state?.selected ? '' : undefined,
+                          'data-active': state?.active ? '' : undefined,
+                          'data-edge-top': state?.edgeTop ? '' : undefined,
+                          'data-edge-right': state?.edgeRight ? '' : undefined,
+                          'data-edge-bottom': state?.edgeBottom ? '' : undefined,
+                          'data-edge-left': state?.edgeLeft ? '' : undefined,
+                          // Clicks inside an editor must not start a selection drag
+                          onMouseDown: isEditing
+                            ? undefined
+                            : (ev: MouseEvent) => onCellMouseDown(ev, ref),
+                          onMouseEnter: isEditing ? undefined : () => onCellMouseEnter(ref)
+                        }
+                      : undefined;
+                  return (
+                    <Table.Cell
+                      key={cell.id}
+                      {...selectionProps}
+                      align={meta?.align}
+                      numeric={meta?.numeric}
+                      sticky={cell.column.getIsPinned() === 'start'}
+                      style={stickyStyle(cell.column)}
+                      width={resizable ? cell.column.getSize() : meta?.width}
+                      primary={meta?.primary}
+                      interactive={meta?.interactive}
+                      data-editing={isEditing ? '' : undefined}
+                      data-dirty={isCellDirty?.(row.id, cell.column.id) ? '' : undefined}
+                      data-invalid={getCellError?.(row.id, cell.column.id) ? '' : undefined}
+                      title={getCellError?.(row.id, cell.column.id) ?? undefined}
+                      aria-invalid={getCellError?.(row.id, cell.column.id) ? true : undefined}
+                      aria-description={
+                        isCellDirty?.(row.id, cell.column.id) ? 'Modified, not saved' : undefined
+                      }
+                      onDoubleClick={
+                        canEdit(row.id, cell.column.id) && !isEditing
+                          ? () => {
+                              setCells(selectCell(ref));
+                              setEditing({ cell: ref });
+                            }
+                          : undefined
+                      }
+                    >
+                      {isEditing && meta ? (
+                        // The original content stays in the flow (hidden) so the editor, which is laid
+                        // over the cell, cannot change the column width
+                        <div className={editorStyles.host}>
+                          <div className={editorStyles.placeholder}>
+                            {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                          </div>
+                          <div className={editorStyles.layer}>
+                            <EditableCell
+                              meta={meta}
+                              value={cell.getValue()}
+                              seed={editing?.seed}
+                              onDone={(result, nav) => endEdit(ref, result, nav)}
+                            />
+                          </div>
                         </div>
-                        <div className={editorStyles.layer}>
-                          <EditableCell
-                            meta={meta}
-                            value={cell.getValue()}
-                            seed={editing?.seed}
-                            onDone={(result, nav) => endEdit(ref, result, nav)}
-                          />
-                        </div>
-                      </div>
-                    ) : (
-                      flexRender(cell.column.columnDef.cell, cell.getContext())
-                    )}
-                  </Table.Cell>
-                );
-              })}
-            </Table.Row>
-          ))}
+                      ) : (
+                        flexRender(cell.column.columnDef.cell, cell.getContext())
+                      )}
+                    </Table.Cell>
+                  );
+                })}
+              </Table.Row>
+            );
+          })}
+          {virtualized && windowEnd < rows.length && (
+            <tr aria-hidden style={{ height: (rows.length - windowEnd) * virtualRows.rowHeight }}>
+              <td colSpan={leafColumnCount} style={{ padding: 0, border: 0 }} />
+            </tr>
+          )}
         </Table.Body>
       </Table.Root>
     </>

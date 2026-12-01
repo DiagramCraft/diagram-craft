@@ -7,7 +7,7 @@ import { Title } from '../../components/Title';
 import { Button } from '@diagram-craft/app-components/Button';
 import { type MenuItem } from '../../components/DropdownMenu';
 import { TitleMenu } from '../../components/TitleMenu';
-import { TbPlus, TbDownload, TbUpload, TbCheck, TbCopy, TbBookmark } from 'react-icons/tb';
+import { TbPlus, TbDownload, TbUpload, TbCheck, TbCopy, TbBookmark, TbTable } from 'react-icons/tb';
 import { useSavedViews, useCreateSavedView, useUpdateSavedView } from '../../hooks/useSavedViews';
 import { useDevConfig } from '../../hooks/useDevConfig';
 import { useWorkspaceContext } from '../../layouts/WorkspaceContext';
@@ -46,6 +46,8 @@ export const EntityBrowserScreen = () => {
   const [count, setCount] = useState(0);
   const [firstFilteredSchemaId, setFirstFilteredSchemaId] = useState<string | null>(null);
   const [isSavingView, setIsSavingView] = useState(false);
+  const [gridMode, setGridMode] = useState(false);
+  const [gridAvailable, setGridAvailable] = useState(false);
   const [isCreatingBaseline, setIsCreatingBaseline] = useState(false);
   const { data: savedViews = [] } = useSavedViews(workspaceId, {
     enabled: search.viewId != null
@@ -285,6 +287,14 @@ export const EntityBrowserScreen = () => {
     }
 
     items.push({
+      label: gridMode ? 'Stop editing as grid' : 'Edit as grid',
+      icon: <TbTable size={14} />,
+      // Needs the Table view filtered to a single schema; a grid that is already on can always be left
+      disabled: !gridAvailable && !gridMode,
+      onClick: () => setGridMode(!gridMode)
+    });
+
+    items.push({
       label: 'Create baseline',
       icon: <TbBookmark size={14} />,
       onClick: () => setIsCreatingBaseline(true)
@@ -317,6 +327,8 @@ export const EntityBrowserScreen = () => {
   }, [
     activeSavedView,
     devConfig?.enabled,
+    gridAvailable,
+    gridMode,
     handleDumpViewConfig,
     handleExport,
     handleUpdateSavedView,
@@ -399,6 +411,9 @@ export const EntityBrowserScreen = () => {
       <EntityBrowser
         onCountChange={setCount}
         onFirstFilteredSchemaIdChange={setFirstFilteredSchemaId}
+        gridMode={gridMode}
+        onGridModeChange={setGridMode}
+        onGridAvailableChange={setGridAvailable}
         tableRowOpensEntityPage
       />
 

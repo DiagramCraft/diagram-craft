@@ -1,0 +1,36 @@
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  margin-bottom: 0.75rem;
+  background: var(--cmp-bg);
+  border: 1px solid var(--panel-border);
+  border-top: 2px solid var(--accent-fg);
+  border-radius: var(--r-md);
+}
+
+.spacer {
+  flex: 1;
+}
+
+.status {
+  color: var(--text-muted, inherit);
+  font-size: 0.85em;
+}
+
+.statusProblem {
+  color: var(--error-fg, #c0392b);
+}
+
+.readOnlyHead {
+  opacity: 0.7;
+}
+
+/* Cells stay on one line so every row keeps the height the virtualized table assumes */
+.cellText {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

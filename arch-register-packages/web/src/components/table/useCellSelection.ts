@@ -137,6 +137,79 @@ export const serializeTsv = (values: string[][]): string =>
     .map(row => row.map(v => (/[\t\n\r"]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)).join('\t'))
     .join('\n');
 
+// Inverse of serializeTsv: splits clipboard text into rows and cells, honouring quoted values with
+// embedded tabs, newlines and doubled quotes. A trailing newline (added by spreadsheets) is ignored.
+export const parseTsv = (text: string): string[][] => {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let quoted = false;
+  let cellStart = true;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (quoted) {
+      if (ch === '"' && text[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (ch === '"') {
+        quoted = false;
+      } else {
+        cell += ch;
+      }
+    } else if (ch === '"' && cellStart) {
+      quoted = true;
+      cellStart = false;
+    } else if (ch === '\t') {
+      row.push(cell);
+      cell = '';
+      cellStart = true;
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = '';
+      cellStart = true;
+    } else {
+      cell += ch;
+      cellStart = false;
+    }
+  }
+  if (cell !== '' || row.length > 0 || cellStart === false) {
+    row.push(cell);
+    rows.push(row);
+  }
+  return rows;
+};
+
+export type PasteTarget = { r: number; c: number; text: string };
+
+// Maps pasted text onto the table. A single value fills the whole selected range (like Sheets);
+// otherwise the block starts at the range's top-left cell and is clipped to the table's bounds.
+export const planPaste = (
+  grid: string[][],
+  range: CellRange,
+  rowCount: number,
+  columnCount: number
+): PasteTarget[] => {
+  const targets: PasteTarget[] = [];
+  const height = grid.length;
+  const width = Math.max(0, ...grid.map(r => r.length));
+  if (height === 0 || width === 0) return targets;
+  if (height === 1 && width === 1) {
+    for (let r = range.r0; r <= range.r1; r++) {
+      for (let c = range.c0; c <= range.c1; c++) targets.push({ r, c, text: grid[0]![0]! });
+    }
+    return targets;
+  }
+  for (let dr = 0; dr < height && range.r0 + dr < rowCount; dr++) {
+    for (let dc = 0; dc < grid[dr]!.length && range.c0 + dc < columnCount; dc++) {
+      targets.push({ r: range.r0 + dr, c: range.c0 + dc, text: grid[dr]![dc]! });
+    }
+  }
+  return targets;
+};
+
 type Options = {
   // Controlled value; when provided it wins over internal state
   cellSelection?: CellSelection;

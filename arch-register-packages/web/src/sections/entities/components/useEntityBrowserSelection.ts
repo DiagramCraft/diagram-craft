@@ -28,7 +28,7 @@ export type BulkEditResult = {
   proposed: { entities: EntityRecord[]; caseId: string } | null;
 };
 
-const entityRequiresApproval = (
+export const entityRequiresApproval = (
   entity: EntityRecord,
   schemaMap: Map<string, { schema: EntitySchema; index: number }>
 ): boolean => {
@@ -46,7 +46,7 @@ type UseEntityBrowserSelectionProps = {
   schemaMap: Map<string, { schema: EntitySchema; index: number }>;
 };
 
-const buildBaseMutationBody = (
+export const buildBaseMutationBody = (
   entity: EntityRecord,
   schema: EntitySchema | undefined
 ): Record<string, unknown> => {

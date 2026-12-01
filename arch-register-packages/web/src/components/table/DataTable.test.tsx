@@ -260,4 +260,36 @@ describe('DataTable', () => {
     expect(html).toContain('aria-description="Modified, not saved"');
     expect(render()).not.toContain('data-dirty');
   });
+
+  test('marks invalid cells and shows the error as tooltip', () => {
+    const html = render({
+      getCellError: (rowId, colId) => (rowId === '1' && colId === 'name' ? 'Too short' : null)
+    });
+    expect(html.match(/data-invalid/g)).toHaveLength(1);
+    expect(html).toContain('title="Too short"');
+  });
+
+  test('renders only a window of rows when virtualized', () => {
+    const many: Row[] = Array.from({ length: 1000 }, (_, i) => ({
+      id: String(i),
+      name: `Name ${i}`,
+      role: 'r'
+    }));
+    const html = renderToStaticMarkup(
+      <DataTable
+        columns={COLUMNS}
+        data={many}
+        getRowId={r => r.id}
+        scrollY
+        virtualRows={{ rowHeight: 30, overscan: 5 }}
+      />
+    );
+    expect(html).toContain('Name 0<');
+    expect(html).not.toContain('Name 999<');
+    expect(html).toMatch(/height:\d+px/);
+  });
+
+  test('renders every row below the virtualization threshold', () => {
+    expect(render({ virtualRows: { rowHeight: 30 } })).toContain('Grace');
+  });
 });

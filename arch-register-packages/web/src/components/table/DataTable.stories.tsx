@@ -323,3 +323,106 @@ export const PendingChanges: Story = {
     );
   }
 };
+
+type Asset = {
+  id: string;
+  name: string;
+  owner: string | null;
+  tags: string[] | null;
+  cost: { amount: number; currency: string } | null;
+  retention: { amount: number; unit: string } | null;
+};
+
+const OWNERS = [
+  { value: 'platform', label: 'Platform team' },
+  { value: 'payments', label: 'Payments team' },
+  { value: 'data', label: 'Data team' }
+];
+const TAGS = [
+  { value: 'pii', label: 'PII' },
+  { value: 'critical', label: 'Critical' },
+  { value: 'legacy', label: 'Legacy' }
+];
+
+const ASSET_COLUMNS: DataTableColumn<Asset>[] = [
+  { id: 'name', header: 'Name', accessorKey: 'name', meta: { editor: 'text', sticky: true } },
+  {
+    id: 'owner',
+    header: 'Owner',
+    accessorKey: 'owner',
+    cell: ({ getValue }) => OWNERS.find(o => o.value === getValue())?.label ?? '',
+    meta: { editor: 'reference', options: OWNERS }
+  },
+  {
+    id: 'tags',
+    header: 'Tags',
+    accessorKey: 'tags',
+    cell: ({ getValue }) =>
+      ((getValue() as string[] | null) ?? [])
+        .map(t => TAGS.find(o => o.value === t)?.label ?? t)
+        .join(', '),
+    meta: { editor: 'multiselect', options: TAGS }
+  },
+  {
+    id: 'cost',
+    header: 'Cost',
+    accessorKey: 'cost',
+    cell: ({ getValue }) => {
+      const v = getValue() as Asset['cost'];
+      return v ? `${v.amount} ${v.currency}` : '';
+    },
+    meta: { editor: 'currency', options: [{ value: 'EUR', label: 'EUR' }] }
+  },
+  {
+    id: 'retention',
+    header: 'Retention',
+    accessorKey: 'retention',
+    cell: ({ getValue }) => {
+      const v = getValue() as Asset['retention'];
+      return v ? `${v.amount} ${v.unit}` : '';
+    },
+    meta: { editor: 'duration' }
+  }
+];
+
+// Spreadsheet-style editing at scale: paste TSV from Excel/Sheets, Ctrl+D fills down, and rows
+// outside the viewport are not rendered
+export const SpreadsheetGrid: Story = {
+  render: () => {
+    const [rows, setRows] = useState<Asset[]>(() =>
+      Array.from({ length: 2000 }, (_, i) => ({
+        id: String(i),
+        name: `Asset ${i + 1}`,
+        owner: null,
+        tags: null,
+        cost: null,
+        retention: null
+      }))
+    );
+    const [rejected, setRejected] = useState<string[]>([]);
+    return (
+      <>
+        <p>{rejected.length > 0 ? `Not pasted: ${rejected.join('; ')}` : 'Paste or Ctrl+D'}</p>
+        <div style={{ height: 420 }}>
+          <DataTable
+            columns={ASSET_COLUMNS}
+            data={rows}
+            getRowId={r => r.id}
+            scroll
+            scrollY
+            stickyHeader
+            cellSelection
+            virtualRows={{ rowHeight: 37 }}
+            onCellsEdit={edits => {
+              const byRow = new Map<string, Record<string, unknown>>();
+              for (const e of edits)
+                byRow.set(e.rowId, { ...byRow.get(e.rowId), [e.columnId]: e.value });
+              setRows(rs => rs.map(r => (byRow.has(r.id) ? { ...r, ...byRow.get(r.id) } : r)));
+            }}
+            onPasteRejected={r => setRejected(r.map(x => `${x.rowId}/${x.columnId}: ${x.error}`))}
+          />
+        </div>
+      </>
+    );
+  }
+};

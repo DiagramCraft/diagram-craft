@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useQuery, useQueries, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { FilterCondition } from '@arch-register/api-types/viewContract';
 import type {
+  EntityBatchPatch,
   EntityLandscapeDiffState,
   EntityRelation
 } from '@arch-register/api-types/entityContract';
@@ -132,6 +133,27 @@ export const useUpdateEntity = (workspaceId: string) => {
       await invalidateEntityDetails(queryClient, workspaceId, variables.entityId);
       await invalidateEntityQueries(queryClient, workspaceId);
       await invalidateEntityVersionQueries(queryClient, workspaceId, variables.entityId);
+    }
+  });
+};
+
+// Hook for updating many entities in one request; the response carries one result per patch
+export const useBatchUpdateEntities = (workspaceId: string) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (patches: EntityBatchPatch[]) =>
+      orpcClient.entities.batchUpdate({ params: { workspace: workspaceId }, body: { patches } }),
+    onSuccess: async response => {
+      const applied = response.results.filter(r => r.status === 'applied').map(r => r.id);
+      if (applied.length === 0) return;
+      await Promise.all(
+        applied.map(entityId => invalidateEntityDetails(queryClient, workspaceId, entityId))
+      );
+      await invalidateEntityQueries(queryClient, workspaceId);
+      await Promise.all(
+        applied.map(entityId => invalidateEntityVersionQueries(queryClient, workspaceId, entityId))
+      );
     }
   });
 };

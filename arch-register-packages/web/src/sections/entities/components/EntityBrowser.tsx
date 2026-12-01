@@ -12,6 +12,7 @@ import type { WorkspaceTeam } from '@arch-register/api-types/workspaceConfigCont
 import { useWorkspaceContext } from '../../../layouts/WorkspaceContext';
 import { useEntityDrawer } from '../entityDrawer/useEntityDrawer';
 import { BulkEditToolbar } from './BulkEditToolbar';
+import { EntityGrid } from './EntityGrid';
 import { CloneEntityDialog } from './CloneEntityDialog';
 import {
   buildEntityQueryFromBrowserFilters,
@@ -52,6 +53,10 @@ type EntityBrowserProps = {
   onFirstFilteredSchemaIdChange?: (schemaId: string | null) => void;
   /** In table view, clicking a row opens the entity page rather than the drawer. */
   tableRowOpensEntityPage?: boolean;
+  /** Spreadsheet-style editing, switched on from the host's menu while `onGridAvailableChange` reports true. */
+  gridMode?: boolean;
+  onGridModeChange?: (gridMode: boolean) => void;
+  onGridAvailableChange?: (available: boolean) => void;
 };
 
 export const SaveViewDialog = ({
@@ -225,7 +230,10 @@ export const EntityBrowser = ({
   onCountChange,
   timelineMarkers,
   onFirstFilteredSchemaIdChange,
-  tableRowOpensEntityPage
+  tableRowOpensEntityPage,
+  gridMode = false,
+  onGridModeChange,
+  onGridAvailableChange
 }: EntityBrowserProps) => {
   const { openEntityDrawer } = useEntityDrawer();
   const {
@@ -452,6 +460,13 @@ export const EntityBrowser = ({
   });
 
   const selectedSchema = typeFilter != null ? (schemaMap.get(typeFilter)?.schema ?? null) : null;
+  // Spreadsheet-style editing needs one schema so that the columns are that schema's fields
+  const canEditGrid =
+    view === 'table' && !readOnly && !projectContext && !asOf && selectedSchema != null;
+  const gridActive = gridMode && canEditGrid;
+  useEffect(() => {
+    onGridAvailableChange?.(canEditGrid);
+  }, [canEditGrid, onGridAvailableChange]);
 
   useEffect(() => {
     if (!sort.startsWith('date:')) return;
@@ -616,72 +631,86 @@ export const EntityBrowser = ({
               onConfirm={handleConfirm}
             />
           )}
-          <div className={view === 'graph' ? styles.graphView : undefined}>
-            <EntityBrowserView
-              view={view}
+          {gridActive && selectedSchema ? (
+            <EntityGrid
+              workspaceId={workspaceId}
+              schema={selectedSchema}
               rows={joinedRows}
               schemaMap={schemaMap}
               schemas={schemas}
               relationSchemas={relationSchemas}
-              lifecycleStates={lifecycleStates}
               teams={teams as WorkspaceTeam[]}
-              projects={projects}
-              workspaceId={workspaceId}
-              projectId={projectId}
-              projectScope={effectiveProjectScope}
-              collectionId={collectionId}
-              asOf={asOf}
-              includePlannedChanges={effectiveIncludePlannedChanges}
-              diffTargetDate={asOf}
-              diffIncludePlannedChanges={includePlannedChanges}
-              diffIncludeOverdueChanges={includeOverdueChanges}
-              q={q}
-              typeFilter={typeFilter}
-              ownerFilter={ownerFilter}
-              statusFilter={statusFilter}
-              conditions={conditions}
-              entityQuery={entityQuery ?? null}
-              executionEntityQuery={executionEntityQuery}
-              activeViewConfig={activeViewConfig}
-              displayFields={displayFields}
-              projectContext={projectContext}
-              linkedEntityIds={linkedEntityIds}
-              onFocusEntity={focusEntity}
-              activeDateField={dateBrowserEnabled ? activeDateField : null}
-              sort={sort}
-              onSortChange={next => setSort(next)}
-              joinAssessmentId={effectiveJoinAssessmentId}
-              joinedAssessment={joinedAssessmentContext}
-              responsesByEntity={responsesByEntity}
-              onCountChange={onCountChange}
-              isLoading={isLoading}
-              pathWalkSelection={pathWalkSelection}
-              onPathWalkChange={setPathWalk}
-              mode={
-                readOnly
-                  ? {
-                      kind: 'snapshot',
-                      onConfigChange: setActiveViewConfig,
-                      onEntityClick: navigateToEntity
-                    }
-                  : {
-                      kind: 'interactive',
-                      tableRowOpensEntityPage,
-                      onConfigChange: setActiveViewConfig,
-                      onEntityClick: navigateToEntity,
-                      onDelete: handleDeleteEntity,
-                      onClone: handleCloneEntity,
-                      onManageCollections: projectContext
-                        ? undefined
-                        : entity => setCollectionTarget(entity),
-                      onMerge: projectContext ? undefined : handleMergeEntity,
-                      selectedIds,
-                      onSelectAll: handleSelectAll,
-                      onSelectRow: handleSelectRow
-                    }
-              }
+              lifecycleStates={lifecycleStates}
+              onExit={() => onGridModeChange?.(false)}
             />
-          </div>
+          ) : (
+            <div className={view === 'graph' ? styles.graphView : undefined}>
+              <EntityBrowserView
+                view={view}
+                rows={joinedRows}
+                schemaMap={schemaMap}
+                schemas={schemas}
+                relationSchemas={relationSchemas}
+                lifecycleStates={lifecycleStates}
+                teams={teams as WorkspaceTeam[]}
+                projects={projects}
+                workspaceId={workspaceId}
+                projectId={projectId}
+                projectScope={effectiveProjectScope}
+                collectionId={collectionId}
+                asOf={asOf}
+                includePlannedChanges={effectiveIncludePlannedChanges}
+                diffTargetDate={asOf}
+                diffIncludePlannedChanges={includePlannedChanges}
+                diffIncludeOverdueChanges={includeOverdueChanges}
+                q={q}
+                typeFilter={typeFilter}
+                ownerFilter={ownerFilter}
+                statusFilter={statusFilter}
+                conditions={conditions}
+                entityQuery={entityQuery ?? null}
+                executionEntityQuery={executionEntityQuery}
+                activeViewConfig={activeViewConfig}
+                displayFields={displayFields}
+                projectContext={projectContext}
+                linkedEntityIds={linkedEntityIds}
+                onFocusEntity={focusEntity}
+                activeDateField={dateBrowserEnabled ? activeDateField : null}
+                sort={sort}
+                onSortChange={next => setSort(next)}
+                joinAssessmentId={effectiveJoinAssessmentId}
+                joinedAssessment={joinedAssessmentContext}
+                responsesByEntity={responsesByEntity}
+                onCountChange={onCountChange}
+                isLoading={isLoading}
+                pathWalkSelection={pathWalkSelection}
+                onPathWalkChange={setPathWalk}
+                mode={
+                  readOnly
+                    ? {
+                        kind: 'snapshot',
+                        onConfigChange: setActiveViewConfig,
+                        onEntityClick: navigateToEntity
+                      }
+                    : {
+                        kind: 'interactive',
+                        tableRowOpensEntityPage,
+                        onConfigChange: setActiveViewConfig,
+                        onEntityClick: navigateToEntity,
+                        onDelete: handleDeleteEntity,
+                        onClone: handleCloneEntity,
+                        onManageCollections: projectContext
+                          ? undefined
+                          : entity => setCollectionTarget(entity),
+                        onMerge: projectContext ? undefined : handleMergeEntity,
+                        selectedIds,
+                        onSelectAll: handleSelectAll,
+                        onSelectRow: handleSelectRow
+                      }
+                }
+              />
+            </div>
+          )}
         </>
       )}
       {isPagedBrowse && (
