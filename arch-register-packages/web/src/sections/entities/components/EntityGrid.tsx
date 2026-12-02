@@ -370,7 +370,6 @@ export const EntityGrid = ({
         </Button>
         <Button
           size="xs"
-          variant="secondary"
           disabled={grid.dirtyCellCount === 0 || saving}
           onClick={() => {
             grid.discard();
@@ -394,15 +393,16 @@ export const EntityGrid = ({
           {pasteProblems.length > 0 && ` · ${pasteProblems.length} pasted values skipped`}
         </span>
         <span className={styles.spacer} />
-        <Button
-          size="xs"
-          variant="icon-only"
-          icon={<TbX size={14} />}
+        <button
+          type="button"
+          className={styles.closeBtn}
           aria-label="Close grid editing"
           title="Close grid editing"
           disabled={saving}
           onClick={onExit}
-        />
+        >
+          <TbX size={11} />
+        </button>
       </div>
       <DataTable
         scroll

@@ -1,13 +1,14 @@
+/* Same panel look as the timeline strip, so the two "mode" headers read alike */
 .bar {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 14px;
-  margin-bottom: 0.75rem;
-  background: var(--cmp-bg);
+  padding: 7px 16px;
+  margin-bottom: 16px;
   border: 1px solid var(--panel-border);
-  border-top: 2px solid var(--accent-fg);
   border-radius: var(--r-md);
+  background: var(--panel-bg);
+  font-family: var(--font-sans);
 }
 
 .spacer {
@@ -15,8 +16,8 @@
 }
 
 .status {
-  color: var(--text-muted, inherit);
-  font-size: 0.85em;
+  color: var(--cmp-fg);
+  font-size: 11.5px;
 }
 
 .statusProblem {
@@ -33,4 +34,22 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.closeBtn {
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r);
+  color: var(--cmp-fg-disabled);
+  transition:
+    background 80ms,
+    color 80ms;
+}
+
+.closeBtn:hover:not(:disabled) {
+  background: var(--cmp-bg-hover);
+  color: var(--cmp-fg);
 }
