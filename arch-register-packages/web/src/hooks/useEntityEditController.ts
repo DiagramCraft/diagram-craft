@@ -36,7 +36,7 @@ export const useEntityEditController = ({
   const updateEntity = useUpdateEntity(workspaceId);
   const deleteEntity = useDeleteEntity(workspaceId);
   const promoteEntityVersion = usePromoteEntityVersion(workspaceId, entityId);
-  const submitProposal = useSubmitEntityChangeApproval(workspaceId, entityId);
+  const submitProposal = useSubmitEntityChangeApproval(workspaceId);
   const bypassApproval = useBypassEntityApproval(workspaceId, entityId);
 
   const [editing, setEditing] = useState(false);
@@ -113,6 +113,7 @@ export const useEntityEditController = ({
     if (approvalRequired) {
       submitProposal.mutate(
         {
+          entityId,
           baseVersion: entity?._version ?? 1,
           proposedState: pendingSaveBody,
           message: saveConfirmMessage ?? undefined,

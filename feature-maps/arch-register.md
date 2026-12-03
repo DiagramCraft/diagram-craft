@@ -994,6 +994,19 @@
           require an approved change proposal are bundled into a single multi-entity proposal case routed through
           governance instead of being skipped.
 
+        - @id:ar.entities.grid-edit Users can edit many entities with different values at once in a
+          spreadsheet-style grid. The entity browser's actions menu offers Edit as grid in the Table view when the browser is filtered to
+          one schema, and the relation browser's menu offers it when filtered to one relation schema. Cells are edited
+          inline with keyboard navigation and range selection, values can be pasted from Excel or Sheets and
+          filled down; the grid edits existing rows only. Reference, select, multi-select, date, number, currency,
+          duration, boolean, owner, status and typed-relation cells have dedicated editors. Edits stay staged as
+          marked cells with per-cell validation until saved or discarded; a partial save reports each row as saved,
+          skipped, conflicting with a newer version, awaiting approval or invalid, and leaves unsaved rows staged.
+          Derived, externally managed and access-restricted cells are read-only, rows require edit permission, and
+          entities that need approval are submitted together, using a single-entity proposal when only one row needs
+          approval. Relation endpoints cannot be changed, and relations that need approval are skipped. Large tables
+          render only the visible rows.
+
         - @id:ar.entities.templates Users can create entities from configured templates and use templates to standardize
           recurring entity structures, including ordered defaults for multi-valued scalar fields.
 

@@ -2,7 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import type { DatabaseAdapter } from '../../db/database';
 import { buildAuthorizationContext } from '@arch-register/permissions';
 import type { EntityDbResult, SchemaDbResult } from './db/catalogDatabase';
-import { updateEntity, createEntity, bulkCreateEntities } from './entityMutationOperations';
+import {
+  updateEntity,
+  createEntity,
+  bulkCreateEntities,
+  batchUpdateEntities
+} from './entityMutationOperations';
 
 const now = new Date('2026-06-29T12:00:00.000Z');
 
@@ -57,15 +62,17 @@ const baseEntity = (data: Record<string, unknown>): EntityDbResult => ({
 });
 
 const makeDb = (entity: EntityDbResult) => {
+  const updatedEntity = async (_ws: string, _id: string, input: Record<string, unknown>) => ({
+    ...entity,
+    ...input
+  });
   const db = {
     catalog: {
       getEntity: vi.fn(async () => entity),
       getSchema: vi.fn(async () => schema),
       listEntitiesPaginated: vi.fn(async () => []),
-      updateEntity: vi.fn(async (_ws: string, _id: string, input: Record<string, unknown>) => ({
-        ...entity,
-        ...input
-      })),
+      updateEntity: vi.fn(updatedEntity),
+      updateEntityIfVersion: vi.fn(updatedEntity),
       createEntityVersion: vi.fn(async () => ({})),
       pruneAutosaveVersions: vi.fn(async () => {})
     },
@@ -560,5 +567,137 @@ describe('bulkCreateEntities — restricted field group writes', () => {
 
     expect(created).toHaveLength(1);
     expect(created[0]?.data).toMatchObject({ secret: 'allowed' });
+  });
+});
+
+describe('batchUpdateEntities', () => {
+  const actor = { id: 'user-1', displayName: 'User' };
+
+  it('merges the patch over the current record and reports applied', async () => {
+    const db = makeDb(baseEntity({ name_field: 'x', secret: 'original' }));
+
+    const results = await batchUpdateEntities(
+      db,
+      'ws-1',
+      [{ id: 'entity-1', changes: { name_field: 'y' } }],
+      authCtxWithTeamRole(null),
+      actor
+    );
+
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ id: 'entity-1', status: 'applied' });
+    expect(results[0]?.entity?.name_field).toBe('y');
+    // untouched fields and metadata are kept (the restricted value is redacted in the response)
+    expect(db.catalog.updateEntityIfVersion).toHaveBeenCalledWith(
+      'ws-1',
+      'entity-1',
+      expect.objectContaining({ data: { name_field: 'y', secret: 'original' } }),
+      1
+    );
+    expect(results[0]?.entity?._name).toBe('My Entity');
+  });
+
+  it('reports a conflict and writes nothing when the expected version is stale', async () => {
+    const db = makeDb({ ...baseEntity({ name_field: 'x' }), version: 3 });
+
+    const results = await batchUpdateEntities(
+      db,
+      'ws-1',
+      [{ id: 'entity-1', version: 2, changes: { name_field: 'y' } }],
+      authCtxWithTeamRole(null),
+      actor
+    );
+
+    expect(results[0]).toMatchObject({ id: 'entity-1', status: 'conflict' });
+    expect(db.catalog.updateEntity).not.toHaveBeenCalled();
+    expect(db.catalog.updateEntityIfVersion).not.toHaveBeenCalled();
+  });
+
+  it('applies when the expected version matches', async () => {
+    const db = makeDb({ ...baseEntity({ name_field: 'x' }), version: 3 });
+
+    const results = await batchUpdateEntities(
+      db,
+      'ws-1',
+      [{ id: 'entity-1', version: 3, changes: { name_field: 'y' } }],
+      authCtxWithTeamRole(null),
+      actor
+    );
+
+    expect(results[0]?.status).toBe('applied');
+  });
+
+  it('reports a conflict when the conditional write loses a race after validation', async () => {
+    const db = makeDb({ ...baseEntity({ name_field: 'x' }), version: 3 });
+    vi.mocked(db.catalog.updateEntityIfVersion).mockResolvedValueOnce(null);
+
+    const [result] = await batchUpdateEntities(
+      db,
+      'ws-1',
+      [{ id: 'entity-1', version: 3, changes: { name_field: 'y' } }],
+      authCtxWithTeamRole(null),
+      actor
+    );
+
+    expect(result?.status).toBe('conflict');
+    expect(db.catalog.updateEntity).not.toHaveBeenCalled();
+    expect(db.catalog.createEntityVersion).not.toHaveBeenCalled();
+  });
+
+  it('reports approval-required for entities that need a change proposal', async () => {
+    const db = makeDb({
+      ...baseEntity({ name_field: 'x' }),
+      approval_policy_override: 'required'
+    });
+
+    const results = await batchUpdateEntities(
+      db,
+      'ws-1',
+      [{ id: 'entity-1', changes: { name_field: 'y' } }],
+      authCtxWithTeamRole(null),
+      actor
+    );
+
+    expect(results[0]).toMatchObject({ id: 'entity-1', status: 'approval-required' });
+    expect(db.catalog.updateEntity).not.toHaveBeenCalled();
+  });
+
+  it('skips a row that writes a restricted field without access, without failing the batch', async () => {
+    const db = makeDb(baseEntity({ name_field: 'x', secret: 'original' }));
+
+    const results = await batchUpdateEntities(
+      db,
+      'ws-1',
+      [
+        { id: 'entity-1', changes: { secret: 'changed' } },
+        { id: 'entity-1', changes: { name_field: 'z' } }
+      ],
+      authCtxWithTeamRole(null),
+      actor
+    );
+
+    expect(results[0]?.status).toBe('skipped');
+    expect(results[1]?.status).toBe('applied');
+  });
+
+  it('reports invalid for an unknown entity and continues with the rest', async () => {
+    const entity = baseEntity({ name_field: 'x' });
+    const db = makeDb(entity);
+    db.catalog.getEntity = vi.fn(async (_ws: string, id: string) =>
+      id === 'entity-1' ? entity : undefined
+    ) as never;
+
+    const results = await batchUpdateEntities(
+      db,
+      'ws-1',
+      [
+        { id: 'missing', changes: { name_field: 'y' } },
+        { id: 'entity-1', changes: { name_field: 'y' } }
+      ],
+      authCtxWithTeamRole(null),
+      actor
+    );
+
+    expect(results.map(r => r.status)).toEqual(['invalid', 'applied']);
   });
 });

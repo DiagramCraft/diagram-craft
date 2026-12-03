@@ -56,6 +56,7 @@ type UpdateEntityWithAuditParams = {
   auditMetadata?: Record<string, unknown>;
   versionKind?: EntityVersionKind;
   appliedCaseRevisionId?: string | null;
+  expectedVersion?: number;
 };
 
 type ConditionalUpdateEntityWithAuditParams = UpdateEntityWithAuditParams & {
@@ -159,7 +160,15 @@ export const updateEntityWithAudit = async (
       }
     : params.next;
   const next = withOutdatedMetadataIfChanged(params.previous, materializedNext);
-  const row = await db.catalog.updateEntity(params.workspace, params.entityId, next);
+  const row =
+    params.expectedVersion === undefined
+      ? await db.catalog.updateEntity(params.workspace, params.entityId, next)
+      : await db.catalog.updateEntityIfVersion(
+          params.workspace,
+          params.entityId,
+          next,
+          params.expectedVersion
+        );
 
   if (row == null) return null;
   await recalculateEntityDerivedFields(db, params.workspace, [params.entityId]);

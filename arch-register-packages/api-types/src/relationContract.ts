@@ -97,6 +97,45 @@ export const relationUpdateBodySchema = z
       'immutable after creation'
   );
 
+// ── Batch update ─────────────────────────────────────────────
+
+export const BATCH_UPDATE_MAX_PATCHES = 500;
+
+export const batchUpdateStatusSchema = z.enum([
+  'applied',
+  'skipped',
+  'conflict',
+  'approval-required',
+  'invalid'
+]);
+
+export type BatchUpdateStatus = z.infer<typeof batchUpdateStatusSchema>;
+
+export const relationBatchPatchSchema = z.object({
+  id: z.string().describe('Relation _uid to update'),
+  version: z
+    .number()
+    .int()
+    .min(1)
+    .optional()
+    .describe('Expected _version; a mismatch reports a conflict and leaves the relation untouched'),
+  changes: relationUpdateBodySchema.describe(
+    'Partial relation update merged over the current record; endpoints are immutable'
+  )
+});
+
+export const relationBatchResultSchema = z.object({
+  id: z.string().describe('Relation _uid the result refers to'),
+  status: batchUpdateStatusSchema.describe(
+    'applied: written; skipped: not permitted or needs approval; conflict: stale version; invalid: rejected by validation'
+  ),
+  message: z.string().optional().describe('Reason when the status is not applied'),
+  relation: relationRecordSchema.optional().describe('Updated relation when applied')
+});
+
+export type RelationBatchPatch = z.infer<typeof relationBatchPatchSchema>;
+export type RelationBatchResult = z.infer<typeof relationBatchResultSchema>;
+
 // ── List / filter input ──────────────────────────────────────
 
 export const relationListFiltersSchema = z.object({
@@ -345,6 +384,28 @@ export const workspaceRelationContract = oc.tag('Relations').router({
       })
       .input(z.object({ params: wsAndId, body: relationUpdateBodySchema }))
       .output(relationRecordSchema),
+    batchUpdate: oc
+      .route({
+        method: 'POST',
+        path: '/{workspace}/relations/batch-update',
+        inputStructure: 'detailed',
+        summary: 'Update multiple relation instances',
+        description:
+          'Applies per-relation patches independently and returns a per-relation result. Relations that require an approved change proposal are reported as skipped.',
+        tags: ['Relations']
+      })
+      .input(
+        z.object({
+          params: ws,
+          body: z.object({
+            patches: z
+              .array(relationBatchPatchSchema)
+              .max(BATCH_UPDATE_MAX_PATCHES)
+              .describe('Per-relation patches')
+          })
+        })
+      )
+      .output(z.object({ results: z.array(relationBatchResultSchema) })),
     remove: oc
       .route({
         method: 'DELETE',

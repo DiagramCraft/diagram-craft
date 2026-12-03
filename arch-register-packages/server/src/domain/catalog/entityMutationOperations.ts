@@ -29,7 +29,11 @@ import type { EntityMutationPayload } from './dataHelpers';
 import { formatPublicId } from '../../utils/publicIds';
 import { computeEntityCompleteness } from '../../utils/completeness';
 
-import { EntityRecord } from '@arch-register/api-types/entityContract';
+import type {
+  EntityBatchPatch,
+  EntityBatchResult,
+  EntityRecord
+} from '@arch-register/api-types/entityContract';
 
 import { listAllCatalogEntities } from './entityLoader';
 
@@ -73,6 +77,11 @@ import { getWorkspaceEnumDefinitions } from './enumOptions';
 type SupportedCurrencyLookup = (
   workspace: string
 ) => Promise<{ currencies: Array<{ code: string }> }>;
+
+const entityVersionConflict = {
+  status: 412,
+  message: 'The entity was changed by someone else after it was loaded'
+};
 
 const getSupportedCurrencyCodes = async (db: DatabaseAdapter, workspace: string) => {
   // Keep lightweight test and extension adapters working while all production workspace
@@ -527,6 +536,7 @@ export const updateEntityWithPayload = async (
     versionKind?: EntityVersionKind;
     appliedCaseRevisionId?: string | null;
     projectId?: string;
+    expectedVersion?: number;
   }
 ): Promise<EntityRecord> => {
   const lifecycleValues = await getLifecycleValues(db, workspace);
@@ -563,6 +573,10 @@ export const updateEntityWithPayload = async (
         ).values()
       ];
       httpAssert.present(oldRow, { status: 404, message: `Data record '${id}' not found` });
+      const expectedVersion = versionOptions?.expectedVersion;
+      if (expectedVersion !== undefined) {
+        httpAssert.true((oldRow.version ?? 1) === expectedVersion, entityVersionConflict);
+      }
       httpAssert.present(schema, {
         status: 404,
         message: `Schema '${payload.schemaId}' not found`
@@ -851,10 +865,16 @@ export const updateEntityWithPayload = async (
             : {})
         },
         versionKind: versionOptions?.versionKind,
-        appliedCaseRevisionId: versionOptions?.appliedCaseRevisionId
+        appliedCaseRevisionId: versionOptions?.appliedCaseRevisionId,
+        expectedVersion
       });
 
-      httpAssert.present(row, { status: 404, message: `Data record '${id}' not found` });
+      httpAssert.present(
+        row,
+        expectedVersion === undefined
+          ? { status: 404, message: `Data record '${id}' not found` }
+          : entityVersionConflict
+      );
       const recalculatedAvailable = await recalculateEntityDerivedFields(tx, workspace);
       const recalculated = recalculatedAvailable
         ? ((await tx.catalog.getEntity(workspace, id)) ?? row)
@@ -890,6 +910,94 @@ export const updateEntity = async (
     actor,
     versionOptions
   );
+
+const errorStatus = (error: unknown): number | undefined =>
+  typeof error === 'object' && error !== null && 'status' in error
+    ? Number((error as { status: unknown }).status)
+    : undefined;
+
+const errorMessage = (error: unknown): string =>
+  error instanceof Error ? error.message : 'Failed to update data record';
+
+/**
+ * Applies per-entity patches independently (one transaction each) so that a failing row never
+ * blocks the others. Each patch is merged over the current record and then goes through the
+ * regular update path, so permission, field-group, derived-field and validation rules are the
+ * same as for a single update.
+ */
+export const batchUpdateEntities = async (
+  db: DatabaseAdapter,
+  workspace: string,
+  patches: EntityBatchPatch[],
+  authCtx: AuthorizationContext | null,
+  actor: EntityMutationActor
+): Promise<EntityBatchResult[]> => {
+  const results: EntityBatchResult[] = [];
+  for (const patch of patches) {
+    const { id } = patch;
+    try {
+      const current = await db.catalog.getEntity(workspace, id);
+      if (!current) {
+        results.push({ id, status: 'invalid', message: `Data record '${id}' not found` });
+        continue;
+      }
+      const currentVersion = current.version ?? 1;
+      if (patch.version !== undefined && patch.version !== currentVersion) {
+        results.push({
+          id,
+          status: 'conflict',
+          message: entityVersionConflict.message
+        });
+        continue;
+      }
+      const schema = await db.catalog.getSchema(workspace, current.schema_id);
+      if (schema && (await entityRequiresApproval(db, workspace, schema, current))) {
+        results.push({
+          id,
+          status: 'approval-required',
+          message: 'This entity requires an approved change proposal before it can be edited'
+        });
+        continue;
+      }
+
+      const { _relations, ...changes } = patch.changes;
+      const body: Record<string, unknown> = {
+        _schemaId: current.schema_id,
+        _name: current.name,
+        _slug: current.slug,
+        _namespace: current.namespace,
+        _description: current.description,
+        _owner: current.owner,
+        _lifecycle: current.lifecycle,
+        _targetLifecycle: current.target_lifecycle,
+        _targetLifecycleDate: current.target_lifecycle_date,
+        _tags: current.tags,
+        _links: current.links,
+        _projectId: current.project_id,
+        ...changes,
+        ...(_relations !== undefined ? { _relations } : {})
+      };
+      const entity = await updateEntityWithPayload(
+        db,
+        workspace,
+        id,
+        parseEntityMutationPayload(body),
+        authCtx,
+        actor,
+        { expectedVersion: currentVersion }
+      );
+      results.push({ id, status: 'applied', entity });
+    } catch (error) {
+      const status = errorStatus(error);
+      results.push({
+        id,
+        status: status === 412 ? 'conflict' : status === 403 ? 'skipped' : 'invalid',
+        message: errorMessage(error)
+      });
+    }
+  }
+  return results;
+};
 
 export const cloneEntity = async (
   db: DatabaseAdapter,

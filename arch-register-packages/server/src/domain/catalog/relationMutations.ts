@@ -42,6 +42,7 @@ type UpdateRelationWithAuditParams = {
   versionKind?: EntityVersionKind;
   commitMessage?: string | null;
   appliedCaseRevisionId?: string | null;
+  expectedVersion?: number;
 };
 
 type DeleteRelationWithAuditParams = {
@@ -243,7 +244,15 @@ export const updateRelationWithAudit = async (
         )
       }
     : params.next;
-  const row = await db.relation.updateRelation(params.workspace, params.relationId, nextInput);
+  const row =
+    params.expectedVersion === undefined
+      ? await db.relation.updateRelation(params.workspace, params.relationId, nextInput)
+      : await db.relation.updateRelation(
+          params.workspace,
+          params.relationId,
+          nextInput,
+          params.expectedVersion
+        );
   if (row == null) return null;
 
   const changes = computeChanges(

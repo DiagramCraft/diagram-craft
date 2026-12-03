@@ -8,7 +8,7 @@ const workspace = 'default';
 // computed from its own fields (and, in the general case, the entities it connects), materialized
 // on write and queryable through the ordinary relation query engine.
 test.describe('relation derived fields', () => {
-  const setup = async (orpc: TestORPCClient) => {
+  const setup = async (orpc: TestORPCClient, workspace = 'default') => {
     const suffix = randomUUID();
     const endpointSchema = await orpc.schemas.create({
       params: { workspace },
@@ -45,6 +45,38 @@ test.describe('relation derived fields', () => {
     });
     return { relationSchema, inEntity, outEntity };
   };
+
+  test('batch updates relations in a workspace addressed by its URL slug', async ({ orpc }) => {
+    const createdWorkspace = await orpc.workspaces.create({
+      body: { name: 'Relation grid updates', badge: 'RG' }
+    });
+    const params = { workspace: createdWorkspace.url_slug };
+    expect(params.workspace).not.toBe(createdWorkspace.id);
+    const { relationSchema, inEntity, outEntity } = await setup(orpc, params.workspace);
+    const relation = await orpc.relations.create({
+      params,
+      body: {
+        _schemaId: relationSchema.id,
+        _inEntityId: inEntity._uid,
+        _outEntityId: outEntity._uid,
+        source_region: 'eu',
+        dest_region: 'us'
+      }
+    });
+
+    const { results } = await orpc.relations.batchUpdate({
+      params,
+      body: {
+        patches: [
+          { id: relation._uid, version: relation._version, changes: { dest_region: 'eu' } },
+          { id: relation._uid, version: relation._version, changes: { dest_region: 'us' } }
+        ]
+      }
+    });
+
+    expect(results.map(r => r.status)).toEqual(['applied', 'conflict']);
+    expect(results[0]?.relation).toMatchObject({ dest_region: 'eu', cross_boundary: 'internal' });
+  });
 
   test('materializes a derived relation field on create and update', async ({ orpc }) => {
     const { relationSchema, inEntity, outEntity } = await setup(orpc);

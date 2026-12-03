@@ -12,7 +12,8 @@ import {
   type CSSProperties,
   type MouseEventHandler,
   type ReactElement,
-  type ReactNode
+  type ReactNode,
+  type Ref
 } from 'react';
 import { TbChevronDown, TbChevronUp, TbDots } from 'react-icons/tb';
 import styles from './Table.module.css';
@@ -104,6 +105,8 @@ type TableRootProps = {
   // panel), so Table.Root's own border/radius/background don't double up against it.
   bordered?: boolean;
   wrapClassName?: string;
+  // Ref to the scrolling wrapper element (used for windowing and scroll-into-view)
+  wrapRef?: Ref<HTMLDivElement>;
   className?: string;
   children: ReactNode;
 } & Omit<ComponentPropsWithoutRef<'table'>, 'className'>;
@@ -116,6 +119,7 @@ const Root = ({
   columnCount: columnCountProp,
   bordered = true,
   wrapClassName,
+  wrapRef,
   className,
   children,
   ...rest
@@ -127,6 +131,7 @@ const Root = ({
   const columnCount = columnCountProp ?? inferredColumnCount;
   return (
     <div
+      ref={wrapRef}
       className={cx(
         styles.wrap,
         !bordered && styles.wrapEmbedded,

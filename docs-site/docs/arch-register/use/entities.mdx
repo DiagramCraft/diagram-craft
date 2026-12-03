@@ -77,6 +77,30 @@ value; for ordered multi-valued scalar fields it can also append, remove, reorde
 respects each entity's permissions and validation. Entities requiring approval are bundled into one multi-entity
 proposal for review instead of being silently skipped. See [Governance and Approvals](governance).
 
+## Edit As A Grid
+
+To change many entities with different values, filter the table view to a single schema and choose **Edit as grid** from the **...** menu next to the page title.
+The columns become that schema's fields, and cells can be edited like a spreadsheet:
+
+- Select a cell and start typing, or press Enter or F2, to edit it. Enter, Tab and the arrow keys move between cells,
+  and Shift extends the selection to a range.
+- Paste tab-separated data copied from Excel or Google Sheets into the selected range. A single value fills the whole
+  selection. Values that do not fit the column are skipped and counted in the status line.
+- Press Ctrl+D (Cmd+D on macOS) to fill the top row of the selection down.
+
+Edited cells are marked and stay staged until you choose **Save**; **Discard** drops them. Cells with an invalid value
+are highlighted and block saving. Saving is per row, so one failing row does not stop the others: rows that were
+changed by someone else in the meantime, that you are not allowed to edit, or that fail validation stay staged with
+the reason shown on the cell. Derived fields, externally managed fields and fields in groups you cannot edit are
+read-only. Entities requiring approval are sent as one change proposal; see
+[Governance and Approvals](governance).
+
+The grid edits existing entities; creating and deleting them is done as usual.
+
+Typed-relation fields can be edited as a list of related entities. Relations themselves can also be edited as rows in
+the relation browser: filter it to one relation schema and choose **Edit as grid** from its **...** menu. The endpoints of an existing
+relation cannot be changed.
+
 ## Relationships
 
 Entity schemas can define generic and typed relationships:

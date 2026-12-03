@@ -43,9 +43,9 @@ const isRequired = (field: BulkSchemaField): boolean => {
   return field.type === 'reference' && field.minCount > 0;
 };
 
-const fieldGroupAccessInSchema = (
-  schema: EntitySchema,
-  field: ResolvedSchemaField,
+export const fieldGroupAccessInSchema = (
+  schema: Pick<EntitySchema, 'groups' | 'shared_field_group_links'>,
+  field: { groupId?: string },
   getFieldGroupAccess: (accessControl: FieldGroupAccessControl | undefined) => FieldGroupAccess
 ): FieldGroupAccess => {
   if (!field.groupId) return 'edit';

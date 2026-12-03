@@ -40,6 +40,8 @@ import {
   requireTypedRelationEdit
 } from './relationAccessControl';
 import type {
+  RelationBatchPatch,
+  RelationBatchResult,
   RelationRecord,
   RelationListFilters,
   EntityTypedRelations
@@ -52,6 +54,11 @@ import { getWorkspaceEnumDefinitions } from './enumOptions';
 const dbErrorMessages = {
   foreign: 'Relation endpoints or schema could not be resolved'
 } as const;
+
+const relationVersionConflict = {
+  status: 412,
+  message: 'The relation was changed by someone else after it was loaded'
+};
 
 const checker = new PermissionChecker();
 
@@ -328,7 +335,8 @@ export const updateWorkspaceRelation = async (
   workspace: string,
   id: string,
   body: Record<string, unknown>,
-  event: AuthenticatedEvent
+  event: AuthenticatedEvent,
+  batchOptions?: Pick<RelationBatchPatch, 'version'>
 ): Promise<RelationRecord> => {
   return runAuthorizedOperation({
     db: db,
@@ -356,6 +364,9 @@ export const updateWorkspaceRelation = async (
         oldRow.schema_id,
         oldRow.owner
       );
+      if (batchOptions?.version !== undefined) {
+        httpAssert.true(oldRow.version === batchOptions.version, relationVersionConflict);
+      }
       await assertRelationMutationsSupported(db, ws, schema, oldRow);
 
       const data = extractRelationFieldData(body);
@@ -405,10 +416,16 @@ export const updateWorkspaceRelation = async (
             version: oldRow.version + 1,
             updated_at: new Date()
           },
-          actor: { id: authCtx.userId }
+          actor: { id: authCtx.userId },
+          expectedVersion: batchOptions ? oldRow.version : undefined
         })
       );
-      httpAssert.present(row, { status: 404, message: `Relation '${id}' not found` });
+      httpAssert.present(
+        row,
+        batchOptions
+          ? relationVersionConflict
+          : { status: 404, message: `Relation '${id}' not found` }
+      );
 
       return toRedactedApiRelation(row, authCtx, schema);
     }
@@ -643,4 +660,44 @@ export const listTypedRelationsForEntity = async (
       };
     }
   });
+};
+
+/**
+ * Applies per-relation patches independently so one failing row never blocks the others. Each
+ * patch goes through the regular update path. Relations that require an approved change proposal
+ * are reported as skipped, since relation approvals are single-record only.
+ */
+export const batchUpdateWorkspaceRelations = async (
+  db: DatabaseAdapter,
+  workspace: string,
+  patches: RelationBatchPatch[],
+  event: AuthenticatedEvent
+): Promise<RelationBatchResult[]> => {
+  const results: RelationBatchResult[] = [];
+  for (const patch of patches) {
+    const { id } = patch;
+    try {
+      const relation = await updateWorkspaceRelation(
+        db,
+        workspace,
+        id,
+        patch.changes,
+        event,
+        patch
+      );
+      results.push({ id, status: 'applied', relation });
+    } catch (error) {
+      const status =
+        typeof error === 'object' && error !== null && 'status' in error
+          ? Number((error as { status: unknown }).status)
+          : undefined;
+      results.push({
+        id,
+        status:
+          status === 412 ? 'conflict' : status === 403 || status === 409 ? 'skipped' : 'invalid',
+        message: error instanceof Error ? error.message : 'Failed to update relation'
+      });
+    }
+  }
+  return results;
 };

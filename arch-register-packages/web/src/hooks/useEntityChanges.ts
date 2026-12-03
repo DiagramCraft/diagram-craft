@@ -1,7 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { orpcClient } from '../lib/orpcClient';
 import { invalidateGovernanceQueries } from '../queries/governance';
-import type { EntityChangeBulkApprovalRequestBody } from '@arch-register/api-types/entityChangeContract';
+import type {
+  EntityChangeApprovalRequestBody,
+  EntityChangeBulkApprovalRequestBody
+} from '@arch-register/api-types/entityChangeContract';
 import {
   bulkEntityChangeKeys as bulkEntityChangeKeysFromQueries,
   bulkEntityChangeQuery,
@@ -17,17 +20,12 @@ export const entityChangeKeys = entityChangeKeysFromQueries;
 export const useEntityChangeApproval = (workspace: string, entityId: string) =>
   useQuery(entityChangeQuery(workspace, entityId));
 
-export const useSubmitEntityChangeApproval = (workspace: string, entityId: string) => {
+export const useSubmitEntityChangeApproval = (workspace: string) => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: {
-      baseVersion: number;
-      proposedState: Record<string, unknown>;
-      message?: string;
-      dueAt?: string;
-      initiationFields?: Record<string, unknown>;
-    }) => orpcClient.entityChanges.submit({ params: { workspace, id: entityId }, body }),
-    onSuccess: async () => {
+    mutationFn: ({ entityId, ...body }: EntityChangeApprovalRequestBody & { entityId: string }) =>
+      orpcClient.entityChanges.submit({ params: { workspace, id: entityId }, body }),
+    onSuccess: async (_, { entityId }) => {
       await invalidateEntityChangeQueries(queryClient, workspace, entityId);
     }
   });

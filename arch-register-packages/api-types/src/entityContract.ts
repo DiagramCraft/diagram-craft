@@ -15,7 +15,11 @@ import {
   changeCaseSummarySchema
 } from '@arch-register/api-types/changeCaseContract';
 import { entityQuerySchema } from '@arch-register/api-types/entityQueryIR';
-import { relationRecordSchema } from '@arch-register/api-types/relationContract';
+import {
+  BATCH_UPDATE_MAX_PATCHES,
+  batchUpdateStatusSchema,
+  relationRecordSchema
+} from '@arch-register/api-types/relationContract';
 import { entityConformanceStatusSchema } from '@arch-register/api-types/conformanceContract';
 import { entityUsagePageSchema } from '@arch-register/api-types/entityUsageContract';
 
@@ -237,6 +241,31 @@ export const entityMutationBodySchema = z
   .describe('Entity mutation data with schema-specific fields');
 
 export type EntityMutationBody = z.infer<typeof entityMutationBodySchema>;
+
+export const entityBatchPatchSchema = z.object({
+  id: z.string().describe('Entity _uid to update'),
+  version: z
+    .number()
+    .int()
+    .min(1)
+    .optional()
+    .describe('Expected _version; a mismatch reports a conflict and leaves the entity untouched'),
+  changes: entityMutationBodySchema.describe(
+    'Partial entity mutation merged over the current record; omitted metadata and fields are kept'
+  )
+});
+
+export const entityBatchResultSchema = z.object({
+  id: z.string().describe('Entity _uid the result refers to'),
+  status: batchUpdateStatusSchema.describe(
+    'applied: written; skipped: not permitted; conflict: stale version; approval-required: needs a change proposal; invalid: rejected by validation'
+  ),
+  message: z.string().optional().describe('Reason when the status is not applied'),
+  entity: entityRecordSchema.optional().describe('Updated entity when applied')
+});
+
+export type EntityBatchPatch = z.infer<typeof entityBatchPatchSchema>;
+export type EntityBatchResult = z.infer<typeof entityBatchResultSchema>;
 
 // ── Query / filter input ──────────────────────────────────────
 
@@ -963,6 +992,28 @@ export const workspaceEntityContract = oc.tag('Entities').router({
         })
       )
       .output(z.array(entityRecordSchema)),
+    batchUpdate: oc
+      .route({
+        method: 'POST',
+        path: '/{workspace}/data/batch-update',
+        inputStructure: 'detailed',
+        summary: 'Update multiple entities',
+        description:
+          'Applies per-entity patches independently, each in its own transaction, and returns a per-entity result. Used by spreadsheet-style grid editing.',
+        tags: ['Entities']
+      })
+      .input(
+        z.object({
+          params: ws,
+          body: z.object({
+            patches: z
+              .array(entityBatchPatchSchema)
+              .max(BATCH_UPDATE_MAX_PATCHES)
+              .describe('Per-entity patches')
+          })
+        })
+      )
+      .output(z.object({ results: z.array(entityBatchResultSchema) })),
     update: oc
       .route({
         method: 'PUT',

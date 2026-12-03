@@ -7,6 +7,7 @@ import type { EntityDbResult, SchemaDbResult } from './db/catalogDatabase';
 import {
   createWorkspaceRelation,
   updateWorkspaceRelation,
+  batchUpdateWorkspaceRelations,
   deleteWorkspaceRelation,
   listWorkspaceRelations,
   getWorkspaceRelation,
@@ -465,6 +466,54 @@ describe('updateWorkspaceRelation — version history', () => {
 
     expect(row._in.id).toBe(inEntity.id);
     expect(row._out.id).toBe(outEntity.id);
+  });
+});
+
+describe('batchUpdateWorkspaceRelations', () => {
+  it('applies matching patches, reports conflicts and unknown ids per row', async () => {
+    const existing = makeRelationRow({ version: 2, data: { note: 'before' } });
+    const { db, updateRelation } = makeDb(existing);
+    authorizationMocks.buildApiAuthCtx.mockResolvedValue(authCtx);
+    const getRelation = db.relation.getRelation;
+    db.relation.getRelation = vi.fn(async (ws: string, id: string) =>
+      id === existing.id ? getRelation(ws, id) : undefined
+    ) as never;
+
+    const results = await batchUpdateWorkspaceRelations(
+      db,
+      'workspace-slug',
+      [
+        { id: existing.id, version: 1, changes: { note: 'stale' } },
+        { id: 'missing', changes: { note: 'x' } },
+        { id: existing.id, version: 2, changes: { note: 'after' } }
+      ],
+      event
+    );
+
+    expect(results.map(r => r.status)).toEqual(['conflict', 'invalid', 'applied']);
+    expect(updateRelation).toHaveBeenCalledTimes(1);
+    expect(updateRelation).toHaveBeenCalledWith(
+      'ws-1',
+      existing.id,
+      expect.objectContaining({ data: { note: 'after' } }),
+      2
+    );
+  });
+
+  it('reports a conflict when the conditional write cannot update the relation', async () => {
+    const existing = makeRelationRow({ version: 2 });
+    const { db, createEntityVersion } = makeDb(existing);
+    vi.mocked(db.relation.updateRelation).mockResolvedValueOnce(null);
+
+    const [result] = await batchUpdateWorkspaceRelations(
+      db,
+      'workspace-slug',
+      [{ id: existing.id, version: 2, changes: { note: 'after' } }],
+      eventForAuthCtx()
+    );
+
+    expect(result?.status).toBe('conflict');
+    expect(createEntityVersion).not.toHaveBeenCalled();
   });
 });
 

@@ -430,6 +430,40 @@ test.describe('data routes', () => {
     expect(matches.total).toBe(0);
   });
 
+  test('POST /api/:workspace/data/batch-update applies patches per entity and reports conflicts', async ({
+    orpc,
+    seeded: _
+  }) => {
+    const [first, second] = await orpc.entities.bulkCreate({
+      params: { workspace: 'default' },
+      body: {
+        entities: [
+          { _schemaId: componentSchemaId, _name: 'Batch Update A', system: [systemId] },
+          { _schemaId: componentSchemaId, _name: 'Batch Update B', system: [systemId] }
+        ]
+      }
+    });
+
+    const { results } = await orpc.entities.batchUpdate({
+      params: { workspace: 'default' },
+      body: {
+        patches: [
+          { id: first!._uid, version: first!._version, changes: { _name: 'Batch Update A2' } },
+          { id: second!._uid, version: (second!._version ?? 1) + 5, changes: { _name: 'Stale' } },
+          { id: '00000000-0000-0000-0000-00000000dead', changes: { _name: 'Missing' } }
+        ]
+      }
+    });
+
+    expect(results.map(r => r.status)).toEqual(['applied', 'conflict', 'invalid']);
+    expect(results[0]!.entity).toMatchObject({ _name: 'Batch Update A2', system: [systemId] });
+
+    const untouched = await orpc.entities.get({
+      params: { workspace: 'default', id: second!._uid }
+    });
+    expect(untouched._name).toBe('Batch Update B');
+  });
+
   test('GET /api/:workspace/data/:id returns entity detail', async ({ orpc, seeded: _ }) => {
     const body = await orpc.entities.get({ params: { workspace: 'default', id: componentId } });
     expect(body).toMatchObject({

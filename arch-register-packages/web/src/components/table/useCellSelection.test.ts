@@ -7,6 +7,8 @@ import {
   moveFocus,
   selectAll,
   selectCell,
+  parseTsv,
+  planPaste,
   selectColumns,
   serializeTsv
 } from './useCellSelection';
@@ -128,5 +130,65 @@ describe('serializeTsv', () => {
 
   test('quotes values containing tabs, newlines or quotes', () => {
     expect(serializeTsv([['a\tb', 'say "hi"', 'x\ny']])).toBe('"a\tb"\t"say ""hi"""\t"x\ny"');
+  });
+});
+
+describe('parseTsv', () => {
+  test('splits rows and cells, ignoring a trailing newline and CRLF', () => {
+    expect(parseTsv('a\tb\r\nc\td\r\n')).toEqual([
+      ['a', 'b'],
+      ['c', 'd']
+    ]);
+  });
+
+  test('reads quoted values with tabs, newlines and doubled quotes', () => {
+    expect(parseTsv('"a\tb"\t"say ""hi"""\t"x\ny"')).toEqual([['a\tb', 'say "hi"', 'x\ny']]);
+  });
+
+  test('round-trips serializeTsv', () => {
+    const grid = [
+      ['a', 'b\tc'],
+      ['"q"', '']
+    ];
+    expect(parseTsv(serializeTsv(grid))).toEqual(grid);
+  });
+
+  test('keeps empty cells and returns nothing for empty text', () => {
+    expect(parseTsv('a\t\tc')).toEqual([['a', '', 'c']]);
+    expect(parseTsv('')).toEqual([]);
+  });
+});
+
+describe('planPaste', () => {
+  const range = { r0: 1, r1: 1, c0: 1, c1: 1 };
+
+  test('anchors a block at the top-left of the range', () => {
+    expect(
+      planPaste(
+        [
+          ['a', 'b'],
+          ['c', 'd']
+        ],
+        range,
+        10,
+        10
+      )
+    ).toEqual([
+      { r: 1, c: 1, text: 'a' },
+      { r: 1, c: 2, text: 'b' },
+      { r: 2, c: 1, text: 'c' },
+      { r: 2, c: 2, text: 'd' }
+    ]);
+  });
+
+  test('clips the block to the table bounds', () => {
+    expect(planPaste([['a', 'b', 'c']], range, 2, 3)).toEqual([
+      { r: 1, c: 1, text: 'a' },
+      { r: 1, c: 2, text: 'b' }
+    ]);
+  });
+
+  test('fills the whole range with a single value', () => {
+    expect(planPaste([['x']], { r0: 0, r1: 1, c0: 0, c1: 1 }, 5, 5)).toHaveLength(4);
   });
 });
