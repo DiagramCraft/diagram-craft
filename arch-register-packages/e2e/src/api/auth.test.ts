@@ -2,6 +2,7 @@ import { test, expect, createTestORPCClient } from '../helpers/fixtures';
 import type { DatabaseAdapter } from '@arch-register/server/db/database';
 import { createFixtureUser } from '@arch-register/server/db/testSupport/fixtures';
 import { generateTokenPair } from '@arch-register/server/utils/jwt';
+import { CookieJar } from '../helpers/cookieJar';
 import { makeAuthHeader, seedIds, TEST_ADMIN } from '../helpers/seedHelper';
 import {
   INACTIVE_USER_ID,
@@ -159,6 +160,49 @@ test.describe('auth public routes', () => {
     await expect(
       orpc.auth.refresh({ body: { refresh_token: login.refresh_token } })
     ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  });
+
+  test('POST /api/auth/logout with cookies only revokes the refresh session', async ({
+    server,
+    orpc
+  }) => {
+    const jar = new CookieJar();
+    const loginResponse = await fetch(`${server.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'test-admin', password: 'TestPassword123!' })
+    });
+    expect(loginResponse.ok).toBe(true);
+    const login = await loginResponse.json();
+    jar.store(loginResponse);
+
+    // Browser-like: only send cookies whose Path matches the request
+    const logoutResponse = await fetch(`${server.baseUrl}/api/auth/logout`, {
+      method: 'POST',
+      headers: { Cookie: jar.headerFor('/api/auth/logout') }
+    });
+    expect(logoutResponse.ok).toBe(true);
+    jar.store(logoutResponse);
+    expect(jar.has('ar_refresh_token')).toBe(false);
+
+    await expect(
+      orpc.auth.refresh({ body: { refresh_token: login.refresh_token } })
+    ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  });
+
+  test('POST /api/auth/logout clears refresh cookies issued with the legacy path', async ({
+    server
+  }) => {
+    const jar = new CookieJar();
+    jar.add('ar_refresh_token', 'stale', '/api/auth/refresh');
+
+    const logoutResponse = await fetch(`${server.baseUrl}/api/auth/logout`, {
+      method: 'POST',
+      headers: { Cookie: jar.headerFor('/api/auth/refresh') }
+    });
+    expect(logoutResponse.ok).toBe(true);
+    jar.store(logoutResponse);
+    expect(jar.has('ar_refresh_token', '/api/auth/refresh')).toBe(false);
   });
 });
 

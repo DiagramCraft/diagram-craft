@@ -20,7 +20,7 @@ describe('setAuthCookies', () => {
   it('sets access and refresh tokens with correct names and values', () => {
     setAuthCookies(mockEvent, 'access-tok', 'refresh-tok', 900, 604800);
 
-    expect(mockSetCookie).toHaveBeenCalledTimes(2);
+    expect(mockSetCookie).toHaveBeenCalledTimes(3);
     expect(mockSetCookie).toHaveBeenCalledWith(
       mockEvent,
       'ar_access_token',
@@ -58,9 +58,20 @@ describe('setAuthCookies', () => {
     expect(refreshOpts).toMatchObject({
       httpOnly: true,
       sameSite: 'lax',
-      path: '/api/auth/refresh',
+      path: '/api/auth',
       maxAge: 7 * 24 * 3600
     });
+  });
+
+  it('expires the legacy-path refresh cookie', () => {
+    setAuthCookies(mockEvent, 'access-tok', 'refresh-tok', 900, 604800);
+
+    expect(mockSetCookie).toHaveBeenCalledWith(
+      mockEvent,
+      'ar_refresh_token',
+      '',
+      expect.objectContaining({ path: '/api/auth/refresh', maxAge: 0 })
+    );
   });
 
   it('sets secure=false outside production', () => {
@@ -86,7 +97,7 @@ describe('clearAuthCookies', () => {
   it('clears both cookies by setting empty values and maxAge 0', () => {
     clearAuthCookies(mockEvent);
 
-    expect(mockSetCookie).toHaveBeenCalledTimes(2);
+    expect(mockSetCookie).toHaveBeenCalledTimes(3);
     expect(mockSetCookie).toHaveBeenCalledWith(
       mockEvent,
       'ar_access_token',
@@ -105,9 +116,11 @@ describe('clearAuthCookies', () => {
     clearAuthCookies(mockEvent);
 
     const accessCall = mockSetCookie.mock.calls.find(c => c[1] === 'ar_access_token');
-    const refreshCall = mockSetCookie.mock.calls.find(c => c[1] === 'ar_refresh_token');
+    const refreshPaths = mockSetCookie.mock.calls
+      .filter(c => c[1] === 'ar_refresh_token')
+      .map(c => (c[3] as { path: string }).path);
 
     expect(accessCall?.[3]).toMatchObject({ path: '/' });
-    expect(refreshCall?.[3]).toMatchObject({ path: '/api/auth/refresh' });
+    expect(refreshPaths).toEqual(['/api/auth', '/api/auth/refresh']);
   });
 });
