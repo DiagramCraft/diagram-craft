@@ -176,9 +176,10 @@ export const buildKeyBindingIndex = (keyMap: KeyMap): Map<string, KeyBinding[]> 
   const index = new Map<string, KeyBinding[]>();
   for (const [binding, action] of Object.entries(keyMap)) {
     if (!action) continue;
-    const list = index.get(action);
+    const name = String(action);
+    const list = index.get(name);
     if (list) list.push(binding as KeyBinding);
-    else index.set(action, [binding as KeyBinding]);
+    else index.set(name, [binding as KeyBinding]);
   }
   return index;
 };
