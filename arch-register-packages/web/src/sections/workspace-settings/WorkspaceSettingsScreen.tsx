@@ -91,14 +91,14 @@ export const WorkspaceSettingsScreen = () => {
         )}
         {section === 'currencies' && (
           <SupportedCurrenciesSubSection
-            workspaceId={workspace.id}
+            workspaceSlug={workspaceSlug}
             currencies={ctx.currencies.currencies}
             defaultCurrency={ctx.currencies.default_currency}
           />
         )}
         {section === 'assessment-types' && (
           <AssessmentTypesSubSection
-            workspaceId={workspace.id}
+            workspaceSlug={workspaceSlug}
             assessmentTypes={ctx.assessmentTypes}
           />
         )}

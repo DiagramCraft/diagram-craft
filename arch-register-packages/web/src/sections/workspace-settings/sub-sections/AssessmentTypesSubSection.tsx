@@ -14,14 +14,14 @@ const toDraft = (types: AssessmentType[]): DraftAssessmentType[] =>
   types.map(type => ({ id: type.id, name: type.name }));
 
 export const AssessmentTypesSubSection = ({
-  workspaceId,
+  workspaceSlug,
   assessmentTypes
 }: {
-  workspaceId: string;
+  workspaceSlug: string;
   assessmentTypes: AssessmentType[];
 }) => {
   const { draft: types, setDraft: setTypes, dirty, reset } = useDraft(assessmentTypes, toDraft);
-  const mutation = useUpdateAssessmentTypes(workspaceId);
+  const mutation = useUpdateAssessmentTypes(workspaceSlug);
 
   const save = async () => {
     try {

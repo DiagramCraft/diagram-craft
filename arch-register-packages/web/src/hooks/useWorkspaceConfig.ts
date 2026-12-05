@@ -114,16 +114,20 @@ export const useAssessmentTypes = (workspaceSlug: string, enabled = true) => {
   return useQuery(assessmentTypesQuery(workspaceSlug, enabled));
 };
 
-export const useUpdateAssessmentTypes = (workspaceId: string) => {
+export const useUpdateAssessmentTypes = (workspaceSlug: string) => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (types: Array<Pick<AssessmentType, 'id' | 'name'> & { sort_order?: number }>) =>
       orpcClient.config.assessmentTypes.replace({
-        params: { workspace: workspaceId },
+        params: { workspace: workspaceSlug },
         body: { types }
       }),
     onSuccess: value => {
-      setWorkspaceConfigCache(queryClient, workspaceConfigKeys.assessmentTypes(workspaceId), value);
+      setWorkspaceConfigCache(
+        queryClient,
+        workspaceConfigKeys.assessmentTypes(workspaceSlug),
+        value
+      );
     }
   });
 };
@@ -276,16 +280,16 @@ export const useDeleteWorkspaceCapabilityConfiguration = (workspaceId: string, t
   });
 };
 
-export const useUpdateSupportedCurrencies = (workspaceId: string) => {
+export const useUpdateSupportedCurrencies = (workspaceSlug: string) => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: { currencies: SupportedCurrency[]; default_currency: string }) =>
       orpcClient.config.currencies.replace({
-        params: { workspace: workspaceId },
+        params: { workspace: workspaceSlug },
         body: input
       }),
     onSuccess: value => {
-      setWorkspaceConfigCache(queryClient, workspaceConfigKeys.currencies(workspaceId), value);
+      setWorkspaceConfigCache(queryClient, workspaceConfigKeys.currencies(workspaceSlug), value);
     }
   });
 };

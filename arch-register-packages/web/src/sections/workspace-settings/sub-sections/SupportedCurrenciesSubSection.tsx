@@ -9,17 +9,17 @@ import { SectionActions } from '../SectionActions';
 import styles from './SupportedCurrenciesSubSection.module.css';
 
 export const SupportedCurrenciesSubSection = ({
-  workspaceId,
+  workspaceSlug,
   currencies,
   defaultCurrency
 }: {
-  workspaceId: string;
+  workspaceSlug: string;
   currencies: SupportedCurrency[];
   defaultCurrency: string;
 }) => {
   const [items, setItems] = useState<SupportedCurrency[]>(currencies);
   const [defaultCode, setDefaultCode] = useState(defaultCurrency);
-  const mutation = useUpdateSupportedCurrencies(workspaceId);
+  const mutation = useUpdateSupportedCurrencies(workspaceSlug);
 
   useEffect(() => {
     setItems(currencies);
