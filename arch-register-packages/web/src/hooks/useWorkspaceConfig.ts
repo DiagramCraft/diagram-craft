@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type {
   ApplicationAccessPolicyInput,
   TeamAssignmentInfo,
@@ -217,6 +217,21 @@ export const useResetApplicationAccessPolicy = (workspaceId: string) => {
   });
 };
 
+export const updateCapabilityConfigurationList = <T extends { type: string }>(
+  queryClient: QueryClient,
+  workspaceId: string,
+  update: (list: T[]) => T[]
+) => {
+  const key = workspaceConfigKeys.capabilityConfigurations(workspaceId);
+  const current = queryClient.getQueryData(key);
+  if (Array.isArray(current)) {
+    setWorkspaceConfigCache(queryClient, key, update(current as T[]));
+  } else {
+    // Never fabricate a snapshot; fetch the authoritative list instead
+    void queryClient.invalidateQueries({ queryKey: key });
+  }
+};
+
 export const useUpdateWorkspaceCapabilityConfiguration = (workspaceId: string, type: string) => {
   const queryClient = useQueryClient();
   return useMutation({
@@ -226,14 +241,10 @@ export const useUpdateWorkspaceCapabilityConfiguration = (workspaceId: string, t
         body: input
       }),
     onSuccess: value => {
-      const current = queryClient.getQueryData(
-        workspaceConfigKeys.capabilityConfigurations(workspaceId)
-      ) as (typeof value)[] | undefined;
-      setWorkspaceConfigCache(
-        queryClient,
-        workspaceConfigKeys.capabilityConfigurations(workspaceId),
-        [...(current ?? []).filter(configuration => configuration.type !== value.type), value]
-      );
+      updateCapabilityConfigurationList(queryClient, workspaceId, list => [
+        ...list.filter(configuration => configuration.type !== value.type),
+        value
+      ]);
       void queryClient.invalidateQueries({
         queryKey: workspaceConfigKeys.entityDrawerCatalog(workspaceId)
       });
@@ -252,13 +263,8 @@ export const useDeleteWorkspaceCapabilityConfiguration = (workspaceId: string, t
         params: { workspace: workspaceId, type }
       }),
     onSuccess: () => {
-      const current = queryClient.getQueryData(
-        workspaceConfigKeys.capabilityConfigurations(workspaceId)
-      ) as Array<{ type: string }> | undefined;
-      setWorkspaceConfigCache(
-        queryClient,
-        workspaceConfigKeys.capabilityConfigurations(workspaceId),
-        (current ?? []).filter(configuration => configuration.type !== type)
+      updateCapabilityConfigurationList(queryClient, workspaceId, list =>
+        list.filter(configuration => configuration.type !== type)
       );
       void queryClient.invalidateQueries({
         queryKey: workspaceConfigKeys.entityDrawerCatalog(workspaceId)
