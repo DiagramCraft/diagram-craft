@@ -15,13 +15,13 @@ import {
   assessmentTypesQuery,
   accessibleApplicationsQuery,
   applicationAccessConfigurationQuery,
-  applicationAccessKeys,
   currenciesQuery,
   invalidateWorkspaceAnalyticsAfterConfigChange,
   lifecycleStatesQuery,
   projectEntityTypesQuery,
+  invalidateApplicationAccess,
+  invalidateEntityDrawer,
   refreshTeamQueriesAfterReplace,
-  setWorkspaceConfigCache,
   teamAssignmentsQuery,
   teamsQuery,
   workspaceCapabilityConfigurationsQuery,
@@ -49,7 +49,6 @@ export const useTeamAssignments = (workspaceSlug: string, enabled = true) => {
   return useQuery(teamAssignmentsQuery(workspaceSlug, enabled));
 };
 
-// Hook for updating lifecycle states
 export const useUpdateLifecycleStates = (workspaceId: string) => {
   const queryClient = useQueryClient();
 
@@ -60,12 +59,7 @@ export const useUpdateLifecycleStates = (workspaceId: string) => {
         body: { states }
       }),
     onSuccess: updatedStates => {
-      // Update the cache with the new states
-      setWorkspaceConfigCache(
-        queryClient,
-        workspaceConfigKeys.lifecycleStates(workspaceId),
-        updatedStates
-      );
+      queryClient.setQueryData(lifecycleStatesQuery(workspaceId).queryKey, updatedStates);
       void invalidateWorkspaceAnalyticsAfterConfigChange(queryClient, workspaceId);
     }
   });
@@ -81,6 +75,7 @@ export const useUpdateTeams = (workspaceId: string) => {
         body: { teams }
       }),
     onSuccess: updatedTeams => {
+      queryClient.setQueryData(teamsQuery(workspaceId).queryKey, updatedTeams);
       void refreshTeamQueriesAfterReplace(queryClient, workspaceId, updatedTeams);
       void invalidateWorkspaceAnalyticsAfterConfigChange(queryClient, workspaceId);
     }
@@ -97,11 +92,7 @@ export const useUpdateTeamAssignments = (workspaceId: string) => {
         body: { assignments }
       }),
     onSuccess: updatedAssignments => {
-      setWorkspaceConfigCache(
-        queryClient,
-        workspaceConfigKeys.teamAssignments(workspaceId),
-        updatedAssignments
-      );
+      queryClient.setQueryData(teamAssignmentsQuery(workspaceId).queryKey, updatedAssignments);
     }
   });
 };
@@ -123,7 +114,7 @@ export const useUpdateAssessmentTypes = (workspaceId: string) => {
         body: { types }
       }),
     onSuccess: value => {
-      setWorkspaceConfigCache(queryClient, workspaceConfigKeys.assessmentTypes(workspaceId), value);
+      queryClient.setQueryData(assessmentTypesQuery(workspaceId).queryKey, value);
     }
   });
 };
@@ -149,19 +140,7 @@ export const useUpdateEntityDrawerConfiguration = (workspaceId: string) => {
         body: configuration
       }),
     onSuccess: value => {
-      setWorkspaceConfigCache(queryClient, workspaceConfigKeys.entityDrawer(workspaceId), value);
-    }
-  });
-};
-
-export const useResetEntityDrawerConfiguration = (workspaceId: string) => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: () => orpcClient.config.entityDrawer.reset({ params: { workspace: workspaceId } }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: workspaceConfigKeys.entityDrawer(workspaceId)
-      });
+      queryClient.setQueryData(entityDrawerConfigurationQuery(workspaceId).queryKey, value);
     }
   });
 };
@@ -187,14 +166,7 @@ export const useUpdateApplicationAccessPolicy = (workspaceId: string) => {
         params: { workspace: workspaceId, applicationId },
         body: policy
       }),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: applicationAccessKeys.accessible(workspaceId) }),
-        queryClient.invalidateQueries({
-          queryKey: applicationAccessKeys.configuration(workspaceId)
-        })
-      ]);
-    }
+    onSuccess: () => invalidateApplicationAccess(queryClient, workspaceId)
   });
 };
 
@@ -206,14 +178,7 @@ export const useResetApplicationAccessPolicy = (workspaceId: string) => {
       orpcClient.config.applicationAccess.reset({
         params: { workspace: workspaceId, applicationId }
       }),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: applicationAccessKeys.accessible(workspaceId) }),
-        queryClient.invalidateQueries({
-          queryKey: applicationAccessKeys.configuration(workspaceId)
-        })
-      ]);
-    }
+    onSuccess: () => invalidateApplicationAccess(queryClient, workspaceId)
   });
 };
 
@@ -225,7 +190,7 @@ export const updateCapabilityConfigurationList = <T extends { type: string }>(
   const key = workspaceConfigKeys.capabilityConfigurations(workspaceId);
   const current = queryClient.getQueryData(key);
   if (Array.isArray(current)) {
-    setWorkspaceConfigCache(queryClient, key, update(current as T[]));
+    queryClient.setQueryData(key, update(current as T[]));
   } else {
     // Never fabricate a snapshot; fetch the authoritative list instead
     void queryClient.invalidateQueries({ queryKey: key });
@@ -245,12 +210,7 @@ export const useUpdateWorkspaceCapabilityConfiguration = (workspaceId: string, t
         ...list.filter(configuration => configuration.type !== value.type),
         value
       ]);
-      void queryClient.invalidateQueries({
-        queryKey: workspaceConfigKeys.entityDrawerCatalog(workspaceId)
-      });
-      void queryClient.invalidateQueries({
-        queryKey: workspaceConfigKeys.entityDrawer(workspaceId)
-      });
+      void invalidateEntityDrawer(queryClient, workspaceId);
     }
   });
 };
@@ -266,12 +226,7 @@ export const useDeleteWorkspaceCapabilityConfiguration = (workspaceId: string, t
       updateCapabilityConfigurationList(queryClient, workspaceId, list =>
         list.filter(configuration => configuration.type !== type)
       );
-      void queryClient.invalidateQueries({
-        queryKey: workspaceConfigKeys.entityDrawerCatalog(workspaceId)
-      });
-      void queryClient.invalidateQueries({
-        queryKey: workspaceConfigKeys.entityDrawer(workspaceId)
-      });
+      void invalidateEntityDrawer(queryClient, workspaceId);
     }
   });
 };
@@ -285,12 +240,11 @@ export const useUpdateSupportedCurrencies = (workspaceId: string) => {
         body: input
       }),
     onSuccess: value => {
-      setWorkspaceConfigCache(queryClient, workspaceConfigKeys.currencies(workspaceId), value);
+      queryClient.setQueryData(currenciesQuery(workspaceId).queryKey, value);
     }
   });
 };
 
-// Combined hook for workspace config
 export const useWorkspaceConfig = (workspaceSlug: string, enabled = true) => {
   const lifecycleStates = useLifecycleStates(workspaceSlug, enabled);
   const teams = useTeams(workspaceSlug, enabled);
