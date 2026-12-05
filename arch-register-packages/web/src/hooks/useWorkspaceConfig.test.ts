@@ -90,7 +90,6 @@ describe('workspace config mutations use the workspace slug', () => {
   });
 });
 
-
 describe('toConfigLoadStatus', () => {
   it('is pending while loading or disabled', () => {
     expect(toConfigLoadStatus({ isError: false, data: undefined })).toBe('pending');
