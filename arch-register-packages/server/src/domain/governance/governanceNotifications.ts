@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import {
   buildWorkspaceAuthorizationContext,
   PermissionChecker,
-  resolveWorkspaceRoleDefinitions,
-  type WorkspaceCapability
+  resolveWorkspaceRoleDefinitions
 } from '@arch-register/permissions';
+import { isWorkspaceCapability } from './governanceCapability';
 import type { DatabaseAdapter } from '../../db/database';
 import type {
   GovernanceAssignmentTargetType,
@@ -153,6 +153,9 @@ export const resolveTargetRecipients = async (
       .map(item => item!.user);
   }
 
+  const capability = assignment.target_capability;
+  if (!isWorkspaceCapability(capability)) return [];
+
   throwIfAborted(signal);
   const roleDefinitions = resolveWorkspaceRoleDefinitions(
     await db.workspace.listCustomWorkspaceRoles(workspace)
@@ -182,12 +185,7 @@ export const resolveTargetRecipients = async (
           .map(membership => ({ teamId: membership.team_id, role: membership.role })),
         teams
       });
-      return checker.hasWorkspaceCapability(
-        context,
-        assignment.target_capability as WorkspaceCapability
-      )
-        ? item.user
-        : null;
+      return checker.hasWorkspaceCapability(context, capability) ? item.user : null;
     })
     .filter(item => item != null);
 };

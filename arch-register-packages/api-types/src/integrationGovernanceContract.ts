@@ -1,6 +1,11 @@
 import { oc } from '@orpc/contract';
 import { z } from 'zod';
-import { ws, wsAndId } from '@arch-register/api-types/common';
+import {
+  teamRoleSchema,
+  workspaceCapabilitySchema,
+  ws,
+  wsAndId
+} from '@arch-register/api-types/common';
 import {
   governanceAssignmentActionSchema,
   governanceAssignmentSchema,
@@ -16,21 +21,21 @@ const targetSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('team_role'),
     teamId: z.string().min(1),
-    teamRole: z.enum(['team_admin', 'team_editor', 'team_reviewer'])
+    teamRole: teamRoleSchema
   }),
   z.object({
     type: z.literal('capability'),
-    capability: z.string().min(1)
+    capability: workspaceCapabilitySchema
   })
 ]);
 
-const inboxItemCreateSchema = z.object({
+export const inboxItemCreateSchema = z.object({
   action: governanceAssignmentActionSchema,
   target: targetSchema,
   idempotencyKey: z.string().min(1)
 });
 
-const integrationCaseCreateSchema = z.object({
+export const integrationCaseCreateSchema = z.object({
   caseKind: z.string().min(1),
   caseSubkind: z.string().nullable().optional(),
   dedupeKey: z.string().nullable().optional(),

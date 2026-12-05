@@ -22,7 +22,6 @@ import type {
   IntegrationGovernanceTarget
 } from '@arch-register/api-types/integrationGovernanceContract';
 import type { GovernanceAssignmentDbResult } from './db/governanceDatabase';
-import type { WorkspaceCapability } from '@arch-register/permissions';
 
 const registry = createApplicationGovernanceRegistry();
 
@@ -81,10 +80,7 @@ const targetToSpec = (
         ? { type: 'team', teamId: target.teamId }
         : target.type === 'team_role'
           ? { type: 'team_role', teamId: target.teamId, teamRole: target.teamRole }
-          : {
-              type: 'capability',
-              capability: target.capability as WorkspaceCapability
-            }
+          : { type: 'capability', capability: target.capability }
 });
 
 const deterministicAssignmentId = (workspace: string, caseId: string, key: string) => {
