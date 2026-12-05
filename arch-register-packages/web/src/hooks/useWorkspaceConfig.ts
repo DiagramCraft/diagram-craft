@@ -231,7 +231,7 @@ export const updateCapabilityConfigurationList = <T extends { type: string }>(
   }
 };
 
-export const useUpdateWorkspaceCapabilityConfiguration =(workspaceId: string, type: string) => {
+export const useUpdateWorkspaceCapabilityConfiguration = (workspaceId: string, type: string) => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: WorkspaceCapabilityConfigurationInput) =>
