@@ -81,6 +81,7 @@ export abstract class AbstractAction<T = undefined, C extends ActionContext = Ac
 
   private criteria: Array<ActionCriteria> = [];
   private enabled: boolean = true;
+  private unsubscribers: Array<() => void> = [];
   protected context: C;
 
   description?: string = undefined;
@@ -90,8 +91,24 @@ export abstract class AbstractAction<T = undefined, C extends ActionContext = Ac
     super();
     this.context = context;
 
-    this.context.model.on('activeDiagramChange', () => this.bindCriteria());
-    this.context.model.on('activeDocumentChange', () => this.bindCriteria());
+    this.unsubscribers.push(
+      this.context.model.on('activeDiagramChange', () => this.bindCriteria()),
+      this.context.model.on('activeDocumentChange', () => this.bindCriteria())
+    );
+  }
+
+  /**
+   * Unsubscribes from model events and detaches all criteria listeners.
+   */
+  dispose() {
+    for (const u of this.unsubscribers) u();
+    this.unsubscribers = [];
+    for (const c of this.criteria) c.detach();
+    this.criteria = [];
+  }
+
+  protected addUnsubscriber(unsubscribe: () => void) {
+    this.unsubscribers.push(unsubscribe);
   }
 
   isEnabled(_arg: Partial<T> | T): boolean {
@@ -140,9 +157,19 @@ export abstract class AbstractToggleAction<T = undefined, C extends ActionContex
     super(context);
     this.context = context;
 
-    this.context.model.on('activeDiagramChange', () => this.bindStateCriteria());
-    this.context.model.on('activeDocumentChange', () => this.bindStateCriteria());
+    this.addUnsubscriber(
+      this.context.model.on('activeDiagramChange', () => this.bindStateCriteria())
+    );
+    this.addUnsubscriber(
+      this.context.model.on('activeDocumentChange', () => this.bindStateCriteria())
+    );
     this.bindStateCriteria();
+  }
+
+  dispose() {
+    super.dispose();
+    for (const c of this.stateCriteria) c.detach();
+    this.stateCriteria = [];
   }
 
   getStateCriteria(_context: C): ActionCriteria[] | ActionCriteria {

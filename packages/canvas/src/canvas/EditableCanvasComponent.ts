@@ -2,7 +2,7 @@ import { SelectionComponent } from '../components/SelectionComponent';
 import { SelectionMarqueeComponent } from '../components/SelectionMarqueeComponent';
 import { GridComponent } from '../components/GridComponent';
 import { CanvasGuidesComponent } from '../components/CanvasGuidesComponent';
-import { Actions, findAndExecuteAction } from '../keyMap';
+import { Actions, findAndExecuteAction, shouldIgnoreKeyEvent } from '../keyMap';
 import { DocumentBoundsComponent } from '../components/DocumentBoundsComponent';
 import { DRAG_DROP_MANAGER, Modifiers } from '../dragDropManager';
 import { AbstractTool, Tool, ToolConstructor, ToolType } from '../tool';
@@ -148,19 +148,9 @@ export class EditableCanvasComponent extends BaseCanvasComponent<ComponentProps>
 
         if (props.context.actionState.get() === 'disabled') return;
 
-        const target = e.target as HTMLElement | undefined;
-        const tagName = target?.tagName?.toLowerCase();
+        if (shouldIgnoreKeyEvent(e)) return;
 
-        if (
-          e.code === 'Space' &&
-          !(e.srcElement as HTMLElement | undefined)?.className.includes('svg-node__text') &&
-          tagName !== 'input' &&
-          tagName !== 'textarea' &&
-          !e.ctrlKey &&
-          !e.altKey &&
-          !e.metaKey &&
-          !e.shiftKey
-        ) {
+        if (e.code === 'Space' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
           if (this.tool?.type !== 'pan') {
             props.context.tool.set('pan');
           }

@@ -1,9 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ActionName,
-  formatKeyBinding,
-  findKeyBindingsForAction
-} from '@diagram-craft/canvas/keyMap';
+import { ActionName, buildKeyBindingIndex, formatKeyBinding } from '@diagram-craft/canvas/keyMap';
 import { useApplication } from '../../application';
 import styles from './CommandPalette.module.css';
 import { $t } from '@diagram-craft/utils/localize';
@@ -33,7 +29,7 @@ export const CommandPalette = ({ open, onClose }: CommandPaletteProps) => {
 
   const commands = useMemo(() => {
     const actionMap = application.actions;
-    const keyMap = application.keyMap;
+    const bindingIndex = buildKeyBindingIndex(application.keyMap);
     const result: CommandInfo[] = [];
 
     for (const [actionId, action] of Object.entries(actionMap)) {
@@ -42,8 +38,8 @@ export const CommandPalette = ({ open, onClose }: CommandPaletteProps) => {
       // Skip actions that are not available in command palette
       if (action.availableInCommandPalette === false) continue;
 
-      const keyBindings = findKeyBindingsForAction(actionId, keyMap);
-      const keyBinding = keyBindings.length > 0 ? formatKeyBinding(keyBindings[0]) : undefined;
+      const keyBindings = bindingIndex.get(actionId);
+      const keyBinding = keyBindings ? formatKeyBinding(keyBindings[0]) : undefined;
 
       result.push({
         id: actionId,

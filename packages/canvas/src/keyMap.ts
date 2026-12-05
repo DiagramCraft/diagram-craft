@@ -56,6 +56,11 @@ export type ActionMapFactory<A extends ActionContext = ActionContext> = (
 
 export type ActionName = keyof ActionMap & string;
 
+/**
+ * Combines factories into one. When several factories define the same action name, later
+ * factories overwrite earlier ones. Each call of the returned function creates new actions that
+ * subscribe to model events; dispose a replaced map with {@link disposeActionMap}.
+ */
 export const makeActionMap = <K extends ActionContext>(
   ...factories: ActionMapFactory<K>[]
 ): ActionMapFactory<K> => {
@@ -75,6 +80,41 @@ export const makeActionMap = <K extends ActionContext>(
   };
 };
 
+/**
+ * Disposes all actions in an action map that hold subscriptions. Call this before discarding a
+ * map created by {@link makeActionMap}.
+ */
+export const disposeActionMap = (actionMap: Partial<ActionMap>) => {
+  for (const action of Object.values(actionMap)) {
+    if (action instanceof AbstractAction) action.dispose();
+  }
+};
+
+/**
+ * Returns true if a keyboard event should be left alone by canvas keyboard handling: already
+ * handled events, IME composition, events from form controls, content-editable elements and the
+ * in-canvas text editor. The hidden clipboard textarea is deliberately not ignored.
+ */
+export const shouldIgnoreKeyEvent = (e: KeyboardEvent): boolean => {
+  if (e.defaultPrevented || e.isComposing) return true;
+
+  const target = e.target;
+  if (!(target instanceof Element)) return true;
+
+  const tag = target.tagName.toLowerCase();
+  if (tag === 'input' || tag === 'select') return true;
+  if (tag === 'textarea' && target.id !== 'clipboard') return true;
+
+  if (target instanceof HTMLElement && target.isContentEditable) return true;
+  if (target.closest('[contenteditable=""], [contenteditable="true"]')) return true;
+
+  return target.classList.contains('svg-node__text');
+};
+
+/**
+ * Looks up the action bound to a key event. Matching uses the physical `KeyboardEvent.code`, and
+ * modifiers are prefixed in the order Alt, Control, Meta, Shift (e.g. `A-C-M-S-KeyB`).
+ */
 const findAction = (
   e: KeyboardEvent,
   keyMap: KeyMap,
@@ -84,38 +124,63 @@ const findAction = (
     e.shiftKey ? SHIFT : ''
   }${e.code as KeyCode}`;
 
-  return actionMap[keyMap[actionKey]!];
+  if (!Object.hasOwn(keyMap, actionKey)) return undefined;
+  const name = keyMap[actionKey];
+  if (name === undefined || !Object.hasOwn(actionMap, name)) return undefined;
+
+  return actionMap[name];
 };
 
+/**
+ * Executes the action bound to the key event, if any.
+ *
+ * @returns true if an action was enabled and executed (the event is then cancelled). Returns
+ *   false, leaving the event untouched, if the event is ignored, no action is bound, or the
+ *   action is disabled.
+ */
 export const findAndExecuteAction = (
   e: KeyboardEvent,
   actionArg: Pick<BaseActionArgs, 'point'>,
   keyMap: KeyMap,
   actionMap: Partial<ActionMap>
 ): boolean => {
-  const target: HTMLElement = e.target as HTMLElement;
-
-  // TODO: Is this really the right place for this logic
-  if (target.tagName === 'INPUT' || (target.tagName === 'TEXTAREA' && target.id !== 'clipboard'))
-    return false;
-  if (target.classList.contains('svg-node__text')) return false;
+  if (shouldIgnoreKeyEvent(e)) return false;
 
   const action = findAction(e, keyMap, actionMap);
   if (action === undefined) return false;
 
-  // TODO: Should check if the action is enabled or not
+  const arg = { ...actionArg, source: 'keyboard' as const };
+  if (!action.isEnabled(arg)) return false;
 
-  action.execute({ ...actionArg, source: 'keyboard' });
+  action.execute(arg);
 
   e.preventDefault();
 
   return true;
 };
 
+/**
+ * Returns all bindings for an action, in keymap declaration order. Callers display the first.
+ */
 export const findKeyBindingsForAction = (action: keyof ActionMap, keyMap: KeyMap): KeyBinding[] => {
   return Object.entries(keyMap)
     .filter(([, a]) => a === action)
     .map(([k]) => k as KeyBinding);
+};
+
+/**
+ * Builds a reverse index from action name to bindings in a single pass, preserving keymap
+ * declaration order (so the first entry is the one to display).
+ */
+export const buildKeyBindingIndex = (keyMap: KeyMap): Map<string, KeyBinding[]> => {
+  const index = new Map<string, KeyBinding[]>();
+  for (const [binding, action] of Object.entries(keyMap)) {
+    if (!action) continue;
+    const list = index.get(action);
+    if (list) list.push(binding as KeyBinding);
+    else index.set(action, [binding as KeyBinding]);
+  }
+  return index;
 };
 
 type FormattingConfig = Record<typeof ALT | typeof CTRL | typeof META | typeof SHIFT, string>;
@@ -136,13 +201,23 @@ const FORMATTING_WINDOWS: FormattingConfig = {
   [SHIFT]: 'Shift+'
 };
 
+const KEY_LABELS: Record<string, string> = {
+  BracketRight: ']',
+  BracketLeft: '[',
+  Equal: '=',
+  Minus: '-',
+  Slash: '/',
+  ArrowUp: '↑',
+  ArrowDown: '↓',
+  ArrowLeft: '←',
+  ArrowRight: '→'
+};
+
 export const formatKeyBinding = (
   s: KeyBinding | undefined,
   platform = window.navigator.platform
 ) => {
   if (!s) return '';
-
-  const formatted = s.replace('Key', '').replace('Digit', '');
 
   let formattingConfig = FORMATTING_WINDOWS;
   if (platform.indexOf('Mac') !== -1) {
@@ -151,13 +226,15 @@ export const formatKeyBinding = (
     formattingConfig = FORMATTING_LINUX;
   }
 
-  return formatted
-    .replace(ALT, formattingConfig[ALT])
-    .replace(CTRL, formattingConfig[CTRL])
-    .replace(META, formattingConfig[META])
-    .replace(SHIFT, formattingConfig[SHIFT])
-    .replace('BracketRight', ']')
-    .replace('BracketLeft', '[')
-    .replace('ArrowUp', '↑')
-    .replace('ArrowDown', '↓');
+  let rest: string = s;
+  let modifiers = '';
+  for (const m of [ALT, CTRL, META, SHIFT] as const) {
+    if (rest.startsWith(m)) {
+      modifiers += formattingConfig[m];
+      rest = rest.slice(m.length);
+    }
+  }
+
+  const label = KEY_LABELS[rest] ?? rest.replace(/^(Key|Digit)/, '');
+  return modifiers + label;
 };
