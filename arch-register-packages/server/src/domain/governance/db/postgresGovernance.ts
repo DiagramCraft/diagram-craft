@@ -45,7 +45,7 @@ export class PostgresGovernanceDatabase extends PostgresDatabaseBase implements 
   async listCasesByIds(workspace: string, ids: string[]) {
     if (ids.length === 0) return [];
     const rows = await this.sql<DatabaseRow[]>`
-      SELECT * FROM governance_case WHERE workspace = ${workspace} AND id = ANY(${ids}::text[])
+      SELECT * FROM governance_case WHERE workspace = ${workspace} AND id = ANY(${ids}::uuid[])
     `;
     return mapDatabaseRows(rows, governanceMappers.case);
   }
