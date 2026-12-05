@@ -312,7 +312,7 @@ export const isGovernanceCaseVisible = async (
   const config = registry.get(caseRow.case_kind);
   if (config?.caseVisible && !(await config.caseVisible(db, authCtx, caseRow))) return false;
   if (caseRow.initiator_user_id === userId) return true;
-  if (assignments.some(assignment => isEligibleForAssignment(authCtx, userId, assignment))) {
+  if (assignments.some(assignment => isEligibleForAssignment(authCtx, assignment))) {
     return true;
   }
   if (config?.subjectVisible) {
@@ -724,7 +724,7 @@ const selectMyGovernanceTasks = async (
       if (!query.state && state !== 'open') return null;
       if (caseRow.initiator_user_id === userId && !caseRow.self_approval_allowed) return null;
 
-      const currentlyEligible = isEligibleForAssignment(authCtx, userId, assignment);
+      const currentlyEligible = isEligibleForAssignment(authCtx, assignment);
       const caseEvents = state === 'open' ? [] : await listCaseEvents(caseRow.id);
       const actedOnAssignment = caseEvents.some(
         candidate =>
@@ -1033,7 +1033,7 @@ export const decideGovernanceAssignmentWithContext = async (
   const userId = event.context.user.id;
   const eligibility = options.externalIntegration
     ? { eligible: true as const, authorizationPath: 'external_integration' }
-    : resolveAssignmentEligibility(authCtx, userId, assignment);
+    : resolveAssignmentEligibility(authCtx, assignment);
   httpAssert.true(eligibility.eligible, {
     status: 403,
     statusText: 'Forbidden',
