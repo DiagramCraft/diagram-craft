@@ -48,6 +48,7 @@ import { enumKeys, invalidateDeletedEnum } from './enums';
 import { invalidateDeletedSchema } from './schemas';
 import { schemaKeys } from './schemaKeys';
 import { invalidateSavedViewQueries, viewKeys } from './views';
+import { refreshTeamQueriesAfterReplace, workspaceConfigKeys } from './workspaceConfig';
 
 const queryClientSpy = () => {
   const invalidateQueries = vi.fn().mockResolvedValue(undefined);
@@ -347,5 +348,33 @@ describe('optimistic cache helpers', () => {
 
     restoreAssessmentResponseCache(queryClient, 'ws-1', 'assessment-1', context);
     expect(queryClient.getQueryData(key)).toEqual(previous);
+  });
+});
+
+describe('refreshTeamQueriesAfterReplace', () => {
+  it('updates the unfiltered list and refreshes only filtered queries of the same workspace', async () => {
+    const queryClient = new QueryClient();
+    const filteredKey = workspaceConfigKeys.teams('ws-1', 'eng', 5);
+    const otherKey = workspaceConfigKeys.teams('ws-2', 'eng', 5);
+    queryClient.setQueryData(filteredKey, [{ id: 't1', name: 'Engineering' }]);
+    queryClient.setQueryData(otherKey, [{ id: 't1', name: 'Engineering' }]);
+    queryClient.setQueryData(workspaceConfigKeys.teams('ws-1'), [
+      { id: 't1', name: 'Engineering' }
+    ]);
+
+    const renamed = [{ id: 't1', name: 'Platform' }];
+    const refetched = vi.fn().mockResolvedValue([]);
+    queryClient.setQueryDefaults(filteredKey, { queryFn: refetched });
+
+    await refreshTeamQueriesAfterReplace(queryClient, 'ws-1', renamed);
+
+    expect(queryClient.getQueryData(workspaceConfigKeys.teams('ws-1'))).toEqual(renamed);
+    expect(queryClient.getQueryState(workspaceConfigKeys.teams('ws-1'))?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(filteredKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(otherKey)?.isInvalidated).toBe(false);
+
+    await queryClient.fetchQuery({ queryKey: filteredKey, staleTime: 0 });
+    expect(refetched).toHaveBeenCalledTimes(1);
+    expect(queryClient.getQueryData(filteredKey)).toEqual([]);
   });
 });

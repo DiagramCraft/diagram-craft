@@ -20,6 +20,7 @@ import {
   invalidateWorkspaceAnalyticsAfterConfigChange,
   lifecycleStatesQuery,
   projectEntityTypesQuery,
+  refreshTeamQueriesAfterReplace,
   setWorkspaceConfigCache,
   teamAssignmentsQuery,
   teamsQuery,
@@ -80,7 +81,7 @@ export const useUpdateTeams = (workspaceId: string) => {
         body: { teams }
       }),
     onSuccess: updatedTeams => {
-      setWorkspaceConfigCache(queryClient, workspaceConfigKeys.teams(workspaceId), updatedTeams);
+      void refreshTeamQueriesAfterReplace(queryClient, workspaceId, updatedTeams);
       void invalidateWorkspaceAnalyticsAfterConfigChange(queryClient, workspaceId);
     }
   });
