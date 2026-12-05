@@ -22,7 +22,6 @@ import {
   invalidateApplicationAccess,
   invalidateEntityDrawer,
   refreshTeamQueriesAfterReplace,
-  setWorkspaceConfigCache,
   teamAssignmentsQuery,
   teamsQuery,
   workspaceCapabilityConfigurationsQuery,
