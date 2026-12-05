@@ -125,7 +125,7 @@ const findAction = (
   }${e.code as KeyCode}`;
 
   if (!Object.hasOwn(keyMap, actionKey)) return undefined;
-  const name = keyMap[actionKey];
+  const name = keyMap[actionKey] as ActionName | undefined;
   if (name === undefined || !Object.hasOwn(actionMap, name)) return undefined;
 
   return actionMap[name];
