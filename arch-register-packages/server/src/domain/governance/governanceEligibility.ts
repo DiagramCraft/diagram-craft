@@ -1,9 +1,9 @@
 import {
   PermissionChecker,
   type WorkspaceAuthorizationContext,
-  type TeamRole,
-  type WorkspaceCapability
+  type TeamRole
 } from '@arch-register/permissions';
+import { isWorkspaceCapability } from './governanceCapability';
 import type { GovernanceAssignmentDbResult } from './db/governanceDatabase';
 
 const checker = new PermissionChecker();
@@ -54,10 +54,9 @@ export const resolveAssignmentEligibility = (
       return { eligible: false };
     }
     case 'capability': {
-      if (!assignment.target_capability) return { eligible: false };
-      if (
-        checker.hasWorkspaceCapability(authCtx, assignment.target_capability as WorkspaceCapability)
-      ) {
+      const capability = assignment.target_capability;
+      if (!isWorkspaceCapability(capability)) return { eligible: false };
+      if (checker.hasWorkspaceCapability(authCtx, capability)) {
         return { eligible: true, authorizationPath: `capability:${assignment.target_capability}` };
       }
       return { eligible: false };
