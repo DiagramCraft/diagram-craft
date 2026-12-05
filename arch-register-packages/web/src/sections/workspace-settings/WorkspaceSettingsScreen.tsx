@@ -25,6 +25,7 @@ import { AssessmentTypesSubSection } from './sub-sections/AssessmentTypesSubSect
 import { PublicCatalogSubSection } from './sub-sections/PublicCatalogSubSection';
 import { ConformanceSubSection } from './sub-sections/ConformanceSubSection';
 import { QueryConsoleSubSection } from './sub-sections/QueryConsoleSubSection';
+import { QueryState } from './QueryState';
 
 const WorkspaceAnalyticsScreen = lazy(() =>
   import('./sub-sections/analytics/WorkspaceAnalyticsScreen').then(module => ({
@@ -88,8 +89,8 @@ export const WorkspaceSettingsScreen = () => {
         {section === 'general' && <GeneralSubSection workspace={workspace} />}
         {section === 'lifecycle-owners' && (
           <QueryState
-            isLoading={ctx.configBaselines.lifecycleStates === 'pending'}
-            error={ctx.configBaselines.lifecycleStates === 'failed'}
+            isLoading={ctx.configStatus.lifecycleStates === 'pending'}
+            error={ctx.configStatus.lifecycleStates === 'error'}
             subject="lifecycle states"
           >
             <LifecycleSubSection workspace={workspace} lifecycleStates={lifecycleStates} />
@@ -97,8 +98,8 @@ export const WorkspaceSettingsScreen = () => {
         )}
         {section === 'currencies' && (
           <QueryState
-            isLoading={ctx.configBaselines.currencies === 'pending'}
-            error={ctx.configBaselines.currencies === 'failed'}
+            isLoading={ctx.configStatus.currencies === 'pending'}
+            error={ctx.configStatus.currencies === 'error'}
             subject="currencies"
           >
             <SupportedCurrenciesSubSection
@@ -110,8 +111,8 @@ export const WorkspaceSettingsScreen = () => {
         )}
         {section === 'assessment-types' && (
           <QueryState
-            isLoading={ctx.configBaselines.assessmentTypes === 'pending'}
-            error={ctx.configBaselines.assessmentTypes === 'failed'}
+            isLoading={ctx.configStatus.assessmentTypes === 'pending'}
+            error={ctx.configStatus.assessmentTypes === 'error'}
             subject="assessment types"
           >
             <AssessmentTypesSubSection
