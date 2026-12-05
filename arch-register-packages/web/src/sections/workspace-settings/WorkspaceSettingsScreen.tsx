@@ -103,7 +103,7 @@ export const WorkspaceSettingsScreen = () => {
             subject="currencies"
           >
             <SupportedCurrenciesSubSection
-              workspaceId={workspace.id}
+              workspaceSlug={workspaceSlug}
               currencies={ctx.currencies.currencies}
               defaultCurrency={ctx.currencies.default_currency}
             />
@@ -116,7 +116,7 @@ export const WorkspaceSettingsScreen = () => {
             subject="assessment types"
           >
             <AssessmentTypesSubSection
-              workspaceId={workspace.id}
+              workspaceSlug={workspaceSlug}
               assessmentTypes={ctx.assessmentTypes}
             />
           </QueryState>
