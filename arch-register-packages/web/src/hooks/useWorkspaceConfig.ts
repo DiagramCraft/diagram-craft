@@ -256,14 +256,12 @@ export const useWorkspaceConfig = (workspaceSlug: string, enabled = true) => {
   return {
     lifecycleStates: lifecycleStates.data ?? [],
     teams: teams.data ?? [],
-    teamAssignments: teamAssignments.data ?? [],
     projectEntityTypes: projectEntityTypes.data ?? [],
     assessmentTypes: assessmentTypes.data ?? [],
     currencies: currencies.data ?? { currencies: [], default_currency: 'USD' },
     isLoading:
       lifecycleStates.isLoading ||
       teams.isLoading ||
-      teamAssignments.isLoading ||
       projectEntityTypes.isLoading ||
       assessmentTypes.isLoading ||
       currencies.isLoading,
