@@ -25,6 +25,7 @@ import {
 import { createApplicationGovernanceRegistry } from '@arch-register/server/domain/governance/governanceRegistryFactory';
 import { createDocumentMetadataGenerationScanJobHandler } from '@arch-register/server/domain/document/documentMetadataGenerationJob';
 import { createTechnologyEolJobHandler } from '@arch-register/server/domain/jobs/technologyEolJob';
+import { TECHNOLOGY_EOL_JOB_TYPE } from '@arch-register/server/domain/jobs/technologyEolMapping';
 import {
   CURRENCY_RATES_JOB_TYPE,
   createCurrencyRatesJobHandler,
@@ -122,7 +123,7 @@ const main = async () => {
     METADATA_GENERATION_SCAN_JOB_TYPE,
     createDocumentMetadataGenerationScanJobHandler(db, storage)
   );
-  handlers.set('technology-eol', createTechnologyEolJobHandler(db));
+  handlers.set(TECHNOLOGY_EOL_JOB_TYPE, createTechnologyEolJobHandler(db));
   handlers.set(CURRENCY_RATES_JOB_TYPE, createCurrencyRatesJobHandler(db));
   handlers.set(ASSESSMENT_RECURRENCE_JOB_TYPE, createAssessmentRecurrenceJobHandler(db));
   const entityCompletenessJobHandler = createEntityCompletenessJobHandler(db);
