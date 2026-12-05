@@ -498,7 +498,7 @@ export class EditableCanvasComponent extends BaseCanvasComponent<ComponentProps>
     diagram.viewBox.resize({
       w: Math.floor(rect.width),
       h: Math.floor(rect.height)
-    };
+    });
   }
 }
 

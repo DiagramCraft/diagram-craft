@@ -89,6 +89,33 @@ export class Viewbox extends EventEmitter<ViewboxEvents> implements Releasable {
     this.emit('viewbox', { viewbox: this, type: 'pan' });
   }
 
+  /**
+   * Updates the window size, and adjusts the dimensions so that the
+   * current zoom level and offset are preserved
+   */
+  resize(windowSize: Extent) {
+    this.windowSize = windowSize;
+    this.#dimensions = {
+      w: windowSize.w * this.zoomLevel,
+      h: windowSize.h * this.zoomLevel
+    };
+    this.#initialized = true;
+    this.emit('viewbox', { viewbox: this, type: 'pan+zoom' });
+  }
+
+  /**
+   * Pans and zooms so that the rect is visible, keeping the current aspect ratio
+   */
+  fitRect(rect: { x: number; y: number; w: number; h: number }) {
+    this.#offset = { x: rect.x, y: rect.y };
+    this.#dimensions = fitInAspectRatio(rect.w, rect.h, this.aspectRatio);
+    if (this.windowSize.w > 0) {
+      this.zoomLevel = this.#dimensions.w / this.windowSize.w;
+    }
+    this.#initialized = true;
+    this.emit('viewbox', { viewbox: this, type: 'pan+zoom' });
+  }
+
   get dimensions(): Extent {
     return this.#dimensions;
   }
