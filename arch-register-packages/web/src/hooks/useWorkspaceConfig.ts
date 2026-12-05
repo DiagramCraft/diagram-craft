@@ -22,6 +22,7 @@ import {
   invalidateApplicationAccess,
   invalidateEntityDrawer,
   refreshTeamQueriesAfterReplace,
+  setWorkspaceConfigData,
   teamAssignmentsQuery,
   teamsQuery,
   workspaceCapabilityConfigurationsQuery,
@@ -58,8 +59,12 @@ export const useUpdateLifecycleStates = (workspaceId: string) => {
         params: { workspace: workspaceId },
         body: { states }
       }),
-    onSuccess: updatedStates => {
-      queryClient.setQueryData(lifecycleStatesQuery(workspaceId).queryKey, updatedStates);
+    onSuccess: async updatedStates => {
+      await setWorkspaceConfigData(
+        queryClient,
+        lifecycleStatesQuery(workspaceId).queryKey,
+        updatedStates
+      );
       void invalidateWorkspaceAnalyticsAfterConfigChange(queryClient, workspaceId);
     }
   });
@@ -74,9 +79,8 @@ export const useUpdateTeams = (workspaceId: string) => {
         params: { workspace: workspaceId },
         body: { teams }
       }),
-    onSuccess: updatedTeams => {
-      queryClient.setQueryData(teamsQuery(workspaceId).queryKey, updatedTeams);
-      void refreshTeamQueriesAfterReplace(queryClient, workspaceId, updatedTeams);
+    onSuccess: async updatedTeams => {
+      await refreshTeamQueriesAfterReplace(queryClient, workspaceId, updatedTeams);
       void invalidateWorkspaceAnalyticsAfterConfigChange(queryClient, workspaceId);
     }
   });
@@ -91,8 +95,12 @@ export const useUpdateTeamAssignments = (workspaceId: string) => {
         params: { workspace: workspaceId },
         body: { assignments }
       }),
-    onSuccess: updatedAssignments => {
-      queryClient.setQueryData(teamAssignmentsQuery(workspaceId).queryKey, updatedAssignments);
+    onSuccess: async updatedAssignments => {
+      await setWorkspaceConfigData(
+        queryClient,
+        teamAssignmentsQuery(workspaceId).queryKey,
+        updatedAssignments
+      );
     }
   });
 };
@@ -113,8 +121,12 @@ export const useUpdateAssessmentTypes = (workspaceSlug: string) => {
         params: { workspace: workspaceSlug },
         body: { types }
       }),
-    onSuccess: value => {
-      queryClient.setQueryData(assessmentTypesQuery(workspaceSlug).queryKey, value);
+    onSuccess: async value => {
+      await setWorkspaceConfigData(
+        queryClient,
+        assessmentTypesQuery(workspaceSlug).queryKey,
+        value
+      );
     }
   });
 };
@@ -139,8 +151,12 @@ export const useUpdateEntityDrawerConfiguration = (workspaceId: string) => {
         params: { workspace: workspaceId },
         body: configuration
       }),
-    onSuccess: value => {
-      queryClient.setQueryData(entityDrawerConfigurationQuery(workspaceId).queryKey, value);
+    onSuccess: async value => {
+      await setWorkspaceConfigData(
+        queryClient,
+        entityDrawerConfigurationQuery(workspaceId).queryKey,
+        value
+      );
     }
   });
 };
@@ -182,12 +198,14 @@ export const useResetApplicationAccessPolicy = (workspaceId: string) => {
   });
 };
 
-export const updateCapabilityConfigurationList = <T extends { type: string }>(
+export const updateCapabilityConfigurationList = async <T extends { type: string }>(
   queryClient: QueryClient,
   workspaceId: string,
   update: (list: T[]) => T[]
 ) => {
   const key = workspaceConfigKeys.capabilityConfigurations(workspaceId);
+  // Stop an in-flight read from overwriting the update when it settles
+  await queryClient.cancelQueries({ queryKey: key, exact: true });
   const current = queryClient.getQueryData(key);
   if (Array.isArray(current)) {
     queryClient.setQueryData(key, update(current as T[]));
@@ -205,8 +223,8 @@ export const useUpdateWorkspaceCapabilityConfiguration = (workspaceId: string, t
         params: { workspace: workspaceId, type },
         body: input
       }),
-    onSuccess: value => {
-      updateCapabilityConfigurationList(queryClient, workspaceId, list => [
+    onSuccess: async value => {
+      await updateCapabilityConfigurationList(queryClient, workspaceId, list => [
         ...list.filter(configuration => configuration.type !== value.type),
         value
       ]);
@@ -222,8 +240,8 @@ export const useDeleteWorkspaceCapabilityConfiguration = (workspaceId: string, t
       orpcClient.config.capabilityConfigurations.remove({
         params: { workspace: workspaceId, type }
       }),
-    onSuccess: () => {
-      updateCapabilityConfigurationList(queryClient, workspaceId, list =>
+    onSuccess: async () => {
+      await updateCapabilityConfigurationList(queryClient, workspaceId, list =>
         list.filter(configuration => configuration.type !== type)
       );
       void invalidateEntityDrawer(queryClient, workspaceId);
@@ -239,8 +257,8 @@ export const useUpdateSupportedCurrencies = (workspaceSlug: string) => {
         params: { workspace: workspaceSlug },
         body: input
       }),
-    onSuccess: value => {
-      queryClient.setQueryData(currenciesQuery(workspaceSlug).queryKey, value);
+    onSuccess: async value => {
+      await setWorkspaceConfigData(queryClient, currenciesQuery(workspaceSlug).queryKey, value);
     }
   });
 };

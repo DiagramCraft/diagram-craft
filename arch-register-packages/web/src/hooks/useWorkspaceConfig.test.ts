@@ -33,6 +33,7 @@ import {
   toConfigLoadStatus,
   useUpdateAssessmentTypes,
   useUpdateSupportedCurrencies,
+  updateCapabilityConfigurationList,
   workspaceConfigKeys
 } from './useWorkspaceConfig';
 
@@ -56,7 +57,7 @@ describe('workspace config mutations use the workspace slug', () => {
     useUpdateAssessmentTypes(WORKSPACE_SLUG);
     const input = [{ id: 'a', name: 'Security', sort_order: 0 }];
     const result = await mocks.options!.mutationFn(input);
-    mocks.options!.onSuccess(result);
+    await mocks.options!.onSuccess(result);
 
     expect(mocks.replaceAssessmentTypes).toHaveBeenCalledWith({
       params: { workspace: WORKSPACE_SLUG },
@@ -79,7 +80,7 @@ describe('workspace config mutations use the workspace slug', () => {
 
     useUpdateSupportedCurrencies(WORKSPACE_SLUG);
     const result = await mocks.options!.mutationFn(value);
-    mocks.options!.onSuccess(result);
+    await mocks.options!.onSuccess(result);
 
     expect(mocks.replaceCurrencies).toHaveBeenCalledWith({
       params: { workspace: WORKSPACE_SLUG },
@@ -87,6 +88,53 @@ describe('workspace config mutations use the workspace slug', () => {
     });
     expect(queryClient.getQueryData(workspaceConfigKeys.currencies(WORKSPACE_SLUG))).toEqual(value);
     expect(queryClient.getQueryData(workspaceConfigKeys.currencies(WORKSPACE_ID))).toBeUndefined();
+  });
+
+  it('a pending read does not overwrite saved currencies when it settles', async () => {
+    const oldValue = { currencies: [{ code: 'USD', name: 'Dollar' }], default_currency: 'USD' };
+    const newValue = { currencies: [{ code: 'EUR', name: 'Euro' }], default_currency: 'EUR' };
+    const key = workspaceConfigKeys.currencies(WORKSPACE_SLUG);
+
+    let resolveRead!: (v: typeof oldValue) => void;
+    const read = queryClient.fetchQuery({
+      queryKey: key,
+      queryFn: () => new Promise<typeof oldValue>(resolve => (resolveRead = resolve))
+    });
+    read.catch(() => {});
+
+    useUpdateSupportedCurrencies(WORKSPACE_SLUG);
+    await mocks.options!.onSuccess(newValue);
+    resolveRead(oldValue);
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    expect(queryClient.getQueryData(key)).toEqual(newValue);
+  });
+
+  it('a pending read does not overwrite a saved capability configuration list', async () => {
+    const key = workspaceConfigKeys.capabilityConfigurations(WORKSPACE_SLUG);
+    queryClient.setQueryData(key, [{ type: 'a', v: 1 }]);
+
+    let resolveRead!: (v: unknown) => void;
+    queryClient
+      .fetchQuery({
+        queryKey: key,
+        staleTime: 0,
+        queryFn: () => new Promise(resolve => (resolveRead = resolve))
+      })
+      .catch(() => {});
+
+    await updateCapabilityConfigurationList<{ type: string; v: number }>(
+      queryClient,
+      WORKSPACE_SLUG,
+      list => [...list, { type: 'b', v: 2 }]
+    );
+    resolveRead([{ type: 'a', v: 1 }]);
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    expect(queryClient.getQueryData(key)).toEqual([
+      { type: 'a', v: 1 },
+      { type: 'b', v: 2 }
+    ]);
   });
 });
 
