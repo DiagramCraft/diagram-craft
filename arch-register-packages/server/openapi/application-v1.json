@@ -164480,7 +164480,7 @@
                                 "type": "null"
                               }
                             ],
-                            "description": "Owner team, when targetType is \"team_role\""
+                            "description": "Team the assignment targets, when targetType is \"team\" (whole team) or \"team_role\" (members holding targetTeamRole)"
                           },
                           "targetTeamRole": {
                             "anyOf": [
@@ -165615,7 +165615,7 @@
                                   "type": "null"
                                 }
                               ],
-                              "description": "Owner team, when targetType is \"team_role\""
+                              "description": "Team the assignment targets, when targetType is \"team\" (whole team) or \"team_role\" (members holding targetTeamRole)"
                             },
                             "targetTeamRole": {
                               "anyOf": [

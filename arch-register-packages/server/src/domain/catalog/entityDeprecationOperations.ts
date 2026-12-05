@@ -648,9 +648,7 @@ export const acknowledgeEntityDeprecation = async (
       const assignments = await db.governance.listAssignmentsForCase(caseRow.id);
       const assignment = assignments.find(
         (a: GovernanceAssignmentDbResult) =>
-          a.action === 'acknowledge' &&
-          a.status === 'open' &&
-          isEligibleForAssignment(authCtx, userId, a)
+          a.action === 'acknowledge' && a.status === 'open' && isEligibleForAssignment(authCtx, a)
       );
       httpAssert.present(assignment, {
         status: 403,

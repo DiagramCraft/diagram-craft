@@ -13,21 +13,20 @@ export type EligibilityResult =
   | { eligible: false; authorizationPath?: undefined };
 
 /**
- * Determines whether the given user is eligible to decide an assignment, and records the
- * authorization path that made them eligible (per #2124: "the recorded decision must include
- * the actual actor and the authorization path that made them eligible").
+ * Matches the authenticated user (`authCtx.userId`) against an assignment target and returns the
+ * authorization path that made them eligible. It does not enforce decision policy or write
+ * anything: the calling operation enforces policy and stores the actor and path in the event
+ * (per #2124).
  *
- * Eligibility is evaluated authoritatively here, at decision time — not cached from when the
- * assignment was created.
+ * Eligibility is evaluated at decision time — not cached from when the assignment was created.
  */
 export const resolveAssignmentEligibility = (
   authCtx: WorkspaceAuthorizationContext,
-  userId: string,
   assignment: GovernanceAssignmentDbResult
 ): EligibilityResult => {
   switch (assignment.target_type) {
     case 'user': {
-      if (assignment.target_user_id === userId) {
+      if (assignment.target_user_id === authCtx.userId) {
         return { eligible: true, authorizationPath: 'assigned_user' };
       }
       return { eligible: false };
@@ -35,9 +34,7 @@ export const resolveAssignmentEligibility = (
     case 'team': {
       if (!assignment.target_team_id) return { eligible: false };
       const team = authCtx.teams.some(item => item.id === assignment.target_team_id);
-      const member = authCtx.teamAssignments.some(
-        item => item.teamId === assignment.target_team_id
-      );
+      const member = authCtx.teamIds.has(assignment.target_team_id);
       return team && member
         ? { eligible: true, authorizationPath: `team:${assignment.target_team_id}` }
         : { eligible: false };
@@ -68,6 +65,5 @@ export const resolveAssignmentEligibility = (
 
 export const isEligibleForAssignment = (
   authCtx: WorkspaceAuthorizationContext,
-  userId: string,
   assignment: GovernanceAssignmentDbResult
-): boolean => resolveAssignmentEligibility(authCtx, userId, assignment).eligible;
+): boolean => resolveAssignmentEligibility(authCtx, assignment).eligible;
