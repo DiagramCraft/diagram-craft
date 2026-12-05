@@ -97,11 +97,8 @@ export abstract class AbstractAction<T = undefined, C extends ActionContext = Ac
     );
   }
 
-  /**
-   * Unsubscribes from model events and detaches all criteria listeners.
-   */
   dispose() {
-    for (const u of this.unsubscribers) u();
+    for (const callback of this.unsubscribers) callback();
     this.unsubscribers = [];
     for (const c of this.criteria) c.detach();
     this.criteria = [];
