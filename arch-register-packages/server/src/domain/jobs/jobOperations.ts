@@ -6,7 +6,12 @@ import { httpAssert } from '../../utils/httpAssert';
 import { requireWorkspaceAdmin, requireWorkspaceCapability } from '../auth/authorization';
 import { runAuthorizedOperation, type WorkspaceOperationContext } from '../operation';
 import { nextJobOccurrence, validateJobScheduleRecurrence } from './jobRecurrence';
-import { assertTechnologyEolMapping, destinationFieldIds } from './technologyEolMapping';
+import {
+  assertTechnologyEolMapping,
+  destinationFieldIds,
+  TECHNOLOGY_EOL_JOB_TYPE,
+  TECHNOLOGY_EOL_SYSTEM_IDENTITY
+} from './technologyEolMapping';
 import type {
   JobRunDbResult,
   JobRunListOptions,
@@ -319,9 +324,6 @@ export const listJobSchedules = async (
     );
   });
 };
-
-const TECHNOLOGY_EOL_JOB_TYPE = 'technology-eol';
-const TECHNOLOGY_EOL_SYSTEM_IDENTITY = 'technology-eol';
 
 const createTechnologyEolJob = async (
   db: DatabaseAdapter,
