@@ -17,6 +17,18 @@ import { WorkspaceLifecycleState } from '@arch-register/api-types/workspaceContr
 import { orpcClient } from '../lib/orpcClient';
 import { workspaceAnalyticsKeys } from './workspaceAnalytics';
 
+/**
+ * Query keys for workspace configuration. The `workspaceId` argument of every key, query and
+ * mutation in this area is the workspace slug (the `workspace` route param), not a database id;
+ * a mismatch silently creates a separate cache entry that mutations never refresh.
+ *
+ * Mutations must refresh these dependencies (see hooks/useWorkspaceConfig.ts):
+ * - lifecycle states, teams: write own key, invalidate workspace analytics
+ * - capability configurations: write list, invalidate entity drawer + catalog
+ * - application access: invalidate accessible + configuration (awaited)
+ * Note that `teams` is keyed by (slug, q, limit); writing `teams(slug)` only updates the
+ * unfiltered query, other search variants are not refreshed.
+ */
 export const workspaceConfigKeys = {
   all: ['workspace-config'] as const,
   lifecycleStates: (workspaceId: string) =>
@@ -146,11 +158,25 @@ export const entityDrawerCatalogQuery = (workspaceId: string, enabled = true) =>
     staleTime: 5 * 60 * 1000
   });
 
-export const setWorkspaceConfigCache = (
-  queryClient: QueryClient,
-  key: readonly unknown[],
-  value: unknown
-) => queryClient.setQueryData(key, value);
+/**
+ * Refreshes both application-access caches. Returns the promise so mutations can await it and
+ * the UI never renders a stale access policy after the mutation settles.
+ */
+export const invalidateApplicationAccess = (queryClient: QueryClient, workspaceSlug: string) =>
+  Promise.all([
+    queryClient.invalidateQueries({ queryKey: applicationAccessKeys.accessible(workspaceSlug) }),
+    queryClient.invalidateQueries({ queryKey: applicationAccessKeys.configuration(workspaceSlug) })
+  ]);
+
+/**
+ * Entity drawer configuration and catalog are derived from capability configurations, so both
+ * must be refetched whenever a capability configuration changes.
+ */
+export const invalidateEntityDrawer = (queryClient: QueryClient, workspaceSlug: string) =>
+  Promise.all([
+    queryClient.invalidateQueries({ queryKey: workspaceConfigKeys.entityDrawerCatalog(workspaceSlug) }),
+    queryClient.invalidateQueries({ queryKey: workspaceConfigKeys.entityDrawer(workspaceSlug) })
+  ]);
 
 export const invalidateWorkspaceAnalyticsAfterConfigChange = (
   queryClient: QueryClient,
