@@ -1,3 +1,4 @@
+import { parseSearchWith, stringifySearchWith } from '@tanstack/react-router';
 import { describe, expect, it } from 'vitest';
 import {
   validateEntityDetailSearch,
@@ -139,6 +140,29 @@ describe('validateSearchSearch', () => {
     expect(validateSearchSearch({ q: 'api', category: 'unknown' })).toEqual({
       q: 'api',
       category: undefined
+    });
+  });
+
+  describe('through URL parsing', () => {
+    const parse = parseSearchWith(JSON.parse);
+    const stringify = stringifySearchWith(JSON.stringify, JSON.parse);
+    const fromUrl = (search: string) => validateSearchSearch(parse(search));
+
+    it.each([
+      ['?q=123', '123'],
+      ['?q=true', 'true'],
+      ['?q=hello', 'hello'],
+      ['?q=%22123%22', '123']
+    ])('%s yields the literal query text', (search, expected) => {
+      expect(fromUrl(search).q).toBe(expected);
+    });
+
+    it('keeps router-generated links and category validation working', () => {
+      expect(fromUrl(stringify({ q: '123', category: 'wiki' }))).toEqual({
+        q: '123',
+        category: 'wiki'
+      });
+      expect(fromUrl('?q=123&category=nope')).toEqual({ q: '123', category: undefined });
     });
   });
 });
