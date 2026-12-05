@@ -21,6 +21,8 @@ import {
   projectEntityTypesQuery,
   invalidateApplicationAccess,
   invalidateEntityDrawer,
+  refreshTeamQueriesAfterReplace,
+  setWorkspaceConfigCache,
   teamAssignmentsQuery,
   teamsQuery,
   workspaceCapabilityConfigurationsQuery,
@@ -75,6 +77,7 @@ export const useUpdateTeams = (workspaceId: string) => {
       }),
     onSuccess: updatedTeams => {
       queryClient.setQueryData(teamsQuery(workspaceId).queryKey, updatedTeams);
+      void refreshTeamQueriesAfterReplace(queryClient, workspaceId, updatedTeams);
       void invalidateWorkspaceAnalyticsAfterConfigChange(queryClient, workspaceId);
     }
   });

@@ -134,6 +134,17 @@ describe('resolveAssignmentEligibility', () => {
     expect(result).toEqual({ eligible: true, authorizationPath: 'capability:ent.approve' });
   });
 
+  it('is not eligible for an unknown capability name', () => {
+    const authCtx = makeAuthCtx({ workspaceRole: 'owner' });
+    const assignment = {
+      ...baseAssignment,
+      target_type: 'capability' as const,
+      target_capability: 'ent.aprove'
+    };
+
+    expect(resolveAssignmentEligibility(authCtx, 'user-1', assignment).eligible).toBe(false);
+  });
+
   it('is not eligible when the user lacks the required workspace capability', () => {
     const authCtx = makeAuthCtx({
       workspaceRole: 'viewer',
