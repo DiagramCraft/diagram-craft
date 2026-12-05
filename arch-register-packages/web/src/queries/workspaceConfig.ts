@@ -1,4 +1,4 @@
-import { queryOptions, type QueryClient } from '@tanstack/react-query';
+import { queryOptions, type QueryClient, type QueryKey } from '@tanstack/react-query';
 import type {
   TeamAssignmentInfo,
   WorkspaceTeamInput,
@@ -182,13 +182,26 @@ export const invalidateEntityDrawer = (queryClient: QueryClient, workspaceSlug: 
     queryClient.invalidateQueries({ queryKey: workspaceConfigKeys.entityDrawer(workspaceSlug) })
   ]);
 
-export const refreshTeamQueriesAfterReplace = (
+/**
+ * Publishes a full mutation response to the cache. Any in-flight read for the same key is
+ * cancelled first, so a stale response cannot overwrite the saved value when it settles.
+ */
+export const setWorkspaceConfigData = async <T>(
+  queryClient: QueryClient,
+  key: QueryKey,
+  value: T
+) => {
+  await queryClient.cancelQueries({ queryKey: key, exact: true });
+  queryClient.setQueryData(key, value);
+};
+
+export const refreshTeamQueriesAfterReplace = async (
   queryClient: QueryClient,
   workspaceId: string,
   teams: unknown
 ) => {
   const unfilteredKey = workspaceConfigKeys.teams(workspaceId);
-  queryClient.setQueryData(unfilteredKey, teams);
+  await setWorkspaceConfigData(queryClient, unfilteredKey, teams);
   return queryClient.invalidateQueries({
     queryKey: workspaceConfigKeys.teamsForWorkspace(workspaceId),
     predicate: query =>

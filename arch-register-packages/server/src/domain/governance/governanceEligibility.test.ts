@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { AuthorizationContext } from '@arch-register/permissions';
+import {
+  buildWorkspaceAuthorizationContext,
+  type AuthorizationContext
+} from '@arch-register/permissions';
 import { resolveAssignmentEligibility } from './governanceEligibility';
 import type { GovernanceAssignmentDbResult } from './db/governanceDatabase';
 
@@ -45,7 +48,7 @@ describe('resolveAssignmentEligibility', () => {
       target_user_id: 'user-1'
     };
 
-    const result = resolveAssignmentEligibility(authCtx, 'user-1', assignment);
+    const result = resolveAssignmentEligibility(authCtx, assignment);
 
     expect(result).toEqual({ eligible: true, authorizationPath: 'assigned_user' });
   });
@@ -58,7 +61,64 @@ describe('resolveAssignmentEligibility', () => {
       target_user_id: 'user-2'
     };
 
-    expect(resolveAssignmentEligibility(authCtx, 'user-1', assignment).eligible).toBe(false);
+    expect(resolveAssignmentEligibility(authCtx, assignment).eligible).toBe(false);
+  });
+
+  describe('whole-team targets', () => {
+    const team = { id: 'team-1', name: 'Team 1', type: 'team' as const };
+    const teamAssignment = {
+      ...baseAssignment,
+      target_type: 'team' as const,
+      target_team_id: 'team-1'
+    };
+    const buildCtx = (
+      teamAssignments: { teamId: string; role: 'team_admin' | 'team_reviewer' }[],
+      teams = [team]
+    ) =>
+      buildWorkspaceAuthorizationContext({
+        userId: 'user-1',
+        globalRoles: [],
+        workspaceRole: 'editor',
+        teamAssignments,
+        teams
+      });
+
+    it('is eligible for a member of the team, with any role', () => {
+      const authCtx = buildCtx([{ teamId: 'team-1', role: 'team_reviewer' }]);
+
+      expect(resolveAssignmentEligibility(authCtx, teamAssignment)).toEqual({
+        eligible: true,
+        authorizationPath: 'team:team-1'
+      });
+    });
+
+    it('is not eligible for a nonmember', () => {
+      const authCtx = buildCtx([{ teamId: 'team-2', role: 'team_admin' }], [team]);
+
+      expect(resolveAssignmentEligibility(authCtx, teamAssignment).eligible).toBe(false);
+    });
+
+    it('is not eligible when the team no longer exists', () => {
+      const authCtx = buildCtx([{ teamId: 'team-1', role: 'team_admin' }], []);
+
+      expect(resolveAssignmentEligibility(authCtx, teamAssignment).eligible).toBe(false);
+    });
+
+    it('is not eligible once membership has been revoked after the assignment was created', () => {
+      const before = buildCtx([{ teamId: 'team-1', role: 'team_admin' }]);
+      expect(resolveAssignmentEligibility(before, teamAssignment).eligible).toBe(true);
+
+      const after = buildCtx([]);
+      expect(resolveAssignmentEligibility(after, teamAssignment).eligible).toBe(false);
+    });
+
+    it('is not eligible when the assignment has no target team', () => {
+      const authCtx = buildCtx([{ teamId: 'team-1', role: 'team_admin' }]);
+
+      expect(
+        resolveAssignmentEligibility(authCtx, { ...teamAssignment, target_team_id: null }).eligible
+      ).toBe(false);
+    });
   });
 
   it('is eligible when the user holds the required team role for the target team', () => {
@@ -72,7 +132,7 @@ describe('resolveAssignmentEligibility', () => {
       target_team_role: 'team_admin'
     };
 
-    const result = resolveAssignmentEligibility(authCtx, 'user-1', assignment);
+    const result = resolveAssignmentEligibility(authCtx, assignment);
 
     expect(result).toEqual({
       eligible: true,
@@ -91,7 +151,7 @@ describe('resolveAssignmentEligibility', () => {
       target_team_role: 'team_admin'
     };
 
-    expect(resolveAssignmentEligibility(authCtx, 'user-1', assignment).eligible).toBe(false);
+    expect(resolveAssignmentEligibility(authCtx, assignment).eligible).toBe(false);
   });
 
   it('is not eligible when the user has no role at all on the target team', () => {
@@ -103,7 +163,7 @@ describe('resolveAssignmentEligibility', () => {
       target_team_role: 'team_admin'
     };
 
-    expect(resolveAssignmentEligibility(authCtx, 'user-1', assignment).eligible).toBe(false);
+    expect(resolveAssignmentEligibility(authCtx, assignment).eligible).toBe(false);
   });
 
   it('is eligible when the user has the required workspace capability', () => {
@@ -129,7 +189,7 @@ describe('resolveAssignmentEligibility', () => {
       target_capability: 'ent.approve'
     };
 
-    const result = resolveAssignmentEligibility(authCtx, 'user-1', assignment);
+    const result = resolveAssignmentEligibility(authCtx, assignment);
 
     expect(result).toEqual({ eligible: true, authorizationPath: 'capability:ent.approve' });
   });
@@ -142,7 +202,7 @@ describe('resolveAssignmentEligibility', () => {
       target_capability: 'ent.aprove'
     };
 
-    expect(resolveAssignmentEligibility(authCtx, 'user-1', assignment).eligible).toBe(false);
+    expect(resolveAssignmentEligibility(authCtx, assignment).eligible).toBe(false);
   });
 
   it('is not eligible when the user lacks the required workspace capability', () => {
@@ -168,6 +228,6 @@ describe('resolveAssignmentEligibility', () => {
       target_capability: 'ent.approve'
     };
 
-    expect(resolveAssignmentEligibility(authCtx, 'user-1', assignment).eligible).toBe(false);
+    expect(resolveAssignmentEligibility(authCtx, assignment).eligible).toBe(false);
   });
 });

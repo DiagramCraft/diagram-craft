@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { DatabaseAdapter } from '../../db/database';
 import type { AuthenticatedEvent } from '../../middleware/auth';
-import type { AuthorizationContext } from '@arch-register/permissions';
+import {
+  buildWorkspaceAuthorizationContext,
+  type AuthorizationContext
+} from '@arch-register/permissions';
 import type {
   GovernanceAssignmentDbCreate,
   GovernanceAssignmentDbResult,
@@ -39,8 +42,15 @@ const authCtxMock = {
 } as unknown as AuthorizationContext;
 
 vi.mock('../auth/authorization', () => ({
-  buildApiAuthCtx: vi.fn(async () => authCtxMock),
-  buildApiEntityAuthCtx: vi.fn(async () => authCtxMock),
+  // The actor comes from authCtx.userId, so the mocked context follows the event's user
+  buildApiAuthCtx: vi.fn(async (_db: unknown, _ws: string, e: AuthenticatedEvent) => ({
+    ...authCtxMock,
+    userId: e.context.user.id
+  })),
+  buildApiEntityAuthCtx: vi.fn(async (_db: unknown, _ws: string, e: AuthenticatedEvent) => ({
+    ...authCtxMock,
+    userId: e.context.user.id
+  })),
   requireWorkspaceCapability: vi.fn()
 }));
 
@@ -278,6 +288,12 @@ const makeDb = (
     entityChange: {
       getApproval: vi.fn(async (_workspace: string, id: string) => proposals[id] ?? null)
     },
+    workspace: {
+      listWorkspaceMembers: vi.fn(async () => [{ user_id: 'user-1', role: 'editor' }]),
+      listTeamAssignments: vi.fn(async () => [
+        { team_id: 'team-1', user_id: 'user-1', role: 'team_reviewer' }
+      ])
+    },
     auth: {
       getUser: vi.fn(async (id: string) => ({
         id,
@@ -472,6 +488,81 @@ describe('decideGovernanceAssignment', () => {
         })
       ])
     );
+  });
+
+  it('stores the actual actor and authorization path on a decision by an assigned user', async () => {
+    const caseRow = makeCase();
+    const assignment = makeAssignment();
+    const governance = makeGovernanceDouble(caseRow, assignment);
+
+    await decideGovernanceAssignment(makeDb(governance), 'ws-1', assignment.id, event, {
+      decision: 'approve',
+      idempotencyKey: 'key-1'
+    });
+
+    expect(governance.appendEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actor_user_id: 'user-1',
+        metadata: expect.objectContaining({
+          assignmentId: assignment.id,
+          authorizationPath: 'assigned_user'
+        })
+      })
+    );
+  });
+
+  it('stores the actual actor and team path on a decision by a whole-team member', async () => {
+    const caseRow = makeCase();
+    const assignment = makeAssignment({
+      target_type: 'team',
+      target_user_id: null,
+      target_team_id: 'team-1'
+    });
+    const governance = makeGovernanceDouble(caseRow, assignment);
+    const original = { ...authCtxMock };
+    Object.assign(
+      authCtxMock,
+      buildWorkspaceAuthorizationContext({
+        userId: 'user-1',
+        globalRoles: [],
+        workspaceRole: 'editor',
+        teamAssignments: [{ teamId: 'team-1', role: 'team_reviewer' }],
+        teams: [{ id: 'team-1', name: 'Team 1', type: 'team' }]
+      })
+    );
+
+    try {
+      await decideGovernanceAssignment(makeDb(governance), 'ws-1', assignment.id, event, {
+        decision: 'approve',
+        idempotencyKey: 'key-1'
+      });
+    } finally {
+      Object.assign(authCtxMock, original);
+    }
+
+    expect(governance.appendEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actor_user_id: 'user-1',
+        metadata: expect.objectContaining({ authorizationPath: 'team:team-1' })
+      })
+    );
+  });
+
+  it('rejects a decision from a nonmember of a whole-team assignment', async () => {
+    const caseRow = makeCase();
+    const assignment = makeAssignment({
+      target_type: 'team',
+      target_user_id: null,
+      target_team_id: 'team-1'
+    });
+    const db = makeDb(makeGovernanceDouble(caseRow, assignment));
+
+    await expect(
+      decideGovernanceAssignment(db, 'ws-1', assignment.id, event, {
+        decision: 'approve',
+        idempotencyKey: 'key-1'
+      })
+    ).rejects.toMatchObject({ status: 403 });
   });
 
   it('rejects a decision from a user who is not eligible for the assignment', async () => {

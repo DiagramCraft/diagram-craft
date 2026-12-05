@@ -103,7 +103,12 @@ export const governanceAssignmentSchema = z.object({
   ),
   targetType: governanceAssignmentTargetTypeSchema.describe('Kind of eligibility target'),
   targetUserId: z.string().nullable().describe('Specific eligible user, when targetType is "user"'),
-  targetTeamId: z.string().nullable().describe('Owner team, when targetType is "team_role"'),
+  targetTeamId: z
+    .string()
+    .nullable()
+    .describe(
+      'Team the assignment targets, when targetType is "team" (whole team) or "team_role" (members holding targetTeamRole)'
+    ),
   targetTeamRole: z
     .string()
     .nullable()

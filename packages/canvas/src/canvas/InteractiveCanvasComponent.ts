@@ -95,8 +95,8 @@ export class InteractiveCanvasComponent extends BaseCanvasComponent<InteractiveC
     super.onAttach(props);
 
     if (!props.viewbox) {
+      this.viewbox.resize(props.diagram.viewBox.windowSize);
       this.viewbox.dimensions = props.diagram.viewBox.dimensions;
-      this.viewbox.windowSize = props.diagram.viewBox.windowSize;
     }
   }
 
