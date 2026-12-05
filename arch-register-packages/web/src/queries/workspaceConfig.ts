@@ -23,6 +23,8 @@ export const workspaceConfigKeys = {
     [...workspaceConfigKeys.all, 'lifecycle-states', workspaceId] as const,
   teams: (workspaceId: string, q?: string, limit?: number) =>
     [...workspaceConfigKeys.all, 'teams', workspaceId, q ?? '', limit ?? null] as const,
+  teamsForWorkspace: (workspaceId: string) =>
+    [...workspaceConfigKeys.all, 'teams', workspaceId] as const,
   teamAssignments: (workspaceId: string) =>
     [...workspaceConfigKeys.all, 'team-assignments', workspaceId] as const,
   projectEntityTypes: (workspaceId: string) =>
@@ -151,6 +153,20 @@ export const setWorkspaceConfigCache = (
   key: readonly unknown[],
   value: unknown
 ) => queryClient.setQueryData(key, value);
+
+export const refreshTeamQueriesAfterReplace = (
+  queryClient: QueryClient,
+  workspaceId: string,
+  teams: unknown
+) => {
+  const unfilteredKey = workspaceConfigKeys.teams(workspaceId);
+  queryClient.setQueryData(unfilteredKey, teams);
+  return queryClient.invalidateQueries({
+    queryKey: workspaceConfigKeys.teamsForWorkspace(workspaceId),
+    predicate: query =>
+      query.queryKey[3] !== unfilteredKey[3] || query.queryKey[4] !== unfilteredKey[4]
+  });
+};
 
 export const invalidateWorkspaceAnalyticsAfterConfigChange = (
   queryClient: QueryClient,
