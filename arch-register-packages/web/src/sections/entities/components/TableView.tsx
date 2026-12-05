@@ -229,6 +229,7 @@ export const TableView = ({
       columns={columns}
       data={rows}
       getRowId={entity => entity._uid}
+      getRowLabel={entity => `Entity row: ${entityName(entity)}`}
       sort={sort !== undefined ? parseSort(sort) : null}
       onSort={
         onSortChange && sort !== undefined ? key => onSortChange(nextSort(sort, key)) : undefined

@@ -68,7 +68,7 @@ runContractSuiteAgainstBothDrivers('GovernanceDatabase', getDb => {
       const found = await db.governance.listCasesByIds(workspace, [a.id, b.id, 'missing']);
       expect(found.map(c => c.id).sort()).toEqual([a.id, b.id].sort());
       expect(await db.governance.listCasesByIds(workspace, [])).toEqual([]);
-      expect(await db.governance.listCasesByIds('other-ws', [a.id])).toEqual([]);
+      expect(await db.governance.listCasesByIds(randomUUID(), [a.id])).toEqual([]);
     });
 
     it('round-trips a non-null case_subkind', async () => {

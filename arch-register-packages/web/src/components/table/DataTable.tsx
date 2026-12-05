@@ -125,6 +125,8 @@ type DataTableProps<T extends RowData> = RootProps & {
   sort?: SortState | null;
   onSort?: (key: string) => void;
   onRowClick?: (row: T) => void;
+  // Accessible name for each row
+  getRowLabel?: (row: T) => string;
   // Makes rows focusable and activates `onRowClick` on Enter/Space (events from nested controls are left alone)
   rowKeyboardActivation?: boolean;
   // Called when a row is right-clicked; the caller decides whether to prevent the native menu
@@ -187,6 +189,7 @@ export const DataTable = <T extends RowData>({
   sort = null,
   onSort,
   onRowClick,
+  getRowLabel,
   rowKeyboardActivation = false,
   onRowContextMenu,
   selectable = false,
@@ -667,6 +670,7 @@ export const DataTable = <T extends RowData>({
                 style={virtualized ? { height: virtualRows.rowHeight } : undefined}
                 selected={isRowSelected?.(row.original) ?? (selectable && row.getIsSelected())}
                 muted={isRowMuted?.(row.original)}
+                aria-label={getRowLabel?.(row.original)}
                 onClick={
                   onRowClick
                     ? () => {
