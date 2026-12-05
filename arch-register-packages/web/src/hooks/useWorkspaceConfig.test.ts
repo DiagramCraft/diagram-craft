@@ -83,11 +83,7 @@ describe('workspace config mutations use the workspace slug', () => {
       params: { workspace: WORKSPACE_SLUG },
       body: value
     });
-    expect(queryClient.getQueryData(workspaceConfigKeys.currencies(WORKSPACE_SLUG))).toEqual(
-      value
-    );
-    expect(
-      queryClient.getQueryData(workspaceConfigKeys.currencies(WORKSPACE_ID))
-    ).toBeUndefined();
+    expect(queryClient.getQueryData(workspaceConfigKeys.currencies(WORKSPACE_SLUG))).toEqual(value);
+    expect(queryClient.getQueryData(workspaceConfigKeys.currencies(WORKSPACE_ID))).toBeUndefined();
   });
 });
