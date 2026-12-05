@@ -665,23 +665,50 @@ export const listGovernanceCaseEvents = async (
       listGovernanceCaseEventsForContext(db, ws, caseId, event, authCtx, registry)
   });
 
-const listMyGovernanceAssignmentsForContext = async (
+type SelectedGovernanceTask = {
+  assignmentRow: GovernanceAssignmentDbResult;
+  caseRow: GovernanceCaseDbResult;
+  requiresAction: boolean;
+  dedupeKey: string;
+};
+
+// Shared by the list and the open-task count so both apply identical filtering and dedup
+const selectMyGovernanceTasks = async (
   db: DatabaseAdapter,
   ws: string,
   event: AuthenticatedEvent,
   authCtx: AuthorizationContext,
   query: ListGovernanceTasksQuery = {},
   registry: GovernanceRegistry = createGovernanceRegistry()
-): Promise<GovernanceTask[]> => {
+): Promise<SelectedGovernanceTask[]> => {
   requireWorkspaceCapability(authCtx, 'ws.view');
 
   const userId = event.context.user.id;
-  const assignments = await db.governance.listAssignments(ws);
+  // Without an explicit state only open tasks are returned, which requires an open assignment
+  const allAssignments = query.state
+    ? await db.governance.listAssignments(ws)
+    : await db.governance.listOpenAssignments(ws);
+  const assignments = allAssignments.filter(
+    assignment => !query.taskKind || assignment.action === query.taskKind
+  );
+  const caseIds = [...new Set(assignments.map(assignment => assignment.case_id))];
+  const casesById = new Map(
+    (await db.governance.listCasesByIds(ws, caseIds)).map(caseRow => [caseRow.id, caseRow])
+  );
+  const eventsByCase = new Map<string, ReturnType<typeof db.governance.listEvents>>();
+  const listCaseEvents = (caseId: string) => {
+    let events = eventsByCase.get(caseId);
+    if (!events) {
+      events = db.governance.listEvents(caseId);
+      eventsByCase.set(caseId, events);
+    }
+    return events;
+  };
   const dueBefore = query.dueBefore ? Date.parse(query.dueBefore) : null;
   const dueAfter = query.dueAfter ? Date.parse(query.dueAfter) : null;
   const tasks = await Promise.all(
     assignments.map(async assignment => {
-      const caseRow = await db.governance.getCase(ws, assignment.case_id);
+      const caseRow = casesById.get(assignment.case_id);
       if (!caseRow) return null;
       if (query.caseKind && caseRow.case_kind !== query.caseKind) return null;
       if (query.taskKind && assignment.action !== query.taskKind) return null;
@@ -698,7 +725,7 @@ const listMyGovernanceAssignmentsForContext = async (
       if (caseRow.initiator_user_id === userId && !caseRow.self_approval_allowed) return null;
 
       const currentlyEligible = isEligibleForAssignment(authCtx, userId, assignment);
-      const caseEvents = state === 'open' ? [] : await db.governance.listEvents(caseRow.id);
+      const caseEvents = state === 'open' ? [] : await listCaseEvents(caseRow.id);
       const actedOnAssignment = caseEvents.some(
         candidate =>
           candidate.actor_user_id === userId && candidate.metadata['assignmentId'] === assignment.id
@@ -720,8 +747,8 @@ const listMyGovernanceAssignmentsForContext = async (
         config?.independentAssignmentActions?.has(assignment.action) ?? false;
 
       return {
-        assignment: toApiAssignment(assignment),
-        case: await toApiCaseForContext(db, caseRow, authCtx, registry),
+        assignmentRow: assignment,
+        caseRow,
         requiresAction: state === 'open' && currentlyEligible,
         dedupeKey: isIndependentAssignment
           ? `assignment:${assignment.id}`
@@ -735,7 +762,7 @@ const listMyGovernanceAssignmentsForContext = async (
   // either path can decide it. A user eligible via more than one of those sees the same case
   // only once here; deciding it still resolves all sibling assignments (see
   // `supersedeOpenSiblingAssignments` in `decideGovernanceAssignment`).
-  const deduped = new Map<string, GovernanceTask>();
+  const deduped = new Map<string, SelectedGovernanceTask>();
   for (const task of tasks) {
     if (task == null) continue;
     const existing = deduped.get(task.dedupeKey);
@@ -745,7 +772,26 @@ const listMyGovernanceAssignmentsForContext = async (
   }
 
   return [...deduped.values()].sort(
-    (a, b) => Date.parse(a.case.createdAt) - Date.parse(b.case.createdAt)
+    (a, b) => a.caseRow.created_at.getTime() - b.caseRow.created_at.getTime()
+  );
+};
+
+const listMyGovernanceAssignmentsForContext = async (
+  db: DatabaseAdapter,
+  ws: string,
+  event: AuthenticatedEvent,
+  authCtx: AuthorizationContext,
+  query: ListGovernanceTasksQuery = {},
+  registry: GovernanceRegistry = createGovernanceRegistry()
+): Promise<GovernanceTask[]> => {
+  const selected = await selectMyGovernanceTasks(db, ws, event, authCtx, query, registry);
+  return Promise.all(
+    selected.map(async task => ({
+      assignment: toApiAssignment(task.assignmentRow),
+      case: await toApiCaseForContext(db, task.caseRow, authCtx, registry),
+      requiresAction: task.requiresAction,
+      dedupeKey: task.dedupeKey
+    }))
   );
 };
 
@@ -770,14 +816,15 @@ export const countMyGovernanceAssignments = async (
   event: AuthenticatedEvent,
   registry: GovernanceRegistry = createGovernanceRegistry()
 ) => {
-  const tasks = await listMyGovernanceAssignments(
+  return runAuthorizedOperation({
     db,
-    workspace,
     event,
-    { state: 'open' },
-    registry
-  );
-  return { count: tasks.length };
+    scope: { kind: 'entity', workspace },
+    operation: async ({ ws, authCtx }) => ({
+      count: (await selectMyGovernanceTasks(db, ws, event, authCtx, { state: 'open' }, registry))
+        .length
+    })
+  });
 };
 
 const cancelGovernanceCaseForContext = async (

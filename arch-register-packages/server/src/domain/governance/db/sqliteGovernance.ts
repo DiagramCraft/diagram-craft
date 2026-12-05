@@ -48,6 +48,23 @@ export class SqliteGovernanceDatabase extends SqliteDatabaseBase implements Gove
     );
   }
 
+  async listCasesByIds(workspace: string, ids: string[]) {
+    const chunkSize = 500;
+    const result = [];
+    for (let i = 0; i < ids.length; i += chunkSize) {
+      const chunk = ids.slice(i, i + chunkSize);
+      result.push(
+        ...(await this.all(
+          `SELECT * FROM governance_case
+           WHERE workspace = ? AND id IN (${chunk.map(() => '?').join(', ')})`,
+          [workspace, ...chunk],
+          governanceMappers.case
+        ))
+      );
+    }
+    return result;
+  }
+
   async getCaseByDedupeKey(workspace: string, caseKind: string, dedupeKey: string) {
     return await this.get(
       `SELECT * FROM governance_case

@@ -42,6 +42,14 @@ export class PostgresGovernanceDatabase extends PostgresDatabaseBase implements 
     return row ? governanceMappers.case(row) : null;
   }
 
+  async listCasesByIds(workspace: string, ids: string[]) {
+    if (ids.length === 0) return [];
+    const rows = await this.sql<DatabaseRow[]>`
+      SELECT * FROM governance_case WHERE workspace = ${workspace} AND id = ANY(${ids}::text[])
+    `;
+    return mapDatabaseRows(rows, governanceMappers.case);
+  }
+
   async getCaseByDedupeKey(workspace: string, caseKind: string, dedupeKey: string) {
     const [row] = await this.sql<DatabaseRow[]>`
       SELECT * FROM governance_case
