@@ -2,12 +2,28 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   defineSearchParamSchema,
   enumCodec,
+  literalTextCodec,
   numberInRangeCodec,
   omitDefaultCodec,
   parseSearchParams,
   positivePageCodec,
   stringCodec
 } from './searchParamCodecs';
+
+describe('literalTextCodec', () => {
+  it('keeps strings and converts numbers and booleans to text', () => {
+    expect(literalTextCodec.decode('abc')).toBe('abc');
+    expect(literalTextCodec.decode(123)).toBe('123');
+    expect(literalTextCodec.decode(false)).toBe('false');
+  });
+
+  it('rejects other values', () => {
+    expect(literalTextCodec.decode(null)).toBeUndefined();
+    expect(literalTextCodec.decode(Number.NaN)).toBeUndefined();
+    expect(literalTextCodec.decode({})).toBeUndefined();
+    expect(literalTextCodec.decode(['a'])).toBeUndefined();
+  });
+});
 
 describe('search parameter codecs', () => {
   it('accepts strings and rejects non-string values', () => {
