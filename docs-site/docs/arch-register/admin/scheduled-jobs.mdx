@@ -25,8 +25,21 @@ and set its refresh frequency. The product and cycle fields must exist in that s
 scheduled integration data and are read-only to ordinary edits. You can review or change the mapping and schedule from
 the job settings.
 
-The worker needs network access to endoflife.date. Temporary provider or network failures are retried according to the
-job's retry policy and appear in run history if they remain unsuccessful.
+The worker needs network access to endoflife.date. Temporary provider or network failures, including rate limiting
+(which honors the provider's `Retry-After` header), are retried according to the job's retry policy and appear in run
+history if they remain unsuccessful. A retried run does not write the same result twice.
+
+How provider data is applied:
+
+- **Security Support Until** is the end of community security support (the provider's end-of-life date). Commercial or
+  extended support dates are not used. If the provider has no date, the stored value is kept.
+- **Active Support Until** uses the provider's end of active support date.
+- **Last Synchronized** is written as a UTC calendar date (`YYYY-MM-DD`) to a date field and as a full ISO timestamp to
+  a text field.
+- If the release cycle is not found, or the provider returns a response that cannot be read, previously stored values
+  are left unchanged and the fields are marked as failed with a notice.
+- Edits made to an entity while a run is in progress are preserved. If the entity's product or release cycle changed
+  during the run, it is skipped.
 
 ## Monitor and operate runs
 
