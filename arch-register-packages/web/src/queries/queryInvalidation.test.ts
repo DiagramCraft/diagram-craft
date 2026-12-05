@@ -358,7 +358,9 @@ describe('refreshTeamQueriesAfterReplace', () => {
     const otherKey = workspaceConfigKeys.teams('ws-2', 'eng', 5);
     queryClient.setQueryData(filteredKey, [{ id: 't1', name: 'Engineering' }]);
     queryClient.setQueryData(otherKey, [{ id: 't1', name: 'Engineering' }]);
-    queryClient.setQueryData(workspaceConfigKeys.teams('ws-1'), [{ id: 't1', name: 'Engineering' }]);
+    queryClient.setQueryData(workspaceConfigKeys.teams('ws-1'), [
+      { id: 't1', name: 'Engineering' }
+    ]);
 
     const renamed = [{ id: 't1', name: 'Platform' }];
     const refetched = vi.fn().mockResolvedValue([]);
