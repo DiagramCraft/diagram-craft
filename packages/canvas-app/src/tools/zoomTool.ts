@@ -3,7 +3,6 @@ import { Context } from '@diagram-craft/canvas/context';
 import { DragDopManager, Modifiers } from '@diagram-craft/canvas/dragDropManager';
 import { Point } from '@diagram-craft/geometry/point';
 import { Diagram } from '@diagram-craft/model/diagram';
-import { fitInAspectRatio } from '@diagram-craft/model/viewBox';
 
 export class ZoomTool extends AbstractTool {
   private clickPoint: Point | undefined = undefined;
@@ -39,7 +38,7 @@ export class ZoomTool extends AbstractTool {
 
   onMouseUp() {
     const p1 = this.diagram.viewBox.toDiagramPoint(this.clickPoint!);
-    const p2 = this.diagram.viewBox.toDiagramPoint(this.lastPoint!);
+    const p2 = this.diagram.viewBox.toDiagramPoint(this.lastPoint ?? this.clickPoint!);
 
     const newW = Math.abs(p2.x - p1.x);
     const newH = Math.abs(p2.y - p1.y);
@@ -47,14 +46,7 @@ export class ZoomTool extends AbstractTool {
     const newX = Math.min(p1.x, p2.x);
     const newY = Math.min(p1.y, p2.y);
 
-    this.diagram.viewBox.offset = {
-      x: newX,
-      y: newY
-    };
-
-    const aspectRatio = this.diagram.viewBox.aspectRatio;
-
-    this.diagram.viewBox.dimensions = fitInAspectRatio(newW, newH, aspectRatio);
+    this.diagram.viewBox.fitRect({ x: newX, y: newY, w: newW, h: newH });
 
     this.svg?.removeChild(this.zoomRect!);
     this.zoomRect = undefined;
