@@ -495,11 +495,7 @@ export class EditableCanvasComponent extends BaseCanvasComponent<ComponentProps>
   private adjustViewbox(diagram: Diagram) {
     const rect = this.svgRef!.getBoundingClientRect();
 
-    diagram.viewBox.dimensions = {
-      w: Math.floor(rect.width * diagram.viewBox.zoomLevel),
-      h: Math.floor(rect.height * diagram.viewBox.zoomLevel)
-    };
-    diagram.viewBox.windowSize = {
+    diagram.viewBox.resize({
       w: Math.floor(rect.width),
       h: Math.floor(rect.height)
     };
