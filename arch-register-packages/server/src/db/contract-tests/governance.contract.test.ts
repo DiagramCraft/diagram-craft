@@ -57,6 +57,20 @@ runContractSuiteAgainstBothDrivers('GovernanceDatabase', getDb => {
       expect(updated.outcome).toBe('approve');
     });
 
+    it('lists cases by ids within the workspace', async () => {
+      const db = getDb();
+      const workspace = await createFixtureWorkspace(db);
+      const user = await createFixtureUser(db);
+      const a = await createFixtureCase(db, workspace, user.id);
+      const b = await createFixtureCase(db, workspace, user.id);
+      await createFixtureCase(db, workspace, user.id);
+
+      const found = await db.governance.listCasesByIds(workspace, [a.id, b.id, 'missing']);
+      expect(found.map(c => c.id).sort()).toEqual([a.id, b.id].sort());
+      expect(await db.governance.listCasesByIds(workspace, [])).toEqual([]);
+      expect(await db.governance.listCasesByIds('other-ws', [a.id])).toEqual([]);
+    });
+
     it('round-trips a non-null case_subkind', async () => {
       const db = getDb();
       const workspace = await createFixtureWorkspace(db);

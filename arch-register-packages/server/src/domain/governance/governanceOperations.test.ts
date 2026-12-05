@@ -13,6 +13,7 @@ import type { GovernanceCaseListFilter } from './db/governanceDatabase';
 import {
   decideGovernanceAssignment,
   createGovernanceCaseInTransaction,
+  countMyGovernanceAssignments,
   countMySubmittedGovernanceCases,
   listMyGovernanceAssignments,
   listMySubmittedGovernanceCases,
@@ -155,6 +156,15 @@ const makeGovernanceDouble = (
           (!filter.subjectId || c.subject_id === filter.subjectId) &&
           (!filter.initiatorUserId || c.initiator_user_id === filter.initiatorUserId)
       )
+    ),
+    listCasesByIds: vi.fn(async (workspace: string, ids: string[]) =>
+      ids.flatMap(id => {
+        const c = cases.get(id);
+        return c && c.workspace === workspace ? [c] : [];
+      })
+    ),
+    listOpenAssignments: vi.fn(async (workspace: string) =>
+      [...assignments.values()].filter(a => a.workspace === workspace && a.status === 'open')
     ),
     listAssignmentsForCase: vi.fn(async (caseId: string) =>
       [...assignments.values()].filter(a => a.case_id === caseId)
@@ -729,6 +739,45 @@ describe('listMyGovernanceAssignments', () => {
     const tasks = await listMyGovernanceAssignments(db, 'ws-1', event, { state: 'open' });
 
     expect(tasks.map(t => t.case.id).sort()).toEqual(['case-a', 'case-b']);
+  });
+
+  it('fetches cases for sibling assignments in one batch and the count agrees with the list', async () => {
+    const caseA = makeCase({ id: 'case-a' });
+    const caseB = makeCase({ id: 'case-b' });
+    const governance = makeGovernanceDouble(
+      caseA,
+      makeAssignment({ id: 'a1', case_id: 'case-a' }),
+      [
+        makeAssignment({ id: 'a2', case_id: 'case-a' }),
+        makeAssignment({ id: 'a3', case_id: 'case-a' }),
+        makeAssignment({ id: 'b1', case_id: 'case-b' })
+      ],
+      [caseB]
+    );
+    const db = makeDb(governance);
+
+    const tasks = await listMyGovernanceAssignments(db, 'ws-1', event, { state: 'open' });
+    const { count } = await countMyGovernanceAssignments(db, 'ws-1', event);
+
+    expect(governance.getCase).not.toHaveBeenCalled();
+    expect(governance.listCasesByIds).toHaveBeenCalledTimes(2);
+    expect(governance.listCasesByIds.mock.calls[0]?.[1]).toEqual(['case-a', 'case-b']);
+    expect(tasks).toHaveLength(2);
+    expect(count).toBe(tasks.length);
+  });
+
+  it('does not fetch cases for resolved assignments when no state is given', async () => {
+    const caseRow = makeCase({ id: 'case-a' });
+    const governance = makeGovernanceDouble(
+      caseRow,
+      makeAssignment({ id: 'a1', case_id: 'case-a', status: 'completed' })
+    );
+    const db = makeDb(governance);
+
+    const tasks = await listMyGovernanceAssignments(db, 'ws-1', event, {});
+
+    expect(tasks).toHaveLength(0);
+    expect(governance.listCasesByIds).toHaveBeenCalledWith('ws-1', []);
   });
 
   it('uses the completed case state when an assignment is still open', async () => {

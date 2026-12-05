@@ -215,6 +215,7 @@ export const governanceMappers = {
 export type GovernanceDatabase = {
   createCase(input: GovernanceCaseDbCreate): Promise<GovernanceCaseDbResult>;
   getCase(workspace: string, id: string): Promise<GovernanceCaseDbResult | null>;
+  listCasesByIds(workspace: string, ids: string[]): Promise<GovernanceCaseDbResult[]>;
   getCaseByDedupeKey(
     workspace: string,
     caseKind: string,
