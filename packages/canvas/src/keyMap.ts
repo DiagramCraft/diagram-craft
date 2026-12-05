@@ -56,11 +56,6 @@ export type ActionMapFactory<A extends ActionContext = ActionContext> = (
 
 export type ActionName = keyof ActionMap & string;
 
-/**
- * Combines factories into one. When several factories define the same action name, later
- * factories overwrite earlier ones. Each call of the returned function creates new actions that
- * subscribe to model events; dispose a replaced map with {@link disposeActionMap}.
- */
 export const makeActionMap = <K extends ActionContext>(
   ...factories: ActionMapFactory<K>[]
 ): ActionMapFactory<K> => {
@@ -159,9 +154,6 @@ export const findAndExecuteAction = (
   return true;
 };
 
-/**
- * Returns all bindings for an action, in keymap declaration order. Callers display the first.
- */
 export const findKeyBindingsForAction = (action: keyof ActionMap, keyMap: KeyMap): KeyBinding[] => {
   return Object.entries(keyMap)
     .filter(([, a]) => a === action)
