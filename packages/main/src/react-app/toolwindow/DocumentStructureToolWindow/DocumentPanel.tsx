@@ -3,7 +3,7 @@ import { Diagram } from '@diagram-craft/model/diagram';
 import { useApplication, useDiagram, useDocument } from '../../../application';
 import { useRedraw } from '../../hooks/useRedraw';
 import { useEventListener } from '../../hooks/useEventListener';
-import { makeActionMap } from '@diagram-craft/canvas/keyMap';
+import { disposeActionMap, makeActionMap } from '@diagram-craft/canvas/keyMap';
 import { defaultAppActions } from '../../appActionMap';
 import { ContextMenu } from '@diagram-craft/app-components/ContextMenu';
 import { ActionMenuItem } from '../../components/ActionMenuItem';
@@ -176,7 +176,9 @@ export const DocumentPanel = () => {
 
   const onValueChange = (v: string) => {
     application.model.activeDiagram = application.model.activeDocument.byId(v)!;
+    const previous = application.actions;
     application.actions = makeActionMap(defaultAppActions)(application);
+    disposeActionMap(previous);
   };
 
   return (
