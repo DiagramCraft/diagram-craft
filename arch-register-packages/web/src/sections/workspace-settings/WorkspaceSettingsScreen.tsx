@@ -87,20 +87,38 @@ export const WorkspaceSettingsScreen = () => {
 
         {section === 'general' && <GeneralSubSection workspace={workspace} />}
         {section === 'lifecycle-owners' && (
-          <LifecycleSubSection workspace={workspace} lifecycleStates={lifecycleStates} />
+          <QueryState
+            isLoading={ctx.configBaselines.lifecycleStates === 'pending'}
+            error={ctx.configBaselines.lifecycleStates === 'failed'}
+            subject="lifecycle states"
+          >
+            <LifecycleSubSection workspace={workspace} lifecycleStates={lifecycleStates} />
+          </QueryState>
         )}
         {section === 'currencies' && (
-          <SupportedCurrenciesSubSection
-            workspaceSlug={workspaceSlug}
-            currencies={ctx.currencies.currencies}
-            defaultCurrency={ctx.currencies.default_currency}
-          />
+          <QueryState
+            isLoading={ctx.configBaselines.currencies === 'pending'}
+            error={ctx.configBaselines.currencies === 'failed'}
+            subject="currencies"
+          >
+            <SupportedCurrenciesSubSection
+              workspaceSlug={workspaceSlug}
+              currencies={ctx.currencies.currencies}
+              defaultCurrency={ctx.currencies.default_currency}
+            />
+          </QueryState>
         )}
         {section === 'assessment-types' && (
-          <AssessmentTypesSubSection
-            workspaceSlug={workspaceSlug}
-            assessmentTypes={ctx.assessmentTypes}
-          />
+          <QueryState
+            isLoading={ctx.configBaselines.assessmentTypes === 'pending'}
+            error={ctx.configBaselines.assessmentTypes === 'failed'}
+            subject="assessment types"
+          >
+            <AssessmentTypesSubSection
+              workspaceSlug={workspaceSlug}
+              assessmentTypes={ctx.assessmentTypes}
+            />
+          </QueryState>
         )}
         {section === 'roles' && <RolesPermissionsSubSection workspaceSlug={workspaceSlug} />}
         {section === 'teams' && <TeamsSubSection workspaceSlug={workspaceSlug} />}

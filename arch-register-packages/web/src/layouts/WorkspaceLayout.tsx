@@ -104,8 +104,11 @@ export const WorkspaceLayout = () => {
     !!workspaceSlug
   );
   const { data: projects = [], error: projectsError } = useProjects(workspaceSlug);
-  const { lifecycleStates, teams, projectEntityTypes, assessmentTypes, currencies } =
+  const { lifecycleStates, teams, projectEntityTypes, assessmentTypes, currencies, baselines } =
     useWorkspaceConfig(workspaceSlug, !!workspaceSlug);
+  const lifecycleBaseline = baselines.lifecycleStates;
+  const assessmentBaseline = baselines.assessmentTypes;
+  const currenciesBaseline = baselines.currencies;
   const { data: aiConfig } = useAiConfig(workspaceSlug, !!workspaceSlug);
   const { data: applicationAccess, error: applicationAccessError } = useAccessibleApplications(
     workspaceSlug,
@@ -252,6 +255,11 @@ export const WorkspaceLayout = () => {
       projectEntityTypes,
       assessmentTypes,
       currencies,
+      configBaselines: {
+        lifecycleStates: lifecycleBaseline,
+        assessmentTypes: assessmentBaseline,
+        currencies: currenciesBaseline
+      },
       permissions: {
         canManageWorkspaces,
         canAdministerWorkspace,
@@ -286,6 +294,9 @@ export const WorkspaceLayout = () => {
       projectEntityTypes,
       assessmentTypes,
       currencies,
+      lifecycleBaseline,
+      assessmentBaseline,
+      currenciesBaseline,
       canManageWorkspaces,
       canAdministerWorkspace,
       canViewSchemas,

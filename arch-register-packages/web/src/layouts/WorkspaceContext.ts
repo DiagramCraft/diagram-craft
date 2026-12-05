@@ -11,6 +11,7 @@ import { Project } from '@arch-register/api-types/projectCrudContract';
 import { WorkspaceEnum } from '@arch-register/api-types/enumContract';
 import { SharedFieldGroup } from '@arch-register/api-types/fieldGroupContract';
 import { Category } from '@arch-register/api-types/categoryContract';
+import type { WorkspaceConfigBaselines } from '../hooks/useWorkspaceConfig';
 export type ProjectEntityType = { id: string; label: string; sort_order: number };
 
 export type WorkspaceContextType = {
@@ -27,6 +28,7 @@ export type WorkspaceContextType = {
   projectEntityTypes: ProjectEntityType[];
   assessmentTypes: AssessmentType[];
   currencies: { currencies: SupportedCurrency[]; default_currency: string };
+  configBaselines: WorkspaceConfigBaselines;
   permissions: {
     canManageWorkspaces: boolean;
     canAdministerWorkspace?: boolean;
