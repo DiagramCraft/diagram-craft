@@ -3,6 +3,9 @@ import type { SchemaDbResult } from '../catalog/db/catalogDatabase';
 import { isFieldGroupAccessControlled } from '../auth/fieldGroupAccessControl';
 import { httpAssert } from '../../utils/httpAssert';
 
+export const TECHNOLOGY_EOL_JOB_TYPE = 'technology-eol';
+export const TECHNOLOGY_EOL_SYSTEM_IDENTITY = 'technology-eol';
+
 const destinationFieldKeys = [
   'latestVersionFieldId',
   'releaseDateFieldId',

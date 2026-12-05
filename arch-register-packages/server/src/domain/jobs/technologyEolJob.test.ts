@@ -3,6 +3,7 @@ import type { TechnologyEolMapping } from '@arch-register/api-types/jobsContract
 import type { DatabaseAdapter } from '../../db/database';
 import type { EntityDbResult, SchemaDbResult } from '../catalog/db/catalogDatabase';
 import { createTechnologyEolJobHandler } from './technologyEolJob';
+import { RetryableJobError } from './jobRetry';
 
 const schema: SchemaDbResult = {
   id: 'schema-1',
@@ -73,6 +74,70 @@ const entity: EntityDbResult = {
 
 afterEach(() => vi.unstubAllGlobals());
 
+const releaseResponse = (result: unknown = undefined, status = 200, headers = {}) =>
+  new Response(
+    JSON.stringify({
+      result:
+        result === undefined
+          ? {
+              name: '20',
+              releaseDate: '2023-04-18',
+              latest: { name: '20.20.2' },
+              eoasFrom: '2024-10-22',
+              eolFrom: '2026-04-30'
+            }
+          : result
+    }),
+    { status, headers: { 'content-type': 'application/json', ...headers } }
+  );
+
+/** In-memory catalog double with version-checked writes. `beforeWrite` simulates concurrent edits. */
+const createDb = (
+  initial: EntityDbResult = entity,
+  options: {
+    beforeWrite?: (state: { entity: EntityDbResult }) => void;
+    schema?: SchemaDbResult;
+  } = {}
+) => {
+  const state = { entity: initial };
+  let hook = options.beforeWrite;
+  const updateEntityIfVersion = vi.fn(async (_ws, _id, input, expectedVersion: number) => {
+    const pending = hook;
+    hook = undefined;
+    pending?.(state);
+    if (state.entity.version !== expectedVersion) return null;
+    state.entity = { ...state.entity, ...input, version: (state.entity.version ?? 1) + 1 };
+    return state.entity;
+  });
+  const getEntity = vi.fn(async () => state.entity);
+  const db = {
+    core: { isTransaction: true },
+    catalog: {
+      getSchema: vi.fn(async () => options.schema ?? schema),
+      listEntitiesPaginated: vi.fn().mockResolvedValueOnce([initial]).mockResolvedValueOnce([]),
+      getEntity,
+      updateEntityIfVersion,
+      createEntityVersion: vi.fn(),
+      pruneAutosaveVersions: vi.fn()
+    },
+    audit: { createAuditLog: vi.fn(async input => ({ id: 'audit-1', ...input })) },
+    watch: { createNotificationsFromAudit: vi.fn() }
+  } as unknown as DatabaseAdapter;
+  return { db, current: () => state.entity, updateEntityIfVersion, getEntity };
+};
+
+const run = (
+  db: DatabaseAdapter,
+  jobMapping: TechnologyEolMapping = mapping,
+  signal = new AbortController().signal
+) =>
+  createTechnologyEolJobHandler(db)({
+    jobId: 'run-1',
+    workspace: 'workspace-1',
+    payload: { schemaId: schema.id, mapping: jobMapping },
+    signal
+  });
+
 describe('technology EOL job', () => {
   it('maps provider values through the external entity update path', async () => {
     vi.stubGlobal(
@@ -95,34 +160,12 @@ describe('technology EOL job', () => {
       )
     );
 
-    let updatedEntity = entity;
-    const db = {
-      core: { isTransaction: true },
-      catalog: {
-        getSchema: vi.fn(async () => schema),
-        listEntitiesPaginated: vi.fn().mockResolvedValueOnce([entity]).mockResolvedValueOnce([]),
-        updateEntity: vi.fn(async (_workspace, _id, input) => {
-          updatedEntity = { ...updatedEntity, ...input };
-          return updatedEntity;
-        }),
-        createEntityVersion: vi.fn(),
-        pruneAutosaveVersions: vi.fn()
-      },
-      audit: { createAuditLog: vi.fn(async input => ({ id: 'audit-1', ...input })) },
-      watch: { createNotificationsFromAudit: vi.fn() }
-    } as unknown as DatabaseAdapter;
+    const { db, current } = createDb();
 
-    const result = await createTechnologyEolJobHandler(db)({
-      jobId: 'run-1',
-      workspace: 'workspace-1',
-      payload: {
-        schemaId: schema.id,
-        mapping
-      },
-      signal: new AbortController().signal
-    });
+    const result = await run(db);
 
     expect(result).toMatchObject({ processed: 1, updated: 1, failed: 0, skipped: 0 });
+    const updatedEntity = current();
     expect(updatedEntity.data).toMatchObject({
       provider: 'nodejs',
       cycle: '20',
@@ -249,6 +292,184 @@ describe('technology EOL job', () => {
       expect(listEntitiesPaginated).not.toHaveBeenCalled();
     }
   );
+
+  describe('data safety and retries', () => {
+    const integrationField = (id: string, type: 'text' | 'date') => ({
+      id,
+      name: id,
+      type,
+      external_kind: 'integration' as const
+    });
+    const richSchema: SchemaDbResult = {
+      ...schema,
+      fields: [
+        ...schema.fields,
+        integrationField('security', 'date'),
+        integrationField('synced', 'date'),
+        integrationField('syncedText', 'text')
+      ]
+    };
+    const richMapping: TechnologyEolMapping = { ...mapping, securityUntilFieldId: 'security' };
+    const stubFetch = (impl: () => Promise<Response>) => {
+      const fetchMock = vi.fn(impl);
+      vi.stubGlobal('fetch', fetchMock);
+      return fetchMock;
+    };
+
+    it('keeps edits made while the provider request was in flight', async () => {
+      const { db, current } = createDb();
+      stubFetch(async () => {
+        // Concurrent edit lands while the request is outstanding.
+        (db.catalog.getEntity as ReturnType<typeof vi.fn>).mockResolvedValue({
+          ...entity,
+          name: 'Renamed',
+          data: { provider: 'nodejs', cycle: '20' },
+          version: 2
+        });
+        return releaseResponse();
+      });
+      await run(db);
+      expect(db.catalog.updateEntityIfVersion).toHaveBeenCalledWith(
+        'workspace-1',
+        'entity-1',
+        expect.objectContaining({ name: 'Renamed' }),
+        2
+      );
+      expect(current().version).toBe(1);
+    });
+
+    it('skips the entity when its cycle changed during the request', async () => {
+      const { db, updateEntityIfVersion } = createDb();
+      stubFetch(async () => {
+        (db.catalog.getEntity as ReturnType<typeof vi.fn>).mockResolvedValue({
+          ...entity,
+          data: { provider: 'nodejs', cycle: '22' },
+          version: 2
+        });
+        return releaseResponse();
+      });
+      const result = await run(db);
+      expect(result).toMatchObject({ updated: 0, skipped: 1 });
+      expect(updateEntityIfVersion).not.toHaveBeenCalled();
+    });
+
+    it('retries once when the version check fails', async () => {
+      const { db, current } = createDb(entity, {
+        beforeWrite: state => {
+          state.entity = { ...state.entity, name: 'Edited', version: 2 };
+        }
+      });
+      stubFetch(async () => releaseResponse());
+      const result = await run(db);
+      expect(result).toMatchObject({ updated: 1 });
+      expect(current().name).toBe('Edited');
+      expect(current().data).toMatchObject({ latest: '20.20.2' });
+    });
+
+    it('keeps stored values for a malformed 200 response', async () => {
+      const stored = {
+        ...entity,
+        data: { ...entity.data, latest: '20.1.0' }
+      };
+      const { db, current } = createDb(stored);
+      stubFetch(async () => releaseResponse(null));
+      const result = await run(db);
+      expect(result).toMatchObject({ updated: 0, failed: 1 });
+      expect(current().data.latest).toBe('20.1.0');
+      expect(current().generated_metadata?.latest).toMatchObject({ status: 'failed' });
+    });
+
+    it('keeps stored values for a 404', async () => {
+      const stored = { ...entity, data: { ...entity.data, latest: '20.1.0' } };
+      const { db, current } = createDb(stored);
+      stubFetch(async () => new Response('{}', { status: 404 }));
+      const result = await run(db);
+      expect(result).toMatchObject({ failed: 1 });
+      expect(current().data.latest).toBe('20.1.0');
+    });
+
+    it('writes the sync timestamp as a date to date fields and as a timestamp to text fields', async () => {
+      for (const [fieldId, pattern] of [
+        ['synced', /^\d{4}-\d{2}-\d{2}$/],
+        ['syncedText', /^\d{4}-\d{2}-\d{2}T/]
+      ] as const) {
+        const { db, current } = createDb(entity, { schema: richSchema });
+        stubFetch(async () => releaseResponse());
+        const result = await run(db, { ...richMapping, synchronizedAtFieldId: fieldId });
+        expect(result).toMatchObject({ updated: 1, failed: 0 });
+        expect(String(current().data[fieldId])).toMatch(pattern);
+      }
+    });
+
+    it('maps security support to the provider security end date and keeps it when unavailable', async () => {
+      const first = createDb(entity, { schema: richSchema });
+      stubFetch(async () =>
+        releaseResponse({
+          name: '20',
+          eoasFrom: '2024-10-22',
+          eolFrom: '2026-04-30',
+          eoesFrom: '2027-01-01'
+        })
+      );
+      await run(first.db, richMapping);
+      expect(first.current().data.security).toBe('2026-04-30');
+
+      const stored = { ...entity, data: { ...entity.data, security: '2025-01-01' } };
+      const second = createDb(stored, { schema: richSchema });
+      stubFetch(async () => releaseResponse({ name: '20', eolFrom: null }));
+      await run(second.db, richMapping);
+      expect(second.current().data.security).toBe('2025-01-01');
+    });
+
+    it('turns a transport error into a retryable job error', async () => {
+      const { db, updateEntityIfVersion } = createDb();
+      stubFetch(async () => {
+        throw new TypeError('fetch failed');
+      });
+      await expect(run(db)).rejects.toBeInstanceOf(RetryableJobError);
+      expect(updateEntityIfVersion).not.toHaveBeenCalled();
+    });
+
+    it('honors Retry-After on a 429', async () => {
+      const { db } = createDb();
+      stubFetch(async () => new Response('', { status: 429, headers: { 'retry-after': '120' } }));
+      await expect(run(db)).rejects.toMatchObject({ retryAfterMs: 120_000 });
+    });
+
+    it('does not write when cancelled before persisting', async () => {
+      const controller = new AbortController();
+      const { db, updateEntityIfVersion } = createDb();
+      stubFetch(async () => {
+        controller.abort();
+        return releaseResponse();
+      });
+      await run(db, mapping, controller.signal);
+      expect(updateEntityIfVersion).not.toHaveBeenCalled();
+    });
+
+    it('does not write twice for the same run after a retry', async () => {
+      const { db, updateEntityIfVersion } = createDb();
+      stubFetch(async () => releaseResponse());
+      await run(db);
+      (db.catalog.listEntitiesPaginated as ReturnType<typeof vi.fn>)
+        .mockResolvedValueOnce([entity])
+        .mockResolvedValueOnce([]);
+      await run(db);
+      expect(updateEntityIfVersion).toHaveBeenCalledTimes(1);
+    });
+
+    it('looks each product and cycle up once per attempt', async () => {
+      const second = { ...entity, id: 'entity-2', public_id: 'TEC-2' };
+      const { db } = createDb();
+      (db.catalog.listEntitiesPaginated as ReturnType<typeof vi.fn>)
+        .mockReset()
+        .mockResolvedValueOnce([entity, second])
+        .mockResolvedValueOnce([]);
+      const fetchMock = stubFetch(async () => releaseResponse());
+      await run(db);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+  });
 
   it('rejects an incomplete stored mapping before loading entities', async () => {
     const listEntitiesPaginated = vi.fn();
