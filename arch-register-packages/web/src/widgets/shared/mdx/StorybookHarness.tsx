@@ -77,6 +77,7 @@ const workspaceContext = {
   },
   availableSettingsSections: [],
   currencies: { currencies: [], default_currency: 'USD' },
+  configStatus: { lifecycleStates: 'success', assessmentTypes: 'success', currencies: 'success' },
   defaultSettingsSection: null,
   openAddProjectDialog: () => {},
   openAddEntityDialog: () => {}

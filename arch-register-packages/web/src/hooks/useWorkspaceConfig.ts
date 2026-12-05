@@ -245,6 +245,23 @@ export const useUpdateSupportedCurrencies = (workspaceId: string) => {
   });
 };
 
+export type ConfigLoadStatus = 'pending' | 'error' | 'success';
+
+/** A baseline counts as loaded once data exists, even if a later background refetch fails */
+export const toConfigLoadStatus = (query: {
+  isError: boolean;
+  data: unknown;
+}): ConfigLoadStatus => {
+  if (query.data !== undefined) return 'success';
+  if (query.isError) return 'error';
+  return 'pending';
+};
+
+/** Replacement saves are only safe once the current baseline has been loaded successfully */
+export const canSaveReplacement = (status: ConfigLoadStatus) => status === 'success';
+
+const DEFAULT_CURRENCIES = { currencies: [] as SupportedCurrency[], default_currency: 'USD' };
+
 export const useWorkspaceConfig = (workspaceSlug: string, enabled = true) => {
   const lifecycleStates = useLifecycleStates(workspaceSlug, enabled);
   const teams = useTeams(workspaceSlug, enabled);
@@ -259,7 +276,12 @@ export const useWorkspaceConfig = (workspaceSlug: string, enabled = true) => {
     teamAssignments: teamAssignments.data ?? [],
     projectEntityTypes: projectEntityTypes.data ?? [],
     assessmentTypes: assessmentTypes.data ?? [],
-    currencies: currencies.data ?? { currencies: [], default_currency: 'USD' },
+    currencies: currencies.data ?? DEFAULT_CURRENCIES,
+    configStatus: {
+      lifecycleStates: toConfigLoadStatus(lifecycleStates),
+      assessmentTypes: toConfigLoadStatus(assessmentTypes),
+      currencies: toConfigLoadStatus(currencies)
+    },
     isLoading:
       lifecycleStates.isLoading ||
       teams.isLoading ||
