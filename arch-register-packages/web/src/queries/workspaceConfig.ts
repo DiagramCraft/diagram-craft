@@ -174,7 +174,9 @@ export const invalidateApplicationAccess = (queryClient: QueryClient, workspaceS
  */
 export const invalidateEntityDrawer = (queryClient: QueryClient, workspaceSlug: string) =>
   Promise.all([
-    queryClient.invalidateQueries({ queryKey: workspaceConfigKeys.entityDrawerCatalog(workspaceSlug) }),
+    queryClient.invalidateQueries({
+      queryKey: workspaceConfigKeys.entityDrawerCatalog(workspaceSlug)
+    }),
     queryClient.invalidateQueries({ queryKey: workspaceConfigKeys.entityDrawer(workspaceSlug) })
   ]);
 
