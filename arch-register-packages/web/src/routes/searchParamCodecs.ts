@@ -42,6 +42,18 @@ export const stringCodec = defineSearchParamCodec(value =>
   typeof value === 'string' ? value : undefined
 );
 
+/**
+ * Like `stringCodec`, but also accepts numbers and booleans, which the router's JSON search parser
+ * produces for unquoted values such as `?q=123` or `?q=true`. These are turned back into text.
+ */
+export const literalTextCodec = defineSearchParamCodec(value =>
+  typeof value === 'string'
+    ? value
+    : typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))
+      ? String(value)
+      : undefined
+);
+
 /** Accepts only strings equal to one of `values`, returning the matched literal. */
 export const enumCodec = <const TValues extends readonly string[]>(
   values: TValues

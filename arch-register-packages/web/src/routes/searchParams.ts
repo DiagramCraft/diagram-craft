@@ -2,6 +2,7 @@ import { BROWSER_VIEWS } from '@arch-register/api-types/viewContract';
 import {
   defineSearchParamSchema,
   enumCodec,
+  literalTextCodec,
   numberInRangeCodec,
   omitDefaultCodec,
   parseSearchParams,
@@ -191,7 +192,7 @@ export const validateAccountSettingsSearch = (
 
 // Search params
 const searchRouteSearchSchema = defineSearchParamSchema({
-  q: stringCodec,
+  q: literalTextCodec,
   category: enumCodec(['all', 'entities', 'projects', 'files', 'wiki', 'relations'] as const)
 });
 
