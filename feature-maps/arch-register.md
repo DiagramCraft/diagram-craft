@@ -743,9 +743,11 @@
           future unapproved) sources are rejected before catalog writes. It shows source ownership/type/status, last
           successful completion,
           complete versus partial coverage, changed and failed counts, safe warnings/failures, and externally managed
-          entities, relations, and API artifacts. Complete scans can identify missing records; partial scans never do
-          so. Deleting a managed catalog entity marks its tracking records as orphaned and shows them under
-          Managed records needing attention. Stale, orphaned, and repeatedly failing records remain visible for
+          entities, relations, and API artifacts. Complete scans can infer missing records from omissions. An API
+          specification explicitly reported missing in either a complete or partial scan appears under Managed records
+          needing attention and retains its last successful revision. Deleting a managed catalog entity marks its
+          tracking records as orphaned and shows them under Managed records needing attention. Stale, orphaned, and
+          repeatedly failing records remain visible for
           permissioned retry. Orphaned entities and relations can be explicitly relinked through type-specific
           pickers, or an administrator can
           confirm stopping management, which removes integration tracking without deleting the catalog record; all
