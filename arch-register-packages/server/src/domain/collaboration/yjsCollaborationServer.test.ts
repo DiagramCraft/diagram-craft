@@ -1,10 +1,21 @@
 import { createServer, type Server } from 'node:http';
+import { once } from 'node:events';
 import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
 import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import WebSocket from 'ws';
+import WebSocket, { type RawData } from 'ws';
+import { YJSRoot } from '@diagram-craft/collaboration/yjs/yjsCrdt';
+import { AbstractEdgeDefinition } from '@diagram-craft/model/edgeDefinition';
+import { Diagram } from '@diagram-craft/model/diagram';
+import { DiagramDocument } from '@diagram-craft/model/diagramDocument';
+import { EdgeDefinitionRegistry } from '@diagram-craft/model/edgeDefinitionRegistry';
+import { NodeDefinitionRegistry } from '@diagram-craft/model/nodeDefinitionRegistry';
+import { RegularLayer } from '@diagram-craft/model/diagramLayerRegular';
+import { StencilRegistry } from '@diagram-craft/model/stencilRegistry';
+import { UnitOfWork } from '@diagram-craft/model/unitOfWork';
+import type { AutoSaveWriter } from './diagramAutoSave';
 import { YjsCollaborationServer } from './yjsCollaborationServer';
 import type { RoomGrant } from './roomAuthorizer';
 
@@ -158,3 +169,214 @@ const viWaitFor = async (predicate: () => boolean) => {
     await new Promise(resolve => setTimeout(resolve, 10));
   }
 };
+
+const roomName = 'workspace-1/project-1/file-1.json';
+const tempPath = `${roomName}.autosave`;
+
+class TestEdgeDefinition extends AbstractEdgeDefinition {
+  constructor() {
+    super('test-edge', 'Test edge');
+  }
+}
+
+const createDiagram = () => {
+  const root = new YJSRoot();
+  const document = new DiagramDocument(
+    {
+      nodes: new NodeDefinitionRegistry(),
+      edges: new EdgeDefinitionRegistry(new TestEdgeDefinition()),
+      stencils: new StencilRegistry()
+    },
+    false,
+    root
+  );
+  const diagram = new Diagram('diagram', 'Initial', document);
+  UnitOfWork.execute(diagram, uow => {
+    diagram.layers.add(new RegularLayer('layer', 'Default', [], diagram), uow);
+  });
+  document.addDiagram(diagram);
+  return { document, diagram, doc: root.yDoc };
+};
+
+const readRoom = async (socket: WebSocket) => {
+  const received = Promise.withResolvers<unknown>();
+  const onMessage = (data: RawData) => {
+    const decoder = decoding.createDecoder(new Uint8Array(data as Buffer));
+    if (decoding.readVarUint(decoder) !== 0 || decoding.readVarUint(decoder) !== 1) return;
+    socket.off('message', onMessage);
+    const doc = new Y.Doc();
+    try {
+      syncProtocol.readSyncStep2(decoder, doc, socket);
+      received.resolve(doc.getMap('data').toJSON());
+    } finally {
+      doc.destroy();
+    }
+  };
+  socket.on('message', onMessage);
+  const empty = new Y.Doc();
+  socket.send(writeSyncStep1(empty));
+  empty.destroy();
+  return received.promise;
+};
+
+const expectRoomName = async (socket: WebSocket, name: string) => {
+  // The sync reply is processed after the update frame sent on this socket.
+  expect(await readRoom(socket)).toMatchObject({
+    diagrams: { diagram: { value: { name } } }
+  });
+};
+
+const disconnect = async (socket: WebSocket) => {
+  const closed = once(socket, 'close');
+  socket.close();
+  await closed;
+};
+
+const savedName = (content: string) => JSON.parse(content).diagrams[0].name;
+
+describe('YjsCollaborationServer final autosave', () => {
+  let resource: { server: Server; collaboration: YjsCollaborationServer } | undefined;
+  const sockets: WebSocket[] = [];
+  const documents: ReturnType<typeof createDiagram>[] = [];
+
+  const start = async (writer: AutoSaveWriter, resolveTempPath = () => tempPath) => {
+    vi.useFakeTimers();
+    const collaboration = new YjsCollaborationServer('/ws', writer, resolveTempPath, async () => ({
+      grant: grant()
+    }));
+    const opened = await openServer(collaboration);
+    resource = { ...opened, collaboration };
+    const connect = async () => {
+      const socket = await openSocket(`${opened.url}/${roomName}`);
+      sockets.push(socket);
+      return socket;
+    };
+    const client = createDiagram();
+    documents.push(client);
+    const socket = await connect();
+    const send = async (connection: WebSocket, name: string) => {
+      if (client.diagram.name !== name) {
+        UnitOfWork.execute(client.diagram, uow => client.diagram.setName(name, uow));
+      }
+      connection.send(writeUpdate(Y.encodeStateAsUpdate(client.doc)));
+      await expectRoomName(connection, name);
+    };
+    return { connect, send, socket };
+  };
+
+  afterEach(async () => {
+    try {
+      for (const socket of sockets.splice(0)) socket.terminate();
+      if (resource) await closeServer(resource.server, resource.collaboration);
+    } finally {
+      resource = undefined;
+      for (const { document, doc } of documents.splice(0)) {
+        document.release();
+        doc.destroy();
+      }
+      vi.useRealTimers();
+    }
+  });
+
+  it('saves the first pending diagram before the debounce fires', async () => {
+    const saved = Promise.withResolvers<void>();
+    const writer = vi.fn<AutoSaveWriter>(async () => saved.resolve());
+    const { connect, send, socket } = await start(writer);
+
+    await send(socket, 'First edit');
+    expect(writer).not.toHaveBeenCalled();
+    await disconnect(socket);
+    await saved.promise;
+
+    expect(writer.mock.calls.map(([path, content]) => [path, savedName(content)])).toEqual([
+      [roomName, 'First edit']
+    ]);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(writer).toHaveBeenCalledTimes(1);
+    expect(await readRoom(await connect())).toEqual({});
+  });
+
+  it('saves a newer pending edit when there is already a debounced snapshot', async () => {
+    const saved = Promise.withResolvers<void>();
+    const writer = vi.fn<AutoSaveWriter>(async path => {
+      if (path === roomName) saved.resolve();
+    });
+    const { send, socket } = await start(writer);
+
+    await send(socket, 'Earlier snapshot');
+    await vi.advanceTimersByTimeAsync(2000);
+    await send(socket, 'Latest edit');
+    await disconnect(socket);
+    await saved.promise;
+
+    expect(writer.mock.calls.map(([path, content]) => [path, savedName(content)])).toEqual([
+      [tempPath, 'Earlier snapshot'],
+      [roomName, 'Latest edit']
+    ]);
+  });
+
+  it('orders writes and keeps the room available when a client reconnects during the final save', async () => {
+    const earlierWrite = Promise.withResolvers<void>();
+    const finalWriteStarted = Promise.withResolvers<void>();
+    const finalWrite = Promise.withResolvers<void>();
+    const latestWrite = Promise.withResolvers<void>();
+    const persisted: string[] = [];
+    const writer = vi.fn<AutoSaveWriter>(async (_path, content) => {
+      const name = savedName(content);
+      if (name === 'Earlier snapshot') await earlierWrite.promise;
+      if (name === 'Before reconnect') {
+        finalWriteStarted.resolve();
+        await finalWrite.promise;
+      }
+      persisted.push(name);
+      if (name === 'After reconnect') latestWrite.resolve();
+    });
+    const { connect, send, socket } = await start(writer, () => roomName);
+
+    try {
+      await send(socket, 'Earlier snapshot');
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(writer).toHaveBeenCalledTimes(1);
+      await send(socket, 'Before reconnect');
+      await disconnect(socket);
+      expect(writer).toHaveBeenCalledTimes(1);
+
+      earlierWrite.resolve();
+      await finalWriteStarted.promise;
+      const reconnected = await connect();
+      await expectRoomName(reconnected, 'Before reconnect');
+      await send(reconnected, 'After reconnect');
+      await disconnect(reconnected);
+
+      finalWrite.resolve();
+      await latestWrite.promise;
+      expect(persisted).toEqual(['Earlier snapshot', 'Before reconnect', 'After reconnect']);
+      expect(await readRoom(await connect())).toEqual({});
+    } finally {
+      earlierWrite.resolve();
+      finalWrite.resolve();
+    }
+  });
+
+  it('retries a failed final write on the periodic autosave interval', async () => {
+    const failed = Promise.withResolvers<void>();
+    const writer = vi.fn<AutoSaveWriter>(async () => {});
+    writer.mockImplementationOnce(async () => {
+      failed.resolve();
+      throw new Error('Temporary storage failure');
+    });
+    const { connect, send, socket } = await start(writer);
+
+    await send(socket, 'Pending edit');
+    await disconnect(socket);
+    await failed.promise;
+    expect(writer).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+
+    expect(writer.mock.calls.map(([path, content]) => [path, savedName(content)])).toEqual([
+      [roomName, 'Pending edit'],
+      [roomName, 'Pending edit']
+    ]);
+    expect(await readRoom(await connect())).toEqual({});
+  });
+});
