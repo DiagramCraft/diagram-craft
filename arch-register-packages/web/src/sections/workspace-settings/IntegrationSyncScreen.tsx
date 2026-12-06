@@ -59,6 +59,7 @@ type SelectedEntity = {
 };
 
 type SourceEditor = {
+  mode: 'add' | 'edit';
   sourceKey: string;
   displayName: string;
   type: string;
@@ -281,6 +282,7 @@ export const IntegrationSyncScreen = () => {
               icon={<TbPlus size={13} />}
               onClick={() =>
                 setSourceEditor({
+                  mode: 'add',
                   sourceKey: '',
                   displayName: '',
                   type: '',
@@ -386,6 +388,7 @@ export const IntegrationSyncScreen = () => {
                                 icon: <TbEdit size={14} />,
                                 onClick: () =>
                                   setSourceEditor({
+                                    mode: 'edit',
                                     sourceKey: source.sourceKey,
                                     displayName: source.displayName,
                                     type: source.type,
@@ -580,7 +583,9 @@ export const IntegrationSyncScreen = () => {
         onClose={() => {
           if (!saveSource.isPending) setSourceEditor(null);
         }}
-        title={sourceEditor?.sourceKey ? 'Configure integration source' : 'Add integration source'}
+        title={
+          sourceEditor?.mode === 'edit' ? 'Configure integration source' : 'Add integration source'
+        }
         sub="Only workspace settings administrators can approve a source for synchronization."
         buttons={[
           {
@@ -613,7 +618,7 @@ export const IntegrationSyncScreen = () => {
             >
               <TextInput
                 value={sourceEditor.sourceKey}
-                disabled={sourceEditor.sourceKey !== ''}
+                readOnly={sourceEditor.mode === 'edit'}
                 onChange={value => setSourceEditor({ ...sourceEditor, sourceKey: value ?? '' })}
                 placeholder="backstage-github-example"
               />
