@@ -89,7 +89,9 @@ export const createRoomAuthorizer = (db: DatabaseAdapter): RoomAuthorizer => {
         workspace,
         storageScope: node.project_id ?? node.entity_id ?? workspace,
         fileId: node.id,
-        readOnly: node.mount_id != null,
+        readOnly:
+          node.mount_id != null ||
+          (!node.project_id && !canAccessNonProjectContent(authCtx, 'edit')),
         tokenExpiresAt: payload.exp
       }
     };
