@@ -185,6 +185,7 @@ export type IntegrationSyncDatabase = {
     externalRunId: string
   ): Promise<IntegrationSyncRunDbResult | null>;
   listRuns(workspace: string, limit: number): Promise<IntegrationSyncRunDbResult[]>;
+  /** Transitions a running run and returns null if no row was updated. */
   finishRun(
     workspace: string,
     id: string,
