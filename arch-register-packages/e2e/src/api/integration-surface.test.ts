@@ -6,6 +6,7 @@ import type {
   IntegrationSyncRun
 } from '@arch-register/api-types/integrationSyncContract';
 import { vi } from 'vitest';
+import { seededEntities } from '@arch-register/server/db/seedFixtures';
 import { createApiTest, expect } from '../helpers/fixtures';
 import type { TestServer } from '../helpers/serverHelper';
 import { seedCatalogEntities, seedIds, seedIntegrationSyncData } from '../helpers/seedHelper';
@@ -17,7 +18,7 @@ const test = createApiTest({
   }
 });
 
-const entityId = '00000000-0000-0000-0003-000000000002';
+const { id: entityId, publicId: entityPublicId } = seededEntities.default.frontendApp;
 const schemaId = '00000000-0000-0000-0000-000000000007';
 const relationSchemaId = '00000000-0000-0000-0000-000000000030';
 const relationId = '00000000-0000-0000-0009-000000000001';
@@ -646,7 +647,7 @@ test.describe('integration entity surface', () => {
     }
   );
 
-  test('orphaned records from catalog deletion can be relinked or unmanaged', async ({
+  test('orphaned records from catalog deletion can be relinked by public ID or unmanaged', async ({
     server,
     auth,
     orpc
@@ -711,22 +712,32 @@ test.describe('integration entity surface', () => {
       )
     );
 
+    expect(entityPublicId).not.toBe(entityId);
     const relink = await fetch(
       integrationUrl(server.baseUrl, `/sync-records/${relinkRecord!.id}/relink`),
-      { method: 'POST', headers, body: JSON.stringify({ recordId: entityId, confirm: true }) }
+      { method: 'POST', headers, body: JSON.stringify({ recordId: entityPublicId, confirm: true }) }
     );
     expect(relink.status).toBe(200);
     expect(await relink.json()).toMatchObject({ recordId: entityId, state: 'active' });
     expect(await server.db.externalIdentity.find(workspace, source, 'relink')).toMatchObject({
       record_id: entityId
     });
+    const auditEntries = await orpc.audit.list({
+      params: { workspace: 'default' },
+      query: { entityType: 'automation_note', entityId: relinkRecord!.id, operation: 'update' }
+    });
+    expect(auditEntries).toMatchObject([
+      { changes: { new: { record_id: entityId, state: 'active' } } }
+    ]);
 
     const stopManaging = await fetch(
       integrationUrl(server.baseUrl, `/sync-records/${stopRecord!.id}/stop-managing`),
       { method: 'POST', headers, body: JSON.stringify({ confirm: true }) }
     );
     expect(stopManaging.status).toBe(200);
-    expect((await dashboard()).map(record => record.id)).toEqual([relinkRecord!.id]);
+    expect(await dashboard()).toMatchObject([
+      { id: relinkRecord!.id, recordId: entityId, state: 'active' }
+    ]);
     expect(await server.db.externalIdentity.find(workspace, source, 'stop-managing')).toBeNull();
   });
 
