@@ -9,10 +9,7 @@ import { syncEntityByExternalKey, getEntityByExternalKey } from './entitySyncOpe
 import { getEntity } from '../catalog/entityQueryOperations';
 import { updateEntityWithPayload } from '../catalog/entityMutationOperations';
 import { parseEntityMutationPayload } from '../catalog/dataHelpers';
-import {
-  recordIntegrationSyncItem,
-  validateIntegrationSyncContext
-} from '../integrationSync/integrationSyncOperations';
+import { validateIntegrationSyncContext } from '../integrationSync/integrationSyncOperations';
 import type { IntegrationSyncContext } from '@arch-register/api-types/integrationSyncContract';
 
 type ORPCContext = {
@@ -69,25 +66,16 @@ export const entitySyncORPCRouter = entitySyncRouter.router({
           runId: syncContext.runId,
           scopeKey: syncContext.scopeKey
         });
-        const result = await syncEntityByExternalKey(
+        return await syncEntityByExternalKey(
           context.db,
           workspace,
           input.params.source,
           input.params.externalKey,
           entityBody,
           authCtx,
-          { id: auditUser.id, displayName: auditUser.display_name }
+          { id: auditUser.id, displayName: auditUser.display_name },
+          syncContext
         );
-        await recordIntegrationSyncItem(context.db, {
-          workspace,
-          sourceKey: input.params.source,
-          runId: syncContext.runId,
-          scopeKey: syncContext.scopeKey,
-          recordType: 'entity',
-          externalKey: input.params.externalKey,
-          recordId: result.entity._uid
-        });
-        return result;
       }
     )
   }

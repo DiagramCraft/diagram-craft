@@ -366,7 +366,7 @@ export const relinkIntegrationRecord = async (
         if (!record) throw new Error(`Managed integration record '${id}' not found`);
         const targetExists =
           record.record_type === 'entity'
-            ? await tx.catalog.getEntity(ws, recordId)
+            ? await tx.catalog.getEntity(ws, recordId, { forUpdate: true })
             : record.record_type === 'relation'
               ? await tx.relation.getRelation(ws, recordId)
               : await tx.artifact.getArtifact(ws, recordId);

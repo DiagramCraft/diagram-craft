@@ -1100,7 +1100,7 @@ export const deleteEntity = async (
 ): Promise<{ success: boolean; message: string }> => {
   try {
     return await db.core.transaction(async tx => {
-      const row = await tx.catalog.getEntity(workspace, id);
+      const row = await tx.catalog.getEntity(workspace, id, { forUpdate: true });
       httpAssert.present(row, { status: 404, message: `Data record '${id}' not found` });
       if (authCtx)
         requireEntityAction(
@@ -1112,6 +1112,7 @@ export const deleteEntity = async (
 
       const watcherUserIds = await tx.watch.listWatcherUserIds(workspace, row.id);
       await tx.catalog.deleteEntity(workspace, row.id);
+      await tx.integrationSync.markEntityRecordsOrphaned(workspace, row.id);
       await recalculateEntityDerivedFields(tx, workspace);
 
       const existingVersions = await tx.catalog.listEntityVersions(workspace, row.id);

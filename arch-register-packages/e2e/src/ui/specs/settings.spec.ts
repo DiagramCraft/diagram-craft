@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { expect } from '@playwright/test';
+import { SEED_SCHEMA_IDS } from '@arch-register/server/db/seedData/constants';
 import { test } from '../fixtures';
 import { DataModelPage } from '../pages/DataModelPage';
 import { HomePage } from '../pages/HomePage';
@@ -23,6 +25,55 @@ test.describe('settings section', () => {
 
     await expect(page.getByText(/record\(s\) returned/)).toBeVisible();
     await expect(page.locator('pre')).toContainText('"_uid"');
+  });
+
+  test('shows reconciliation actions after deleting a managed entity', async ({ page }) => {
+    const workspace = defaultWorkspace.slug;
+    const settingsPage = new SettingsPage(page, workspace);
+    const applicationApi = `/api/application/v1/${workspace}`;
+    const integrationApi = `/api/integrations/v1/${workspace}`;
+    const source = 'e2e-integration-deletion';
+    const externalKey = `catalog-deletion-ui-${randomUUID()}`;
+    const configure = await page.request.put(
+      `${applicationApi}/config/integration-sources/${source}`,
+      { data: { displayName: source, type: 'test', status: 'active' } }
+    );
+    await expect(configure).toBeOK();
+    const start = await page.request.post(`${integrationApi}/sync-sources/${source}/runs`, {
+      data: { externalRunId: externalKey, coverage: 'partial' }
+    });
+    await expect(start).toBeOK();
+    const run = (await start.json()) as { id: string };
+    const sync = await page.request.put(
+      `${integrationApi}/entities/byExternalKey/${source}/${externalKey}`,
+      {
+        data: {
+          _schemaId: SEED_SCHEMA_IDS.technology,
+          _name: externalKey,
+          syncContext: { runId: run.id }
+        }
+      }
+    );
+    await expect(sync).toBeOK();
+    const { entity } = (await sync.json()) as { entity: { _uid: string } };
+
+    await settingsPage.goto('integration-sync');
+    await expect(page.getByText(source, { exact: true }).last()).toBeVisible();
+    await page.getByRole('tab', { name: /Managed records needing attention/ }).click();
+    await expect(page.getByText(externalKey, { exact: true })).toHaveCount(0);
+
+    await page.getByText('General', { exact: true }).first().click();
+    await expect(page.getByText('Workspace name', { exact: true })).toBeVisible();
+    const deleted = await page.request.delete(`${applicationApi}/data/${entity._uid}`);
+    await expect(deleted).toBeOK();
+
+    await page.getByText('Integration sync', { exact: true }).click();
+    await page.getByRole('tab', { name: /Managed records needing attention/ }).click();
+    const row = page.getByRole('row').filter({ hasText: externalKey });
+    await expect(row.getByText('orphaned', { exact: false })).toBeVisible();
+    await row.getByRole('button', { name: `Actions for ${externalKey}` }).click();
+    await expect(page.getByRole('menuitem', { name: 'Relink', exact: true })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Stop managing', exact: true })).toBeVisible();
   });
 
   test('opens the data model from workspace home through workspace settings', async ({ page }) => {

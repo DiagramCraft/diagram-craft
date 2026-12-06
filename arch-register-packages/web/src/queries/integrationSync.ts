@@ -11,7 +11,9 @@ export const integrationSyncDashboardKey = (workspace: string) =>
 export const integrationSyncDashboardQuery = (workspace: string) =>
   queryOptions({
     queryKey: integrationSyncDashboardKey(workspace),
-    queryFn: () => orpcClient.integrationSync.dashboard({ params: { workspace } })
+    queryFn: () => orpcClient.integrationSync.dashboard({ params: { workspace } }),
+    staleTime: 0,
+    refetchOnMount: true
   });
 
 export const configureIntegrationSource = (

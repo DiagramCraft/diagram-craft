@@ -201,6 +201,7 @@ export type IntegrationSyncDatabase = {
   listManagedRecords(workspace: string): Promise<IntegrationManagedRecordDbResult[]>;
   getManagedRecord(workspace: string, id: string): Promise<IntegrationManagedRecordDbResult | null>;
   deleteManagedRecord(workspace: string, id: string): Promise<void>;
+  markEntityRecordsOrphaned(workspace: string, entityId: string): Promise<void>;
   markMissing(
     workspace: string,
     sourceId: string,
