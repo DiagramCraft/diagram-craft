@@ -27,6 +27,43 @@ test.describe('settings section', () => {
     await expect(page.locator('pre')).toContainText('"_uid"');
   });
 
+  test('keeps the integration source key editable until saved', async ({ page }) => {
+    const settingsPage = new SettingsPage(page, defaultWorkspace.slug);
+    const sourceKey = `e2e-source-${randomUUID()}`;
+    const displayName = `Integration ${sourceKey}`;
+    const updatedName = `${displayName} updated`;
+
+    await settingsPage.goto('integration-sync');
+    await page.getByRole('button', { name: 'Add Source', exact: true }).click();
+    const dialog = page.getByRole('alertdialog');
+    const keyInput = dialog.getByRole('textbox', { name: 'Source key', exact: true });
+    const nameInput = dialog.getByRole('textbox', { name: 'Display name', exact: true });
+    const saveButton = dialog.getByRole('button', { name: 'Save source', exact: true });
+    await nameInput.fill(displayName);
+    await dialog.getByRole('textbox', { name: 'Type', exact: true }).fill('test');
+    await expect(saveButton).toBeDisabled();
+    await keyInput.pressSequentially(`${sourceKey}x`);
+    await expect(keyInput).toHaveValue(`${sourceKey}x`);
+    await keyInput.press('Backspace');
+    await expect(keyInput).toHaveValue(sourceKey);
+    await expect(dialog).toHaveAccessibleName('Add integration source');
+    await saveButton.click();
+
+    const row = page.getByRole('row').filter({ has: page.getByText(sourceKey, { exact: true }) });
+    await expect(dialog).toBeHidden();
+    await expect(row.getByText(displayName, { exact: true })).toBeVisible();
+    await row.getByRole('button', { name: `Actions for ${displayName}`, exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+    await expect(dialog).toHaveAccessibleName('Configure integration source');
+    await expect(keyInput).toHaveValue(sourceKey);
+    await expect(keyInput).toHaveJSProperty('readOnly', true);
+    await nameInput.fill(updatedName);
+    await saveButton.click();
+
+    await expect(dialog).toBeHidden();
+    await expect(row.getByText(updatedName, { exact: true })).toBeVisible();
+  });
+
   test('shows reconciliation actions after deleting a managed entity', async ({ page }) => {
     const workspace = defaultWorkspace.slug;
     const settingsPage = new SettingsPage(page, workspace);
