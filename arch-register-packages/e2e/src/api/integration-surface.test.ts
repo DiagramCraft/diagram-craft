@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { IntegrationManagedRecord } from '@arch-register/api-types/integrationSyncContract';
 import { createApiTest, expect } from '../helpers/fixtures';
 import type { TestServer } from '../helpers/serverHelper';
 import { seedCatalogEntities, seedIds, seedIntegrationSyncData } from '../helpers/seedHelper';
@@ -398,6 +399,90 @@ test.describe('integration entity surface', () => {
         expect.objectContaining({ state: 'missing' })
       ])
     );
+  });
+
+  test('orphaned records from catalog deletion can be relinked or unmanaged', async ({
+    server,
+    auth,
+    orpc
+  }) => {
+    const source = 'e2e-catalog-deletion';
+    const workspace = seedIds.workspace.default;
+    const headers = { Authorization: auth, 'content-type': 'application/json' };
+    const run = await startIntegrationRun(server, auth, source, 'catalog-deletion-initial');
+    const dashboard = async () => {
+      const response = await fetch(integrationUrl(server.baseUrl, '/sync-control-center'), {
+        headers
+      });
+      expect(response.status).toBe(200);
+      const { records } = (await response.json()) as { records: IntegrationManagedRecord[] };
+      return records.filter(record => record.sourceKey === source);
+    };
+
+    for (const action of ['relink', 'stop-managing']) {
+      const response = await fetch(
+        integrationUrl(server.baseUrl, `/entities/byExternalKey/${source}/${action}`),
+        {
+          method: 'PUT',
+          headers,
+          body: JSON.stringify({
+            ...mutationBody(`Managed deletion ${action}`),
+            syncContext: { runId: run.id }
+          })
+        }
+      );
+      expect(response.status).toBe(200);
+    }
+
+    const [relinkRecord, stopRecord] = (await dashboard()).sort((a, b) =>
+      a.externalKey.localeCompare(b.externalKey)
+    );
+    expect(relinkRecord).toMatchObject({ externalKey: 'relink', state: 'active' });
+    expect(stopRecord).toMatchObject({ externalKey: 'stop-managing', state: 'active' });
+
+    for (const record of [relinkRecord!, stopRecord!]) {
+      const result = await orpc.entities.remove({
+        params: { workspace: 'default', id: record.recordId! }
+      });
+      expect(result.success).toBe(true);
+    }
+
+    const nextRun = await startIntegrationRun(server, auth, source, 'catalog-deletion-complete');
+    const complete = await fetch(integrationUrl(server.baseUrl, `/sync-runs/${nextRun.id}`), {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({
+        status: 'succeeded',
+        coverage: 'complete',
+        counts: { created: 0, updated: 0, unchanged: 0, failed: 0, warnings: 0 }
+      })
+    });
+    expect(complete.status).toBe(200);
+    expect(await dashboard()).toEqual(
+      expect.arrayContaining(
+        [relinkRecord!, stopRecord!].map(({ updatedAt: _, ...record }) =>
+          expect.objectContaining({ ...record, state: 'orphaned' })
+        )
+      )
+    );
+
+    const relink = await fetch(
+      integrationUrl(server.baseUrl, `/sync-records/${relinkRecord!.id}/relink`),
+      { method: 'POST', headers, body: JSON.stringify({ recordId: entityId, confirm: true }) }
+    );
+    expect(relink.status).toBe(200);
+    expect(await relink.json()).toMatchObject({ recordId: entityId, state: 'active' });
+    expect(await server.db.externalIdentity.find(workspace, source, 'relink')).toMatchObject({
+      record_id: entityId
+    });
+
+    const stopManaging = await fetch(
+      integrationUrl(server.baseUrl, `/sync-records/${stopRecord!.id}/stop-managing`),
+      { method: 'POST', headers, body: JSON.stringify({ confirm: true }) }
+    );
+    expect(stopManaging.status).toBe(200);
+    expect((await dashboard()).map(record => record.id)).toEqual([relinkRecord!.id]);
+    expect(await server.db.externalIdentity.find(workspace, source, 'stop-managing')).toBeNull();
   });
 
   test('enforces restricted field writes and hides restricted data from sync status', async ({

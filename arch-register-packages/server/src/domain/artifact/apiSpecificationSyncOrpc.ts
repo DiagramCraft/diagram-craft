@@ -9,10 +9,7 @@ import {
   refreshApiSpecificationByExternalKey,
   syncApiSpecificationByExternalKey
 } from './apiSpecificationSyncOperations';
-import {
-  recordIntegrationSyncItem,
-  validateIntegrationSyncContext
-} from '../integrationSync/integrationSyncOperations';
+import { validateIntegrationSyncContext } from '../integrationSync/integrationSyncOperations';
 
 type ORPCContext = {
   db: DatabaseAdapter;
@@ -37,36 +34,16 @@ export const apiSpecificationSyncORPCRouter = router.router({
           runId: syncContext.runId,
           scopeKey: syncContext.scopeKey
         });
-        const result = await syncApiSpecificationByExternalKey(
+        return await syncApiSpecificationByExternalKey(
           context.db,
           context.workspace,
           input.params.source,
           input.params.externalKey,
           syncBody,
           context.authCtx,
-          { id: auditUser.id, displayName: auditUser.display_name }
+          { id: auditUser.id, displayName: auditUser.display_name },
+          syncContext
         );
-        await recordIntegrationSyncItem(context.db, {
-          workspace: context.workspace,
-          sourceKey: input.params.source,
-          runId: syncContext.runId,
-          scopeKey: syncContext.scopeKey,
-          recordType: 'entity',
-          externalKey: input.params.externalKey,
-          recordId: result.entity._uid
-        });
-        if (result.artifact?.sourceKey) {
-          await recordIntegrationSyncItem(context.db, {
-            workspace: context.workspace,
-            sourceKey: input.params.source,
-            runId: syncContext.runId,
-            scopeKey: syncContext.scopeKey,
-            recordType: 'artifact',
-            externalKey: result.artifact.sourceKey,
-            recordId: result.artifact.id
-          });
-        }
-        return result;
       }
     ),
     refreshByExternalKey: router.apiSpecificationSync.refreshByExternalKey.handler(

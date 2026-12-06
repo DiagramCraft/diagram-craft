@@ -146,6 +146,15 @@ export class PostgresIntegrationSyncDatabase
       .sql`DELETE FROM integration_managed_record WHERE workspace = ${workspace} AND id = ${id}`;
   }
 
+  async markEntityRecordsOrphaned(workspace: string, entityId: string) {
+    await this.sql`
+      UPDATE integration_managed_record
+      SET state = 'orphaned', updated_at = NOW()
+      WHERE workspace = ${workspace} AND record_type = 'entity' AND record_id = ${entityId}
+        AND state <> 'orphaned'
+    `;
+  }
+
   async markMissing(workspace: string, sourceId: string, runId: string, scopeKey: string | null) {
     if (scopeKey == null) {
       await this.sql`

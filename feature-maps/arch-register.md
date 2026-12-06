@@ -744,8 +744,10 @@
           successful completion,
           complete versus partial coverage, changed and failed counts, safe warnings/failures, and externally managed
           entities, relations, and API artifacts. Complete scans can identify missing records; partial scans never do
-          so. Stale, orphaned, and repeatedly failing records remain visible for permissioned retry. Orphaned
-          entities and relations can be explicitly relinked through type-specific pickers, or an administrator can
+          so. Deleting a managed catalog entity marks its tracking records as orphaned and shows them under
+          Managed records needing attention. Stale, orphaned, and repeatedly failing records remain visible for
+          permissioned retry. Orphaned entities and relations can be explicitly relinked through type-specific
+          pickers, or an administrator can
           confirm stopping management, which removes integration tracking without deleting the catalog record; all
           reconciliation actions are audited and there is no automatic deletion. In the records-needing-attention
           table, administrators can resize columns to read long external keys and select and copy cell ranges, with

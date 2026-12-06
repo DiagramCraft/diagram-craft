@@ -216,6 +216,16 @@ export class SqliteIntegrationSyncDatabase
     ]);
   }
 
+  async markEntityRecordsOrphaned(workspace: string, entityId: string) {
+    this.run(
+      `UPDATE integration_managed_record
+       SET state = 'orphaned', updated_at = ?
+       WHERE workspace = ? AND record_type = 'entity' AND record_id = ?
+         AND state <> 'orphaned'`,
+      [iso(new Date()), workspace, entityId]
+    );
+  }
+
   async markMissing(workspace: string, sourceId: string, runId: string, scopeKey: string | null) {
     const scope = scopeKey == null ? 'scope_key IS NULL' : 'scope_key = ?';
     const params =

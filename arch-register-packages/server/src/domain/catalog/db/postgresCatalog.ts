@@ -496,11 +496,11 @@ export class PostgresCatalogDatabase extends PostgresDatabaseBase implements Cat
     return mapDatabaseRows(rows, catalogMappers.enrichedEntity);
   }
 
-  async getEntity(workspace: string, identifier: string) {
+  async getEntity(workspace: string, identifier: string, { forUpdate = false } = {}) {
     const direct = isUuidLike(identifier)
-      ? ((await this.getEntityById(workspace, identifier)) ??
-        (await this.getEntityByPublicId(workspace, identifier)))
-      : await this.getEntityByPublicId(workspace, identifier);
+      ? ((await this.getEntityById(workspace, identifier, forUpdate)) ??
+        (await this.getEntityByPublicId(workspace, identifier, forUpdate)))
+      : await this.getEntityByPublicId(workspace, identifier, forUpdate);
     if (direct) return direct;
 
     const identifiers: CatalogRecordMergeIdentifier[] = isUuidLike(identifier)
@@ -512,7 +512,7 @@ export class PostgresCatalogDatabase extends PostgresDatabaseBase implements Cat
     for (const mergeIdentifier of identifiers) {
       const merge = await this.resolveCatalogRecordMerge(workspace, mergeIdentifier);
       if (!merge) continue;
-      const canonical = await this.getEntityById(workspace, merge.canonical_record_id);
+      const canonical = await this.getEntityById(workspace, merge.canonical_record_id, forUpdate);
       if (!canonical) return null;
       return {
         ...canonical,
@@ -522,17 +522,19 @@ export class PostgresCatalogDatabase extends PostgresDatabaseBase implements Cat
     return null;
   }
 
-  private async getEntityById(workspace: string, id: string) {
+  private async getEntityById(workspace: string, id: string, forUpdate = false) {
     const rows = await this.sql.unsafe<DatabaseRow[]>(
-      `${ENTITY_SELECT_SQL} WHERE e.workspace = $1 AND e.id = $2 AND e.deleted_at IS NULL`,
+      `${ENTITY_SELECT_SQL} WHERE e.workspace = $1 AND e.id = $2 AND e.deleted_at IS NULL
+       ${forUpdate ? 'FOR NO KEY UPDATE OF e' : ''}`,
       [workspace, id]
     );
     return rows[0] ? catalogMappers.enrichedEntity(rows[0]) : null;
   }
 
-  private async getEntityByPublicId(workspace: string, publicId: string) {
+  private async getEntityByPublicId(workspace: string, publicId: string, forUpdate: boolean) {
     const rows = await this.sql.unsafe<DatabaseRow[]>(
-      `${ENTITY_SELECT_SQL} WHERE e.public_id = $1 AND e.workspace = $2 AND e.deleted_at IS NULL`,
+      `${ENTITY_SELECT_SQL} WHERE e.public_id = $1 AND e.workspace = $2 AND e.deleted_at IS NULL
+       ${forUpdate ? 'FOR NO KEY UPDATE OF e' : ''}`,
       [publicId, workspace]
     );
     return rows[0] ? catalogMappers.enrichedEntity(rows[0]) : null;

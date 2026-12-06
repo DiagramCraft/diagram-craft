@@ -33,6 +33,8 @@ import {
 } from '../auth/fieldGroupAccessControl';
 import type { EntityDbResult, SchemaDbResult } from '../catalog/db/catalogDatabase';
 import type { EntityRecord } from '@arch-register/api-types/entityContract';
+import type { IntegrationSyncContext } from '@arch-register/api-types/integrationSyncContract';
+import { recordIntegrationSyncItem } from '../integrationSync/integrationSyncOperations';
 import {
   runExternalIdentitySyncInTransaction,
   validateExternalIdentity,
@@ -151,7 +153,7 @@ export const runEntitySyncInTransaction = async (
         recordId
       }) => {
         const [oldRow, schema, entities, currencyConfig, enumDefinitions] = await Promise.all([
-          tx.catalog.getEntity(ws, recordId),
+          tx.catalog.getEntity(ws, recordId, { forUpdate: true }),
           tx.catalog.getSchema(ws, payload.schemaId),
           listAllCatalogEntities(tx, ws),
           tx.workspace.getSupportedCurrencies(ws),
@@ -441,14 +443,34 @@ export const syncEntityByExternalKey = async (
   externalKey: string,
   body: Record<string, unknown>,
   authCtx: AuthorizationContext | null,
-  actor: EntityMutationActor
+  actor: EntityMutationActor,
+  syncContext?: IntegrationSyncContext
 ): Promise<EntitySyncResult> => {
   validateExternalIdentity(source, externalKey);
 
   try {
-    return await db.core.transaction(tx =>
-      runEntitySyncInTransaction(tx, workspace, source, externalKey, body, authCtx, actor)
-    );
+    return await db.core.transaction(async tx => {
+      const result = await runEntitySyncInTransaction(
+        tx,
+        workspace,
+        source,
+        externalKey,
+        body,
+        authCtx,
+        actor
+      );
+      if (syncContext) {
+        await recordIntegrationSyncItem(tx, {
+          workspace,
+          sourceKey: source,
+          ...syncContext,
+          recordType: 'entity',
+          externalKey,
+          recordId: result.entity._uid
+        });
+      }
+      return result;
+    });
   } catch (error) {
     return handleError(error, 'Failed to sync entity');
   }

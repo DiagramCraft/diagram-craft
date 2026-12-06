@@ -4,6 +4,7 @@ import type {
   ApiSpecificationSyncBody,
   ApiSpecificationSyncResult
 } from '@arch-register/api-types/apiSpecificationSyncContract';
+import type { IntegrationSyncContext } from '@arch-register/api-types/integrationSyncContract';
 import type { ArtifactDbResult } from './db/artifactDatabase';
 import type { DatabaseAdapter } from '../../db/database';
 import type { EntityMutationActor } from '../catalog/entityMutations';
@@ -23,6 +24,7 @@ import {
 import { createJobSchedule, updateJobSchedule } from '../jobs/jobOperations';
 import { runEntitySyncInTransaction } from '../externalIdentity/entitySyncOperations';
 import { validateExternalIdentity } from '../externalIdentity/externalIdentitySync';
+import { recordIntegrationSyncItem } from '../integrationSync/integrationSyncOperations';
 
 const API_SPECIFICATION_ARTIFACT_TYPE = 'api-specification' as const;
 
@@ -308,7 +310,8 @@ export const syncApiSpecificationByExternalKey = async (
   externalKey: string,
   body: Omit<ApiSpecificationSyncBody, 'syncContext'>,
   authCtx: AuthorizationContext | null,
-  actor: EntityMutationActor
+  actor: EntityMutationActor,
+  syncContext?: IntegrationSyncContext
 ): Promise<ApiSpecificationSyncResult> => {
   validateExternalIdentity(source, externalKey);
   if (authCtx) {
@@ -358,11 +361,30 @@ export const syncApiSpecificationByExternalKey = async (
             )
         : null;
 
+      const artifact = sourceResult?.artifact ? toArtifact(sourceResult.artifact) : null;
+      if (syncContext) {
+        const trackingContext = { workspace, sourceKey: source, ...syncContext };
+        await recordIntegrationSyncItem(tx, {
+          ...trackingContext,
+          recordType: 'entity',
+          externalKey,
+          recordId: entityResult.entity._uid
+        });
+        if (artifact?.sourceKey) {
+          await recordIntegrationSyncItem(tx, {
+            ...trackingContext,
+            recordType: 'artifact',
+            externalKey: artifact.sourceKey,
+            recordId: artifact.id
+          });
+        }
+      }
+
       return {
         status: entityResult.status,
         entity: entityResult.entity,
         sourceStatus: sourceResult?.sourceStatus ?? null,
-        artifact: sourceResult?.artifact ? toArtifact(sourceResult.artifact) : null,
+        artifact,
         revision: sourceResult?.revision ?? null,
         requestId,
         jobRunId: sourceResult?.jobRunId ?? null,

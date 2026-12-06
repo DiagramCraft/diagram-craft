@@ -716,7 +716,12 @@ export type CatalogDatabase = {
   listEntities(ws: string): Promise<EntityDbResult[]>;
   // Includes soft-deleted records, which still occupy their slug.
   listEntitySlugs(ws: string, schemaId: string, namespace: string): Promise<string[]>;
-  getEntity(ws: string, identifier: string): Promise<EntityDbResult | null>;
+  // Request a row lock only inside a mutation transaction. SQLite serializes writers already.
+  getEntity(
+    ws: string,
+    identifier: string,
+    options?: { forUpdate?: boolean }
+  ): Promise<EntityDbResult | null>;
   createCatalogRecordMerge(input: CatalogRecordMergeDbCreate): Promise<CatalogRecordMergeDbResult>;
   resolveCatalogRecordMerge(
     ws: string,
