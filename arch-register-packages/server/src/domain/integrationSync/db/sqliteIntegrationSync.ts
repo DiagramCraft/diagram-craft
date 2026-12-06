@@ -71,7 +71,9 @@ export class SqliteIntegrationSyncDatabase
     lastSuccessAt: Date | null
   ) {
     this.run(
-      'UPDATE integration_source SET status = ?, last_success_at = ?, updated_at = ? WHERE workspace = ? AND id = ?',
+      `UPDATE integration_source
+       SET status = ?, last_success_at = COALESCE(?, last_success_at), updated_at = ?
+       WHERE workspace = ? AND id = ?`,
       [status, lastSuccessAt ? iso(lastSuccessAt) : null, iso(new Date()), workspace, sourceId]
     );
     return this.get(

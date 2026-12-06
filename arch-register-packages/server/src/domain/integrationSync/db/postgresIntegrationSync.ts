@@ -51,7 +51,8 @@ export class PostgresIntegrationSyncDatabase
     lastSuccessAt: Date | null
   ) {
     const [row] = await this.sql<DatabaseRow[]>`
-      UPDATE integration_source SET status = ${status}, last_success_at = ${lastSuccessAt}, updated_at = NOW()
+      UPDATE integration_source
+      SET status = ${status}, last_success_at = COALESCE(${lastSuccessAt}, last_success_at), updated_at = NOW()
       WHERE workspace = ${workspace} AND id = ${sourceId}
       RETURNING *`;
     return row ? integrationSyncMappers.source(row) : null;

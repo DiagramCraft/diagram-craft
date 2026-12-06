@@ -169,6 +169,7 @@ export type IntegrationSyncDatabase = {
   upsertSource(input: IntegrationSourceDbUpsert): Promise<IntegrationSourceDbResult>;
   getSource(workspace: string, sourceKey: string): Promise<IntegrationSourceDbResult | null>;
   listSources(workspace: string): Promise<IntegrationSourceDbResult[]>;
+  /** Pass null for lastSuccessAt to keep the stored timestamp. */
   updateSourceHealth(
     workspace: string,
     sourceId: string,
