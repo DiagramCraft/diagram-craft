@@ -5,8 +5,9 @@ import { storageScope } from '../project/projectOperationHelpers';
 import type { DatabaseAdapter } from '../../db/database';
 import type { StorageAdapter } from '../../storage/storage';
 import { createLogger } from '../../utils/logger';
+import { isUuidLike } from '../../utils/publicIds';
 import type { AutoSaveWriter } from './diagramAutoSave';
-import { parseRoomPath } from './roomPath';
+import { parseRoomPath, type ParsedRoomPath } from './roomPath';
 import { coordinateContentWrite } from '../project/contentWriteCoordinator';
 
 const logger = createLogger('CollaborationAutoSave');
@@ -15,13 +16,9 @@ export const createAutoSaveWriter = (
   db: DatabaseAdapter,
   storage: StorageAdapter
 ): AutoSaveWriter => {
-  return async (relPath, content) => {
-    const parsed = parseRoomPath(relPath);
-    if (!parsed) {
-      logger.warn(`Unexpected room path format: ${relPath}`);
-      return;
-    }
+  const pendingWrites = new Map<string, Promise<void>>();
 
+  const writeContent = async (parsed: ParsedRoomPath, content: string) => {
     const workspace = await db.catalog.resolveWorkspaceSlug(parsed.workspaceSlug);
     if (!workspace) {
       logger.warn(`Unknown workspace slug in room path: ${parsed.workspaceSlug}`);
@@ -90,5 +87,28 @@ export const createAutoSaveWriter = (
         }
       }
     });
+  };
+
+  return async (relPath, content) => {
+    const parsed = parseRoomPath(relPath);
+    if (!parsed) {
+      logger.warn(`Unexpected room path format: ${relPath}`);
+      return;
+    }
+
+    // Node IDs are globally unique. Queue before lookup so aliases and variable lookup
+    // times cannot reorder writes for the same node.
+    const key = isUuidLike(parsed.fileId) ? parsed.fileId.toLowerCase() : parsed.fileId;
+    const previousWrite = pendingWrites.get(key);
+    const write = (previousWrite?.catch(() => undefined) ?? Promise.resolve()).then(() =>
+      writeContent(parsed, content)
+    );
+    pendingWrites.set(key, write);
+
+    try {
+      await write;
+    } finally {
+      if (pendingWrites.get(key) === write) pendingWrites.delete(key);
+    }
   };
 };

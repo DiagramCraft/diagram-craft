@@ -80,6 +80,7 @@ export class DiagramAutoSave {
   }
 
   private enqueueSave(save: () => Promise<void>) {
+    // Keep serialization and writes in order across debounced and primary saves.
     const operation = this.saveQueue.then(async () => {
       if (!this.disposed) await save();
     });

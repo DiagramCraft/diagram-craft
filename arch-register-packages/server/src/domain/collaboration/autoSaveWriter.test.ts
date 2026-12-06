@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { DatabaseAdapter } from '../../db/database';
 import type { StorageAdapter } from '../../storage/storage';
+import { generateAccurateSvgPreview } from '../diagram/serverDiagramRenderer';
+import type { ContentNodeDbResult } from '../project/db/contentNodeDatabase';
 import { createAutoSaveWriter } from './autoSaveWriter';
 
 vi.mock('../../utils/logger', () => ({
@@ -36,6 +38,92 @@ const makeDb = (node: any) =>
 const makeStorage = () => ({ write: vi.fn(async () => undefined) }) as unknown as StorageAdapter;
 
 describe('createAutoSaveWriter', () => {
+  it('commits snapshots in submission order per node while other nodes can save', async () => {
+    const nodeId = 'c65c7694-b58c-4844-9f22-3a4b340646e9';
+    const node = { id: nodeId, project_id: 'project-1', entity_id: null, mount_id: null };
+    const db = makeDb(node);
+    vi.mocked(db.project.contentNodes.getAnyContentNodeById).mockImplementation(
+      async (_workspace, id) => ({ ...node, id: id.toLowerCase() }) as ContentNodeDbResult
+    );
+    const storage = makeStorage();
+    const writer = createAutoSaveWriter(db, storage);
+    const olderPreview = Promise.withResolvers<string>();
+    const olderPreviewStarted = Promise.withResolvers<void>();
+    vi.mocked(generateAccurateSvgPreview)
+      .mockImplementationOnce(() => {
+        olderPreviewStarted.resolve();
+        return olderPreview.promise;
+      })
+      .mockResolvedValueOnce('<svg id="other" />')
+      .mockResolvedValueOnce('<svg id="newer" />');
+
+    const olderContent = '{"diagrams":[{"name":"old"}]}';
+    const newerContent = '{"diagrams":[{"name":"newer"}]}';
+    const olderWrite = writer(`workspace-1/project-1/${nodeId}.json`, olderContent);
+    await olderPreviewStarted.promise;
+    const newerWrite = writer(
+      `workspace-alias/other-scope/${nodeId.toUpperCase()}.json`,
+      newerContent
+    );
+    await writer('workspace-1/project-1/other-node.json', '{"diagrams":[]}');
+
+    expect(db.catalog.resolveWorkspaceSlug).toHaveBeenCalledTimes(2);
+    expect(storage.write).toHaveBeenCalledExactlyOnceWith(
+      'workspace-1',
+      'project-1',
+      'other-node',
+      expect.any(Buffer)
+    );
+
+    olderPreview.resolve('<svg id="old" />');
+    await Promise.all([olderWrite, newerWrite]);
+
+    expect(storage.write).toHaveBeenNthCalledWith(
+      2,
+      'workspace-1',
+      'project-1',
+      nodeId,
+      Buffer.from(olderContent)
+    );
+    expect(storage.write).toHaveBeenLastCalledWith(
+      'workspace-1',
+      'project-1',
+      nodeId,
+      Buffer.from(newerContent)
+    );
+    expect(db.project.contentNodes.updateContentNodeDerivedData).toHaveBeenLastCalledWith(
+      'workspace-1',
+      'project-1',
+      nodeId,
+      Buffer.byteLength(newerContent),
+      2,
+      1,
+      '<svg id="newer" />',
+      expect.any(Date)
+    );
+  });
+
+  it('continues the node queue after a write fails', async () => {
+    const db = makeDb({ id: 'file-1', project_id: 'project-1', entity_id: null, mount_id: null });
+    const storage = makeStorage();
+    vi.mocked(storage.write).mockRejectedValueOnce(new Error('Storage write failed'));
+    const writer = createAutoSaveWriter(db, storage);
+
+    const path = 'workspace-1/project-1/file-1.json';
+    const failed = writer(path, '{"diagrams":[]}');
+    const newerContent = '{"diagrams":[{"name":"newer"}]}';
+    const succeeded = writer(path, newerContent);
+
+    await expect(failed).rejects.toThrow('Storage write failed');
+    await expect(succeeded).resolves.toBeUndefined();
+    expect(storage.write).toHaveBeenLastCalledWith(
+      'workspace-1',
+      'project-1',
+      'file-1',
+      Buffer.from(newerContent)
+    );
+  });
+
   it('writes to the resolved project scope instead of the room path scope', async () => {
     const db = makeDb({
       id: 'file-1',
