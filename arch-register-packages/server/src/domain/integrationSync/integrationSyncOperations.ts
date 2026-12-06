@@ -366,22 +366,22 @@ export const relinkIntegrationRecord = async (
       db.core.transaction(async tx => {
         const record = await tx.integrationSync.getManagedRecord(ws, id);
         if (!record) throw new Error(`Managed integration record '${id}' not found`);
-        const targetExists =
+        const target =
           record.record_type === 'entity'
             ? await tx.catalog.getEntity(ws, recordId, { forUpdate: true })
             : record.record_type === 'relation'
               ? await tx.relation.getRelation(ws, recordId)
               : await tx.artifact.getArtifact(ws, recordId);
-        if (!targetExists) throw new Error(`Target record '${recordId}' was not found`);
+        if (!target) throw new Error(`Target record '${recordId}' was not found`);
         if (record.record_type === 'entity' || record.record_type === 'relation') {
           await tx.externalIdentity.upsert({
             workspace: ws,
             source: record.source_key,
             external_key: record.external_key,
-            record_id: recordId
+            record_id: target.id
           });
         }
-        const relinked = await tx.integrationSync.relinkRecord(ws, id, recordId);
+        const relinked = await tx.integrationSync.relinkRecord(ws, id, target.id);
         if (!relinked) throw new Error(`Managed integration record '${id}' could not be relinked`);
         const user = event.context.user;
         await tx.audit.createAuditLog({
@@ -396,7 +396,7 @@ export const relinkIntegrationRecord = async (
           schema_id: null,
           changes: {
             old: { record_id: record.record_id, state: record.state },
-            new: { record_id: recordId, state: 'active' }
+            new: { record_id: target.id, state: 'active' }
           },
           metadata: {
             integrationSync: true,
