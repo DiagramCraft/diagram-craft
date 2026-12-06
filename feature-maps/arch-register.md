@@ -1426,7 +1426,8 @@
             - @id:ar.content.diagrams.editing Users can open associated diagrams in the Diagram Craft editing experience
               where the integration is configured. Live collaboration on workspace and entity diagrams requires
               content edit permission to make changes. Users with view-only access can receive live updates, and
-              mounted diagrams are read-only for all collaborators. Entity data and field values exposed through this
+              mounted diagrams are read-only for all collaborators. The server saves received edits when the last
+              collaborator disconnects. Entity data and field values exposed through this
               integration are scrubbed of access-restricted field groups per viewer, mirroring the redaction applied
               when viewing the entity directly; typed relation fields expose the connected endpoint entity IDs while
               relation-instance attributes remain private to Arch Register.

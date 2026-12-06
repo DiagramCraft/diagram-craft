@@ -49,6 +49,8 @@ const matchesPath = (requestUrl: string, basePath: string) => {
 class WSSharedDoc extends Y.Doc {
   readonly conns = new Map<WebSocket, { controlledIds: Set<number>; grant: RoomGrant }>();
   readonly awareness = new awarenessProtocol.Awareness(this);
+  autoSave?: DiagramAutoSave;
+  finalSave?: Promise<void> | 'retry';
 
   constructor(
     readonly name: string,
@@ -98,7 +100,6 @@ class WSSharedDoc extends Y.Doc {
 
 export class YjsCollaborationServer implements CollaborationServer {
   private readonly docs = new Map<string, WSSharedDoc>();
-  private readonly autoSaves = new Map<string, DiagramAutoSave>();
   private readonly webSocketServer = new WebSocketServer({ noServer: true });
   private boundServer?: ReturnType<typeof createServer>;
   private readonly upgradeHandler: (request: IncomingMessage, socket: Socket, head: Buffer) => void;
@@ -113,19 +114,7 @@ export class YjsCollaborationServer implements CollaborationServer {
       'connection',
       (connection: WebSocket, request: IncomingMessage, grant: RoomGrant) => {
         const docName = getDocName(request.url ?? this.basePath, this.basePath);
-        this.setupYjsWebSocketConnection(connection, docName, grant);
-
-        if (!this.autoSaves.has(docName) && this.autoSaveWriter && docName.endsWith('.json')) {
-          const doc = this.docs.get(docName);
-          if (doc) {
-            const tempPath = this.tempPathResolver?.(docName) ?? docName;
-            log.debug(`Setting up auto-save on WebSocket connect: ${docName}`);
-            this.autoSaves.set(
-              docName,
-              new DiagramAutoSave(doc, docName, tempPath, this.autoSaveWriter)
-            );
-          }
-        }
+        this.setupYjsWebSocketConnection(connection, this.getOrCreateYDoc(docName), grant);
       }
     );
 
@@ -172,51 +161,28 @@ export class YjsCollaborationServer implements CollaborationServer {
   }
 
   ensureRoom(name: string) {
-    const normalized = normalizeDocName(name);
-    const doc = this.getOrCreateYDoc(normalized);
-    log.debug(
-      `ensureRoom: name=${name} normalized=${normalized} hasWriter=${!!this.autoSaveWriter} hasAutoSave=${this.autoSaves.has(normalized)}`
-    );
-
-    if (!this.autoSaves.has(normalized) && this.autoSaveWriter && normalized.endsWith('.json')) {
-      const tempPath = this.tempPathResolver?.(normalized) ?? normalized;
-      log.debug(`Setting up auto-save for room: ${normalized}`);
-      this.autoSaves.set(
-        normalized,
-        new DiagramAutoSave(doc, normalized, tempPath, this.autoSaveWriter)
-      );
-    }
+    this.getOrCreateYDoc(normalizeDocName(name));
   }
 
-  close() {
-    const flushes: Promise<void>[] = [];
-    for (const [docName, autoSave] of this.autoSaves.entries()) {
-      flushes.push(
-        autoSave.flushPrimaryIfDirty('dispose').catch(error => {
-          log.error(`Failed to flush auto-save on shutdown: ${docName}`, error);
-        })
-      );
-      autoSave.dispose();
-    }
-    this.autoSaves.clear();
-
+  async close() {
     if (this.boundServer) {
       this.boundServer.off('upgrade', this.upgradeHandler);
       this.boundServer = undefined;
     }
 
-    return Promise.all(flushes).then(
-      () =>
-        new Promise<void>((resolve, reject) => {
-          this.webSocketServer.close((error?: Error) => {
-            if (error) {
-              reject(error);
-              return;
-            }
-
-            resolve();
-          });
-        })
+    await new Promise<void>((resolve, reject) => {
+      this.webSocketServer.close(error => (error ? reject(error) : resolve()));
+    });
+    await Promise.all(
+      [...this.docs.values()].map(async doc => {
+        if (doc.finalSave instanceof Promise) {
+          await doc.finalSave;
+        } else {
+          await this.finalizeEmptyRoom(doc);
+        }
+        // A failed final save can be retried while the server is running.
+        if (this.docs.get(doc.name) === doc) this.disposeRoom(doc);
+      })
     );
   }
 
@@ -227,39 +193,65 @@ export class YjsCollaborationServer implements CollaborationServer {
     }
 
     const doc = new WSSharedDoc(docName, (doc, conn, msg) => this.send(doc, conn, msg));
+    if (this.autoSaveWriter && docName.endsWith('.json')) {
+      const tempPath = this.tempPathResolver?.(docName) ?? docName;
+      doc.autoSave = new DiagramAutoSave(doc, docName, tempPath, this.autoSaveWriter, () => {
+        if (doc.conns.size === 0 && doc.finalSave) {
+          if (doc.finalSave === 'retry') this.finalizeEmptyRoom(doc);
+          return;
+        }
+        this.flushAutoSave(doc, 'interval');
+      });
+    }
     this.docs.set(docName, doc);
     return doc;
   }
 
-  private flushAutoSave(
-    docName: string,
-    reason: 'room-enter' | 'room-leave' | 'dispose'
-  ): Promise<void> {
-    const autoSave = this.autoSaves.get(docName);
-    return autoSave?.flushPrimaryIfDirty(reason) ?? Promise.resolve();
+  private flushAutoSave(doc: WSSharedDoc, reason: 'interval' | 'room-enter' | 'room-leave'): void {
+    doc.autoSave?.flushPrimaryIfDirty().catch(error => {
+      log.error(`Failed to flush auto-save (${reason}): ${doc.name}`, error);
+    });
+  }
+
+  private disposeRoom(doc: WSSharedDoc) {
+    this.docs.delete(doc.name);
+    doc.autoSave?.dispose();
+    doc.destroy();
+  }
+
+  private finalizeEmptyRoom(doc: WSSharedDoc) {
+    if (!doc.autoSave) {
+      this.disposeRoom(doc);
+      return;
+    }
+
+    const finalSave = doc.autoSave.flushPendingToPrimary().then(
+      () => {
+        // A client may have rejoined and left while this write was in progress.
+        if (doc.finalSave !== finalSave) return;
+        doc.finalSave = undefined;
+        if (doc.conns.size === 0) this.disposeRoom(doc);
+      },
+      error => {
+        log.error(`Failed to flush auto-save for empty room: ${doc.name}`, error);
+        if (doc.finalSave === finalSave) doc.finalSave = 'retry';
+      }
+    );
+    doc.finalSave = finalSave;
+    return finalSave;
   }
 
   private closeConn(doc: WSSharedDoc, conn: WebSocket, code?: number, reason?: string): void {
-    const controlledIds = doc.conns.get(conn);
+    const state = doc.conns.get(conn);
+    if (!state) return;
     doc.conns.delete(conn);
+    const lastConnection = doc.conns.size === 0;
+    awarenessProtocol.removeAwarenessStates(doc.awareness, [...state.controlledIds], null);
 
-    if (controlledIds) {
-      awarenessProtocol.removeAwarenessStates(
-        doc.awareness,
-        [...controlledIds.controlledIds],
-        null
-      );
-    }
-
-    this.flushAutoSave(doc.name, 'room-leave').catch(error => {
-      log.error(`Failed to flush auto-save on room leave: ${doc.name}`, error);
-    });
-
-    if (doc.conns.size === 0) {
-      this.docs.delete(doc.name);
-      doc.destroy();
-      this.autoSaves.get(doc.name)?.dispose();
-      this.autoSaves.delete(doc.name);
+    if (lastConnection) {
+      this.finalizeEmptyRoom(doc);
+    } else {
+      this.flushAutoSave(doc, 'room-leave');
     }
 
     conn.close(code, reason);
@@ -283,6 +275,9 @@ export class YjsCollaborationServer implements CollaborationServer {
   }
 
   private messageListener(conn: WebSocket, doc: WSSharedDoc, message: Uint8Array): void {
+    const grant = doc.conns.get(conn)?.grant;
+    if (!grant) return;
+
     try {
       const encoder = encoding.createEncoder();
       const decoder = decoding.createDecoder(message);
@@ -292,8 +287,7 @@ export class YjsCollaborationServer implements CollaborationServer {
         case messageSync:
           {
             const syncType = decoding.readVarUint(decoder);
-            const grant = doc.conns.get(conn)?.grant;
-            if (grant?.readOnly && (syncType === syncStep2 || syncType === syncUpdate)) {
+            if (grant.readOnly && (syncType === syncStep2 || syncType === syncUpdate)) {
               log.warn(
                 `Dropped write from read-only collaboration room: docName=${doc.name} userId=${grant.userId}`
               );
@@ -332,14 +326,11 @@ export class YjsCollaborationServer implements CollaborationServer {
     }
   }
 
-  private setupYjsWebSocketConnection(conn: WebSocket, docName: string, grant: RoomGrant): void {
+  private setupYjsWebSocketConnection(conn: WebSocket, doc: WSSharedDoc, grant: RoomGrant): void {
     conn.binaryType = 'arraybuffer';
-    const doc = this.getOrCreateYDoc(docName);
-    log.debug(`WebSocket connected: docName=${docName} hasAutoSave=${this.autoSaves.has(docName)}`);
+    log.debug(`WebSocket connected: docName=${doc.name} hasAutoSave=${!!doc.autoSave}`);
     doc.conns.set(conn, { controlledIds: new Set(), grant });
-    this.flushAutoSave(docName, 'room-enter').catch(error => {
-      log.error(`Failed to flush auto-save on room enter: ${docName}`, error);
-    });
+    this.flushAutoSave(doc, 'room-enter');
 
     conn.on('message', (message: Buffer | ArrayBuffer | Buffer[]) => {
       const raw =
@@ -366,7 +357,7 @@ export class YjsCollaborationServer implements CollaborationServer {
         const connectionGrant = doc.conns.get(conn)?.grant;
         if (connectionGrant && Date.now() / 1000 >= connectionGrant.tokenExpiresAt) {
           log.info(
-            `Closing expired collaboration connection: docName=${docName} userId=${connectionGrant.userId}`
+            `Closing expired collaboration connection: docName=${doc.name} userId=${connectionGrant.userId}`
           );
           this.closeConn(doc, conn, 4401, 'Access token expired');
           clearInterval(pingInterval);
