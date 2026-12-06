@@ -33,6 +33,8 @@ const makeServerRegistry = (): Registry => {
 
 export type AutoSaveWriter = (relPath: string, content: string) => Promise<unknown>;
 
+type DiagramSnapshot = { readonly sequence: number; readonly content: string };
+
 export class DiagramAutoSave {
   // DiagramDocument is created lazily on the first Y.Doc update to avoid making
   // local CRDT mutations (via getMap) before the client has synced its state.
@@ -44,8 +46,10 @@ export class DiagramAutoSave {
   private readonly realRelPath: string;
   private readonly tempRelPath: string;
   private readonly primarySaveInterval: ReturnType<typeof setInterval>;
-  private latestSerializedContent: string | undefined;
-  private hasPendingPrimarySave = false;
+  private serializationSequence = 0;
+  private latestCompletedSequence = 0;
+  private latestSnapshot: DiagramSnapshot | undefined;
+  private flushedSequence = 0;
 
   constructor(
     private readonly yDoc: Y.Doc,
@@ -95,31 +99,34 @@ export class DiagramAutoSave {
     }
 
     log.debug(`Serializing ${this.tempRelPath}...`);
+    const sequence = ++this.serializationSequence;
     const serialized = await serializeDiagramDocument(this.document, { anchorMode: 'stored' });
+    if (sequence < this.latestCompletedSequence) return;
     if (serialized.diagrams.length === 0) {
       log.warn(`Skipping save for ${this.tempRelPath}: serialized document has no diagrams`);
       return;
     }
     log.debug(`Serialized ${this.tempRelPath}: ${serialized.diagrams.length} diagram(s)`);
     const content = JSON.stringify(serialized, null, 2);
-    if (content === this.latestSerializedContent) {
+    this.latestCompletedSequence = sequence;
+    if (content === this.latestSnapshot?.content) {
       log.trace(`Skipping unchanged auto-save payload for ${this.tempRelPath}`);
       return;
     }
-    this.latestSerializedContent = content;
-    this.hasPendingPrimarySave = true;
+    this.latestSnapshot = { sequence, content };
     await this.writer(this.tempRelPath, content);
     log.info(`Saved ${this.tempRelPath}`);
   }
 
   async flushPrimaryIfDirty(reason: 'interval' | 'room-enter' | 'room-leave' | 'dispose') {
-    if (!this.hasPendingPrimarySave || this.latestSerializedContent === undefined) {
+    const snapshot = this.latestSnapshot;
+    if (!snapshot || snapshot.sequence === this.flushedSequence) {
       return;
     }
 
     log.debug(`Flushing primary file for ${this.realRelPath} (${reason})`);
-    await this.writer(this.realRelPath, this.latestSerializedContent);
-    this.hasPendingPrimarySave = false;
+    await this.writer(this.realRelPath, snapshot.content);
+    if (this.latestSnapshot === snapshot) this.flushedSequence = snapshot.sequence;
     log.info(`Saved ${this.realRelPath}`);
   }
 
