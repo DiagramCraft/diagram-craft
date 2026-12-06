@@ -104,7 +104,7 @@ export class PostgresIntegrationSyncDatabase
       SET status = ${input.status}, coverage = ${input.coverage}, ended_at = ${input.ended_at},
           counts = ${this.json(input.counts)}, warnings = ${this.json(input.warnings)},
           failures = ${this.json(input.failures)}, updated_at = ${input.ended_at}
-      WHERE workspace = ${workspace} AND id = ${id}
+      WHERE workspace = ${workspace} AND id = ${id} AND status = 'running'
       RETURNING *`;
     return row ? integrationSyncMappers.run(row) : null;
   }
@@ -160,17 +160,16 @@ export class PostgresIntegrationSyncDatabase
   }
 
   async markMissing(workspace: string, sourceId: string, runId: string, scopeKey: string | null) {
-    if (scopeKey == null) {
-      await this.sql`
-        UPDATE integration_managed_record SET state = 'missing', updated_at = NOW()
-        WHERE workspace = ${workspace} AND source_id = ${sourceId} AND scope_key IS NULL
-          AND (last_seen_run_id IS NULL OR last_seen_run_id <> ${runId}) AND state <> 'orphaned'`;
-      return;
-    }
     await this.sql`
       UPDATE integration_managed_record SET state = 'missing', updated_at = NOW()
-      WHERE workspace = ${workspace} AND source_id = ${sourceId} AND scope_key = ${scopeKey}
-        AND (last_seen_run_id IS NULL OR last_seen_run_id <> ${runId}) AND state <> 'orphaned'`;
+      WHERE workspace = ${workspace} AND source_id = ${sourceId}
+        AND scope_key IS NOT DISTINCT FROM ${scopeKey}
+        AND state <> 'orphaned'
+        AND (last_seen_run_id IS NULL OR EXISTS (
+          SELECT 1 FROM integration_sync_run AS sighting
+          WHERE sighting.id = integration_managed_record.last_seen_run_id
+            AND sighting.started_at < (SELECT started_at FROM integration_sync_run WHERE id = ${runId})
+        ))`;
   }
 
   async relinkRecord(workspace: string, id: string, recordId: string) {

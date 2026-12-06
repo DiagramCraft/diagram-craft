@@ -2,8 +2,10 @@ import { randomUUID } from 'node:crypto';
 import type {
   IntegrationManagedRecord,
   IntegrationSource,
+  IntegrationSyncCounts,
   IntegrationSyncRun
 } from '@arch-register/api-types/integrationSyncContract';
+import { vi } from 'vitest';
 import { createApiTest, expect } from '../helpers/fixtures';
 import type { TestServer } from '../helpers/serverHelper';
 import { seedCatalogEntities, seedIds, seedIntegrationSyncData } from '../helpers/seedHelper';
@@ -32,7 +34,8 @@ const startIntegrationRun = async (
   server: TestServer,
   authorization: string,
   source: string,
-  externalRunId: string
+  externalRunId: string,
+  scopeKey?: string | null
 ) => {
   const existing = await server.db.integrationSync.getSource(seedIds.workspace.default, source);
   const now = new Date();
@@ -51,10 +54,10 @@ const startIntegrationRun = async (
   const start = await fetch(integrationUrl(server.baseUrl, `${sourcePath}/runs`), {
     method: 'POST',
     headers: { Authorization: authorization, 'content-type': 'application/json' },
-    body: JSON.stringify({ externalRunId, coverage: 'partial' })
+    body: JSON.stringify({ externalRunId, scopeKey, coverage: 'partial' })
   });
   expect(start.status).toBe(200);
-  return (await start.json()) as { id: string };
+  return (await start.json()) as IntegrationSyncRun;
 };
 
 const mutationBody = (name: string) => ({
@@ -70,6 +73,62 @@ const mutationBody = (name: string) => ({
   _tags: [],
   _links: []
 });
+
+const noChanges: IntegrationSyncCounts = {
+  created: 0,
+  updated: 0,
+  unchanged: 0,
+  failed: 0,
+  warnings: 0
+};
+
+const finishIntegrationRun = async (
+  server: TestServer,
+  authorization: string,
+  runId: string,
+  body: Pick<IntegrationSyncRun, 'status' | 'coverage' | 'counts'> &
+    Partial<Pick<IntegrationSyncRun, 'warnings' | 'failures'>>
+) => {
+  const response = await fetch(integrationUrl(server.baseUrl, `/sync-runs/${runId}`), {
+    method: 'PATCH',
+    headers: { Authorization: authorization, 'content-type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  expect(response.status).toBe(200);
+  return (await response.json()) as IntegrationSyncRun;
+};
+
+const submitIntegrationRecord = async (
+  server: TestServer,
+  authorization: string,
+  run: IntegrationSyncRun,
+  name: string
+) => {
+  const response = await fetch(
+    integrationUrl(server.baseUrl, `/entities/byExternalKey/${run.sourceKey}/${name}`),
+    {
+      method: 'PUT',
+      headers: { Authorization: authorization, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        ...mutationBody(name),
+        syncContext: { runId: run.id, scopeKey: run.scopeKey ?? undefined }
+      })
+    }
+  );
+  expect(response.status).toBe(200);
+};
+
+const getIntegrationDashboard = async (server: TestServer, authorization: string) => {
+  const response = await fetch(integrationUrl(server.baseUrl, '/sync-control-center'), {
+    headers: { Authorization: authorization }
+  });
+  expect(response.status).toBe(200);
+  return (await response.json()) as {
+    records: IntegrationManagedRecord[];
+    runs: IntegrationSyncRun[];
+    sources: IntegrationSource[];
+  };
+};
 
 test.describe('integration entity surface', () => {
   test('exposes typed relation metadata, paginated reads, and CRUD', async ({ server, auth }) => {
@@ -402,6 +461,127 @@ test.describe('integration entity surface', () => {
         expect.objectContaining({ externalKey: 'e2e-record', state: 'active' }),
         expect.objectContaining({ state: 'missing' })
       ])
+    );
+  });
+
+  test.for([{ scopeKey: 'catalog' }, { scopeKey: null }])(
+    'preserves newer sightings when an older run finishes in scope $scopeKey',
+    async ({ scopeKey }, { server, auth }) => {
+      const source = `e2e-out-of-order-${scopeKey ?? 'unscoped'}`;
+      const otherScope = await startIntegrationRun(
+        server,
+        auth,
+        source,
+        'other-scope',
+        scopeKey === null ? 'catalog' : null
+      );
+      await submitIntegrationRecord(server, auth, otherScope, `${source}-other-scope`);
+      const prior = await startIntegrationRun(server, auth, source, 'prior', scopeKey);
+      await vi.waitFor(() => expect(Date.now()).toBeGreaterThan(Date.parse(prior.startedAt)));
+      const older = await startIntegrationRun(server, auth, source, 'older', scopeKey);
+
+      // The prior run submits after the older run starts, but represents an earlier scan.
+      await submitIntegrationRecord(server, auth, prior, `${source}-omitted`);
+      await submitIntegrationRecord(server, auth, older, `${source}-seen-in-older`);
+      const newer = await startIntegrationRun(server, auth, source, 'newer', scopeKey);
+      await submitIntegrationRecord(server, auth, newer, `${source}-seen-in-newer`);
+      await finishIntegrationRun(server, auth, newer.id, {
+        status: 'succeeded',
+        coverage: 'partial',
+        counts: { ...noChanges, created: 1 }
+      });
+
+      const recordsForSource = async () => {
+        const { records } = await getIntegrationDashboard(server, auth);
+        return Object.fromEntries(
+          records
+            .filter(record => record.sourceKey === source)
+            .map(record => [record.externalKey, record])
+        );
+      };
+      const before = await recordsForSource();
+      await finishIntegrationRun(server, auth, older.id, {
+        status: 'succeeded',
+        coverage: 'complete',
+        counts: { ...noChanges, created: 1 }
+      });
+      expect(await recordsForSource()).toEqual({
+        [`${source}-other-scope`]: before[`${source}-other-scope`],
+        [`${source}-omitted`]: expect.objectContaining({
+          state: 'missing',
+          lastSeenRunId: prior.id
+        }),
+        [`${source}-seen-in-older`]: before[`${source}-seen-in-older`],
+        [`${source}-seen-in-newer`]: before[`${source}-seen-in-newer`]
+      });
+      expect(before[`${source}-seen-in-newer`]).toMatchObject({
+        state: 'active',
+        lastSeenRunId: newer.id
+      });
+    }
+  );
+
+  test('replays finalization without changing the saved result or dashboard', async ({
+    server,
+    auth
+  }) => {
+    const source = 'e2e-finish-replay';
+    const earlier = await startIntegrationRun(server, auth, source, 'earlier');
+    await vi.waitFor(() => expect(Date.now()).toBeGreaterThan(Date.parse(earlier.startedAt)));
+    const original = await startIntegrationRun(server, auth, source, 'original');
+    const finished = await finishIntegrationRun(server, auth, original.id, {
+      status: 'succeeded',
+      coverage: 'complete',
+      counts: { ...noChanges, warnings: 1 },
+      warnings: ['Original warning']
+    });
+
+    await submitIntegrationRecord(server, auth, earlier, 'e2e-replay-earlier-record');
+    const newer = await startIntegrationRun(server, auth, source, 'newer');
+    await submitIntegrationRecord(server, auth, newer, 'e2e-replay-newer-record');
+    const before = await getIntegrationDashboard(server, auth);
+
+    expect(
+      await finishIntegrationRun(server, auth, original.id, {
+        status: 'succeeded',
+        coverage: 'complete',
+        counts: noChanges
+      })
+    ).toEqual(finished);
+    expect(
+      await finishIntegrationRun(server, auth, original.id, {
+        status: 'failed',
+        coverage: 'partial',
+        counts: { ...noChanges, failed: 1 },
+        failures: ['Conflicting retry']
+      })
+    ).toEqual(finished);
+    expect(await getIntegrationDashboard(server, auth)).toEqual(before);
+  });
+
+  test('concurrent finalizations return the same committed result', async ({ server, auth }) => {
+    const source = 'e2e-concurrent-finish';
+    const run = await startIntegrationRun(server, auth, source, 'concurrent');
+    const [success, failure] = await Promise.all([
+      finishIntegrationRun(server, auth, run.id, {
+        status: 'succeeded',
+        coverage: 'complete',
+        counts: noChanges
+      }),
+      finishIntegrationRun(server, auth, run.id, {
+        status: 'failed',
+        coverage: 'partial',
+        counts: { ...noChanges, failed: 1 }
+      })
+    ]);
+
+    expect(success).toEqual(failure);
+    const { runs, sources } = await getIntegrationDashboard(server, auth);
+    expect(runs.find(candidate => candidate.id === run.id)).toEqual(success);
+    expect(sources.find(candidate => candidate.sourceKey === source)).toMatchObject(
+      success.status === 'succeeded'
+        ? { status: 'active', lastSuccessAt: success.endedAt }
+        : { status: 'degraded', lastSuccessAt: null }
     );
   });
 

@@ -193,36 +193,44 @@ export const finishIntegrationSyncRun = async (
     event,
     scope: { kind: 'workspace', workspace },
     before: ({ authCtx }) => requireExternalUpdate(authCtx),
-    operation: async ({ ws }) => {
-      const current = await db.integrationSync.getRun(ws, runId);
-      if (!current) throw new Error(`Integration sync run '${runId}' not found`);
-      const source = await db.integrationSync.getSource(ws, current.source_key);
-      if (!source) throw new Error(`Integration source '${current.source_key}' is not configured`);
-      const coverage = body.coverage ?? current.coverage;
-      const finished = await db.integrationSync.finishRun(ws, runId, {
-        status: body.status,
-        coverage,
-        ended_at: new Date(),
-        counts: body.counts,
-        warnings: body.warnings ?? [],
-        failures: body.failures ?? []
-      });
-      if (!finished) throw new Error(`Integration sync run '${runId}' could not be finalized`);
-      if (body.status === 'succeeded' && coverage === 'complete') {
-        await db.integrationSync.markMissing(ws, current.source_id, runId, current.scope_key);
-      }
-      if (source.status !== 'paused') {
-        await db.integrationSync.updateSourceHealth(
-          ws,
-          current.source_id,
-          body.status === 'succeeded' && coverage === 'complete' && (body.counts.failed ?? 0) === 0
-            ? 'active'
-            : 'degraded',
-          body.status === 'succeeded' ? finished.ended_at : null
-        );
-      }
-      return toRun(finished);
-    }
+    operation: async ({ ws }) =>
+      db.core.transaction(async ({ integrationSync }) => {
+        const current = await integrationSync.getRun(ws, runId);
+        if (!current) throw new Error(`Integration sync run '${runId}' not found`);
+        if (current.status !== 'running') return toRun(current);
+
+        const finished = await integrationSync.finishRun(ws, runId, {
+          status: body.status,
+          coverage: body.coverage ?? current.coverage,
+          ended_at: new Date(),
+          counts: body.counts,
+          warnings: body.warnings ?? [],
+          failures: body.failures ?? []
+        });
+        if (!finished) {
+          const finalized = await integrationSync.getRun(ws, runId);
+          if (finalized && finalized.status !== 'running') return toRun(finalized);
+          throw new Error(`Integration sync run '${runId}' could not be finalized`);
+        }
+
+        const source = await integrationSync.getSource(ws, finished.source_key);
+        if (!source)
+          throw new Error(`Integration source '${finished.source_key}' is not configured`);
+        const succeeded = finished.status === 'succeeded';
+        const complete = finished.coverage === 'complete';
+        if (succeeded && complete) {
+          await integrationSync.markMissing(ws, finished.source_id, runId, finished.scope_key);
+        }
+        if (source.status !== 'paused') {
+          await integrationSync.updateSourceHealth(
+            ws,
+            finished.source_id,
+            succeeded && complete && finished.counts.failed === 0 ? 'active' : 'degraded',
+            succeeded ? finished.ended_at : null
+          );
+        }
+        return toRun(finished);
+      })
   });
 
 export const recordIntegrationSyncItem = async (

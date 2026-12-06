@@ -140,10 +140,11 @@ export class SqliteIntegrationSyncDatabase
     id: string,
     input: Parameters<IntegrationSyncDatabase['finishRun']>[2]
   ) {
-    this.run(
+    return this.get(
       `UPDATE integration_sync_run
        SET status = ?, coverage = ?, ended_at = ?, counts = ?, warnings = ?, failures = ?, updated_at = ?
-       WHERE workspace = ? AND id = ?`,
+       WHERE workspace = ? AND id = ? AND status = 'running'
+       RETURNING *`,
       [
         input.status,
         input.coverage,
@@ -154,9 +155,9 @@ export class SqliteIntegrationSyncDatabase
         iso(input.ended_at),
         workspace,
         id
-      ]
+      ],
+      integrationSyncMappers.run
     );
-    return this.getRun(workspace, id);
   }
 
   async upsertManagedRecord(input: IntegrationManagedRecordDbUpsert) {
@@ -230,16 +231,17 @@ export class SqliteIntegrationSyncDatabase
   }
 
   async markMissing(workspace: string, sourceId: string, runId: string, scopeKey: string | null) {
-    const scope = scopeKey == null ? 'scope_key IS NULL' : 'scope_key = ?';
-    const params =
-      scopeKey == null ? [workspace, sourceId, runId] : [workspace, sourceId, scopeKey, runId];
     this.run(
       `UPDATE integration_managed_record
        SET state = 'missing', updated_at = ?
-       WHERE workspace = ? AND source_id = ? AND ${scope}
-         AND (last_seen_run_id IS NULL OR last_seen_run_id <> ?)
-         AND state <> 'orphaned'`,
-      [iso(new Date()), ...params]
+       WHERE workspace = ? AND source_id = ? AND scope_key IS ?
+         AND state <> 'orphaned'
+         AND (last_seen_run_id IS NULL OR EXISTS (
+           SELECT 1 FROM integration_sync_run AS sighting
+           WHERE sighting.id = integration_managed_record.last_seen_run_id
+             AND sighting.started_at < (SELECT started_at FROM integration_sync_run WHERE id = ?)
+         ))`,
+      [iso(new Date()), workspace, sourceId, scopeKey, runId]
     );
   }
 
