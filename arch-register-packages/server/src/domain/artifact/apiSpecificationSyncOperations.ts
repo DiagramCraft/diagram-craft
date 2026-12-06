@@ -375,7 +375,8 @@ export const syncApiSpecificationByExternalKey = async (
             ...trackingContext,
             recordType: 'artifact',
             externalKey: artifact.sourceKey,
-            recordId: artifact.id
+            recordId: artifact.id,
+            state: sourceResult?.sourceStatus === 'missing' ? 'missing' : 'active'
           });
         }
       }

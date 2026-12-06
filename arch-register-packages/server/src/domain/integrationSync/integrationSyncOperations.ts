@@ -235,6 +235,7 @@ export const recordIntegrationSyncItem = async (
     recordType: IntegrationManagedRecordType;
     externalKey: string;
     recordId: string | null;
+    state?: 'active' | 'missing';
   }
 ) => {
   const run = await validateIntegrationSyncContext(db, {
@@ -253,9 +254,10 @@ export const recordIntegrationSyncItem = async (
     external_key: input.externalKey,
     record_id: input.recordId,
     scope_key: input.scopeKey ?? run.scope_key,
-    last_seen_at: now,
-    last_seen_run_id: input.runId,
-    updated_at: now
+    updated_at: now,
+    ...(input.state === 'missing'
+      ? { state: 'missing', last_seen_at: null, last_seen_run_id: null }
+      : { state: 'active', last_seen_at: now, last_seen_run_id: input.runId })
   });
 };
 

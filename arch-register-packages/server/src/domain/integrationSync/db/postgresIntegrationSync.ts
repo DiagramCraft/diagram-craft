@@ -116,11 +116,14 @@ export class PostgresIntegrationSyncDatabase
           (id, workspace, source_id, source_key, record_type, external_key, record_id, state,
            scope_key, failure_count, last_error, last_seen_at, last_seen_run_id, updated_at)
         VALUES
-          (${input.id}, ${input.workspace}, ${input.source_id}, ${input.source_key}, ${input.record_type}, ${input.external_key}, ${input.record_id}, 'active', ${input.scope_key}, 0, NULL, ${input.last_seen_at}, ${input.last_seen_run_id}, ${input.updated_at})
+          (${input.id}, ${input.workspace}, ${input.source_id}, ${input.source_key}, ${input.record_type}, ${input.external_key}, ${input.record_id}, ${input.state ?? 'active'}, ${input.scope_key}, 0, NULL, ${input.last_seen_at}, ${input.last_seen_run_id}, ${input.updated_at})
         ON CONFLICT (workspace, source_id, record_type, external_key) DO UPDATE SET
-          record_id = EXCLUDED.record_id, state = 'active', scope_key = EXCLUDED.scope_key,
-          failure_count = 0, last_error = NULL, last_seen_at = EXCLUDED.last_seen_at,
-          last_seen_run_id = EXCLUDED.last_seen_run_id, updated_at = EXCLUDED.updated_at
+          record_id = EXCLUDED.record_id, state = EXCLUDED.state, scope_key = EXCLUDED.scope_key,
+          failure_count = CASE WHEN EXCLUDED.state = 'missing' THEN integration_managed_record.failure_count ELSE 0 END,
+          last_error = CASE WHEN EXCLUDED.state = 'missing' THEN integration_managed_record.last_error ELSE NULL END,
+          last_seen_at = COALESCE(EXCLUDED.last_seen_at, integration_managed_record.last_seen_at),
+          last_seen_run_id = COALESCE(EXCLUDED.last_seen_run_id, integration_managed_record.last_seen_run_id),
+          updated_at = EXCLUDED.updated_at
         RETURNING *`;
       return integrationSyncMappers.record(row!);
     } catch (error) {

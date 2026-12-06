@@ -164,15 +164,15 @@ export class SqliteIntegrationSyncDatabase
       `INSERT INTO integration_managed_record
         (id, workspace, source_id, source_key, record_type, external_key, record_id, state,
          scope_key, failure_count, last_error, last_seen_at, last_seen_run_id, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, 0, NULL, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?)
        ON CONFLICT(workspace, source_id, record_type, external_key) DO UPDATE SET
          record_id = excluded.record_id,
-         state = 'active',
+         state = excluded.state,
          scope_key = excluded.scope_key,
-         failure_count = 0,
-         last_error = NULL,
-         last_seen_at = excluded.last_seen_at,
-         last_seen_run_id = excluded.last_seen_run_id,
+         failure_count = CASE WHEN excluded.state = 'missing' THEN integration_managed_record.failure_count ELSE 0 END,
+         last_error = CASE WHEN excluded.state = 'missing' THEN integration_managed_record.last_error ELSE NULL END,
+         last_seen_at = COALESCE(excluded.last_seen_at, integration_managed_record.last_seen_at),
+         last_seen_run_id = COALESCE(excluded.last_seen_run_id, integration_managed_record.last_seen_run_id),
          updated_at = excluded.updated_at`,
       [
         input.id,
@@ -182,8 +182,9 @@ export class SqliteIntegrationSyncDatabase
         input.record_type,
         input.external_key,
         input.record_id,
+        input.state ?? 'active',
         input.scope_key,
-        iso(input.last_seen_at),
+        input.last_seen_at?.toISOString() ?? null,
         input.last_seen_run_id,
         iso(input.updated_at)
       ]

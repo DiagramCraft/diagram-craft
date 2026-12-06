@@ -103,10 +103,11 @@ export type IntegrationManagedRecordDbUpsert = {
   external_key: string;
   record_id: string | null;
   scope_key: string | null;
-  last_seen_at: Date;
-  last_seen_run_id: string;
   updated_at: Date;
-};
+} & (
+  | { state?: 'active'; last_seen_at: Date; last_seen_run_id: string }
+  | { state: 'missing'; last_seen_at: null; last_seen_run_id: null }
+);
 
 export const integrationSyncMappers = {
   source: (row: DatabaseRow): IntegrationSourceDbResult => ({
