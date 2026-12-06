@@ -1,5 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import type { IntegrationManagedRecord } from '@arch-register/api-types/integrationSyncContract';
+import type {
+  IntegrationManagedRecord,
+  IntegrationSource,
+  IntegrationSyncRun
+} from '@arch-register/api-types/integrationSyncContract';
 import { createApiTest, expect } from '../helpers/fixtures';
 import type { TestServer } from '../helpers/serverHelper';
 import { seedCatalogEntities, seedIds, seedIntegrationSyncData } from '../helpers/seedHelper';
@@ -400,6 +404,67 @@ test.describe('integration entity surface', () => {
       ])
     );
   });
+
+  test.for(['failed', 'cancelled'] as const)(
+    'preserves the last successful run timestamp after a %s run',
+    async (unsuccessfulStatus, { server, auth }) => {
+      const sourceKey = `e2e-last-success-${unsuccessfulStatus}`;
+      const headers = { Authorization: auth, 'content-type': 'application/json' };
+      const configure = await fetch(settingsIntegrationSourceUrl(server.baseUrl, sourceKey), {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ displayName: sourceKey, type: 'test', status: 'active' })
+      });
+      expect(configure.status).toBe(200);
+
+      const finishRun = async (
+        externalRunId: string,
+        status: 'succeeded' | 'failed' | 'cancelled'
+      ) => {
+        const start = await fetch(
+          integrationUrl(server.baseUrl, `/sync-sources/${sourceKey}/runs`),
+          {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ externalRunId, coverage: 'complete' })
+          }
+        );
+        expect(start.status).toBe(200);
+        const { id } = (await start.json()) as IntegrationSyncRun;
+        const finish = await fetch(integrationUrl(server.baseUrl, `/sync-runs/${id}`), {
+          method: 'PATCH',
+          headers,
+          body: JSON.stringify({
+            status,
+            counts: { created: 0, updated: 0, unchanged: 0, failed: 0, warnings: 0 }
+          })
+        });
+        expect(finish.status).toBe(200);
+        const run = (await finish.json()) as IntegrationSyncRun;
+        expect(run.status).toBe(status);
+        return run;
+      };
+
+      const getSource = async () => {
+        const dashboard = await fetch(integrationUrl(server.baseUrl, '/sync-control-center'), {
+          headers
+        });
+        expect(dashboard.status).toBe(200);
+        const { sources } = (await dashboard.json()) as { sources: IntegrationSource[] };
+        return sources.find(source => source.sourceKey === sourceKey);
+      };
+
+      await finishRun('before-success', unsuccessfulStatus);
+      expect(await getSource()).toMatchObject({ status: 'degraded', lastSuccessAt: null });
+
+      const { endedAt } = await finishRun('success', 'succeeded');
+      expect(endedAt).toEqual(expect.any(String));
+      expect(await getSource()).toMatchObject({ status: 'active', lastSuccessAt: endedAt });
+
+      await finishRun('after-success', unsuccessfulStatus);
+      expect(await getSource()).toMatchObject({ status: 'degraded', lastSuccessAt: endedAt });
+    }
+  );
 
   test('orphaned records from catalog deletion can be relinked or unmanaged', async ({
     server,
