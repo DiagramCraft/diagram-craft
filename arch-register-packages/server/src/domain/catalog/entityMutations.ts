@@ -222,8 +222,18 @@ export const updateEntityWithAuditIfVersion = async (
   );
 
   if (row == null) return null;
-  await recalculateEntityDerivedFields(db, params.workspace, [params.entityId]);
+  const recalculated = await recalculateEntityDerivedFields(db, params.workspace, [
+    params.entityId
+  ]);
   assertEntityGraphValid(await validateEntityGraph(db, params.workspace, [params.entityId]));
+
+  // Recalculation can update the stored data without incrementing the entity version.
+  const snapshotRow = recalculated
+    ? await db.catalog.getEntity(params.workspace, params.entityId)
+    : row;
+  if (snapshotRow == null) {
+    throw new Error(`Entity ${params.entityId} is missing after derived field recalculation`);
+  }
 
   await logAudit(db, {
     workspace: params.workspace,
@@ -251,7 +261,7 @@ export const updateEntityWithAuditIfVersion = async (
     commit_message: null,
     created_at: new Date(),
     created_by: params.actor.id,
-    state: entityToBaseState(row),
+    state: entityToBaseState(snapshotRow),
     applied_case_revision_id: params.appliedCaseRevisionId ?? null
   });
   await db.catalog.pruneAutosaveVersions(params.workspace, params.entityId, AUTOSAVE_KEEP_COUNT);

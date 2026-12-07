@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TechnologyEolMapping } from '@arch-register/api-types/jobsContract';
 import type { DatabaseAdapter } from '../../db/database';
+import {
+  createFixtureEntity,
+  createFixtureSchema,
+  createFixtureWorkspace
+} from '../../db/testSupport/fixtures';
+import { provisionSqliteDatabase } from '../../db/testSupport/provisionDatabase';
 import type { EntityDbResult, SchemaDbResult } from '../catalog/db/catalogDatabase';
 import { createTechnologyEolJobHandler } from './technologyEolJob';
 import { RetryableJobError } from './jobRetry';
@@ -139,6 +145,82 @@ const run = (
   });
 
 describe('technology EOL job', () => {
+  it('records recalculated derived fields in the synced entity version', async () => {
+    const { db, teardown } = await provisionSqliteDatabase();
+    try {
+      const workspace = await createFixtureWorkspace(db);
+      const schemaId = await createFixtureSchema(db, workspace, {
+        fields: [
+          ...schema.fields,
+          {
+            id: 'latest_copy',
+            name: 'Latest version copy',
+            type: 'derived',
+            requirementLevel: 'optional',
+            expression: 'entity.latest',
+            resultType: 'text'
+          },
+          {
+            id: 'display_name',
+            name: 'Display name',
+            type: 'derived',
+            requirementLevel: 'optional',
+            expression: 'entity.metadata.name',
+            resultType: 'text'
+          }
+        ]
+      });
+      const initial = await createFixtureEntity(db, workspace, schemaId, {
+        name: entity.name,
+        data: {
+          ...entity.data,
+          latest: '20.1.0',
+          latest_copy: '20.1.0',
+          display_name: entity.name
+        }
+      });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => releaseResponse())
+      );
+      const handler = createTechnologyEolJobHandler(db);
+      const context = {
+        jobId: 'run-1',
+        workspace,
+        payload: { schemaId, mapping },
+        signal: new AbortController().signal
+      };
+
+      expect(await handler(context)).toEqual({ processed: 1, updated: 1, failed: 0, skipped: 0 });
+
+      const live = await db.catalog.getEntity(workspace, initial.id);
+      const version = (initial.version ?? 1) + 1;
+      expect(live).toMatchObject({
+        version,
+        data: { latest: '20.20.2', latest_copy: '20.20.2', display_name: entity.name }
+      });
+      const versions = await db.catalog.listEntityVersions(workspace, initial.id);
+      expect(versions).toHaveLength(1);
+      expect(versions[0]).toMatchObject({
+        version_number: version,
+        kind: 'autosave',
+        state: { version }
+      });
+      expect(versions[0]?.state['data']).toEqual(live?.data);
+
+      const auditFilter = { entityId: initial.id, entityType: 'entity', operation: 'update' };
+      const audits = await db.audit.listAuditLogs(workspace, auditFilter);
+      expect(audits).toHaveLength(1);
+      expect(audits[0]?.metadata).toMatchObject({ requestId: context.jobId, status: 'success' });
+
+      expect(await handler(context)).toEqual({ processed: 1, updated: 0, failed: 0, skipped: 0 });
+      expect(await db.catalog.listEntityVersions(workspace, initial.id)).toEqual(versions);
+      expect(await db.audit.listAuditLogs(workspace, auditFilter)).toEqual(audits);
+    } finally {
+      await teardown();
+    }
+  });
+
   it('maps provider values through the external entity update path', async () => {
     vi.stubGlobal(
       'fetch',
