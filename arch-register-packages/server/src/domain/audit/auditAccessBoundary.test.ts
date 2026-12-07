@@ -8,6 +8,7 @@ import { join, relative } from 'node:path';
 //    (`listAuditLog`), or strips `changes` immediately via `stripAuditChanges` (`getAuditStats`)
 //  - workspaceAnalyticsOperations.ts, which uses `listAuditLogSummaries()` and never loads JSON
 //  - DB contract tests, which assert raw DB-layer behavior
+//  - technologyEolJob.test.ts, which only reads audit rows from its own test database
 //
 // If this test fails because a new call site appeared, don't just add it to the allowlist: make
 // sure the new consumer either redacts via `redactAuditEntryChanges` or strips `changes` via
@@ -16,7 +17,8 @@ const ALLOWED_CALL_SITES = new Set([
   'domain/audit/auditOperations.ts',
   'domain/analytics/workspaceAnalyticsOperations.ts',
   'db/contract-tests/audit.contract.test.ts',
-  'db/contract-tests/assessmentRecurrence.contract.test.ts'
+  'db/contract-tests/assessmentRecurrence.contract.test.ts',
+  'domain/jobs/technologyEolJob.test.ts'
 ]);
 
 const SRC_ROOT = join(__dirname, '..', '..');

@@ -1692,6 +1692,7 @@
             - @id:ar.integrations.jobs.standard_jobs Administrators can configure a Technology End of Life job to
               hydrate mapped schema fields from endoflife.date while recording those fields as scheduled integration
               data. The job preserves stored Security Support Until dates when the provider date is missing or invalid.
+              Entity versions created by the job capture recalculated derived fields.
 
             - @id:ar.integrations.jobs.currency-rates The system refreshes a shared daily currency-rate snapshot for
               currency rollups and retains the last successful snapshot when the provider is unavailable.
