@@ -392,6 +392,12 @@ describe('technology EOL job', () => {
       ]
     };
     const richMapping: TechnologyEolMapping = { ...mapping, securityUntilFieldId: 'security' };
+    const securityOnlyMapping: TechnologyEolMapping = {
+      ...richMapping,
+      latestVersionFieldId: null,
+      releaseDateFieldId: null,
+      eolDateFieldId: null
+    };
     const storedSecurity: EntityDbResult = {
       ...entity,
       data: { ...entity.data, security: '2025-01-01' },
@@ -569,18 +575,52 @@ describe('technology EOL job', () => {
       }
     );
 
+    it('preserves entity and audit history when the only mapped security date is null', async () => {
+      const { db, teardown } = await provisionSqliteDatabase();
+      try {
+        const workspace = await createFixtureWorkspace(db);
+        const schemaId = await createFixtureSchema(db, workspace, { fields: richSchema.fields });
+        const { id } = await createFixtureEntity(db, workspace, schemaId, {
+          data: storedSecurity.data,
+          generated_metadata: storedSecurity.generated_metadata
+        });
+        const fetchMock = stubFetch(async () => releaseResponse({ name: '20', eolFrom: null }));
+        const handler = createTechnologyEolJobHandler(db);
+        const context = {
+          jobId: 'run-1',
+          workspace,
+          payload: { schemaId, mapping: securityOnlyMapping },
+          signal: new AbortController().signal
+        };
+        const auditFilter = { entityId: id, entityType: 'entity' };
+        const initial = await db.catalog.getEntity(workspace, id);
+        const versions = await db.catalog.listEntityVersions(workspace, id);
+        const audits = await db.audit.listAuditLogs(workspace, auditFilter);
+
+        for (const attempt of [1, 2]) {
+          expect(await handler(context)).toEqual({
+            processed: 1,
+            updated: 0,
+            failed: 0,
+            skipped: 0
+          });
+          expect(fetchMock).toHaveBeenCalledTimes(attempt);
+          expect(await db.catalog.getEntity(workspace, id)).toEqual(initial);
+          expect(await db.catalog.listEntityVersions(workspace, id)).toEqual(versions);
+          expect(await db.audit.listAuditLogs(workspace, auditFilter)).toEqual(audits);
+        }
+      } finally {
+        await teardown();
+      }
+    });
+
     it('does not write when an invalid security support date is the only mapped output', async () => {
       const { db, current, updateEntityIfVersion } = createDb(storedSecurity, {
         schema: richSchema
       });
       stubFetch(async () => releaseResponse({ name: '20', eolFrom: 'not-a-date' }));
 
-      const result = await run(db, {
-        ...richMapping,
-        latestVersionFieldId: null,
-        releaseDateFieldId: null,
-        eolDateFieldId: null
-      });
+      const result = await run(db, securityOnlyMapping);
 
       expect(result).toEqual({ processed: 1, updated: 0, failed: 0, skipped: 0 });
       expect(current()).toEqual(storedSecurity);
