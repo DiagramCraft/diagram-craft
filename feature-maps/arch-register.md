@@ -1319,7 +1319,7 @@
           introduction of new project-scoped entities. A member's recorded base and proposed state scrub field
           values from access-restricted field groups for viewers without view access to that group, with an
           undifferentiated "Restricted changes" indicator shown where redaction would otherwise leave a member's
-          diff looking empty.
+          diff looking empty. Case details and change case lists are scoped to projects the viewer can access.
 
             - @id:ar.projects.planned-changes.schedule Users can target a planned entity change to a future date or
               associate it with a project milestone.

@@ -80,6 +80,17 @@ test.describe('planned new project entities', () => {
     expect(second?.proposed_state.project_id).toBeNull();
     expect(second?.proposed_state.data).toMatchObject({ depends_on: [first?.entity_id] });
 
+    const [details, projectCases, entityCases] = await Promise.all([
+      orpc.changeCases.get({
+        params: { workspace: 'default', id: project.id, caseId: changeCase.id }
+      }),
+      orpc.changeCases.listByProject({ params: { workspace: 'default', id: project.id } }),
+      orpc.changeCases.listByEntity({ params: { workspace: 'default', id: first!.entity_id } })
+    ]);
+    expect(details).toEqual(changeCase);
+    expect(projectCases).toEqual([changeCase]);
+    expect(entityCases).toEqual([changeCase]);
+
     const timeline = await orpc.entities.timelineView({
       params: { workspace: 'default' },
       body: { ids: [first!.entity_id, second!.entity_id] }

@@ -29,13 +29,13 @@ export const changeCaseMemberSchema = z.object({
     .string()
     .nullable()
     .describe('Affected relation identifier when kind is "relation", otherwise null'),
-  base_version: z.number().describe('Entity version this member was planned against'),
-  base_state: z.record(z.string(), z.unknown()).describe('Entity state at planning time'),
-  proposed_state: z.record(z.string(), z.unknown()).describe('Proposed future state'),
+  base_version: z.number().describe('Record version this member was planned against'),
+  base_state: z.record(z.string(), z.unknown()).describe('Record state at planning time'),
+  proposed_state: z.record(z.string(), z.unknown()).describe('Proposed record state'),
   applied_version_id: z
     .string()
     .nullable()
-    .describe('Resulting entity_version id once this member has been applied')
+    .describe('Resulting record version identifier once this member has been applied')
 });
 
 export const changeCaseSummarySchema = z.object({
@@ -53,7 +53,12 @@ export const changeCaseSummarySchema = z.object({
 });
 
 export const changeCaseSchema = changeCaseSummarySchema.extend({
-  members: z.array(changeCaseMemberSchema).describe('Entities affected by this case')
+  members: z
+    .array(changeCaseMemberSchema)
+    .describe(
+      'Affected entities and relations. Snapshot data omits fields the caller cannot view. ' +
+        'For a relation the caller cannot view, both data objects are empty and identifiers and other snapshot metadata are retained.'
+    )
 });
 
 const changeCaseMemberBodySchema = z
@@ -155,7 +160,7 @@ export const changeCaseContract = oc.tag('ChangeCases').router({
         path: '/{workspace}/projects/{id}/change-cases',
         inputStructure: 'detailed',
         summary: 'List project change cases',
-        description: 'Retrieves all multi-entity planned change cases for the project.',
+        description: 'Retrieves planned change cases for a project the caller can access.',
         tags: ['ChangeCases']
       })
       .input(z.object({ params: wsAndId }))
@@ -167,7 +172,7 @@ export const changeCaseContract = oc.tag('ChangeCases').router({
         inputStructure: 'detailed',
         summary: 'List planned change cases touching an entity',
         description:
-          'Retrieves all not-yet-superseded planned change cases that include this entity.',
+          'Retrieves planned change cases involving this entity in projects the caller can access.',
         tags: ['ChangeCases']
       })
       .input(z.object({ params: wsAndId }))
@@ -179,7 +184,7 @@ export const changeCaseContract = oc.tag('ChangeCases').router({
         inputStructure: 'detailed',
         summary: 'List planned change cases touching a relation',
         description:
-          'Retrieves all not-yet-superseded planned change cases that include this relation.',
+          'Retrieves planned change cases involving this relation in projects the caller can access.',
         tags: ['ChangeCases']
       })
       .input(z.object({ params: wsAndId }))
@@ -190,7 +195,8 @@ export const changeCaseContract = oc.tag('ChangeCases').router({
         path: '/{workspace}/projects/{id}/change-cases/{caseId}',
         inputStructure: 'detailed',
         summary: 'Get change case details',
-        description: 'Retrieves a specific change case, including all its member entities.',
+        description:
+          'Retrieves a change case belonging to the specified project, including its entity and relation members.',
         tags: ['ChangeCases']
       })
       .input(z.object({ params: wsProjectAndCaseId }))

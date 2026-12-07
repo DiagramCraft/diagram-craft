@@ -10,7 +10,12 @@ import {
   updateChangeCaseMemberProposedState
 } from './changeCaseOperations';
 import { checkChangeCaseApplyConflicts } from './changeCaseConflictOperations';
-import { listChangeCasesByRelation, toApiMember } from './changeCaseReadOperations';
+import {
+  getChangeCase,
+  listChangeCasesByEntity,
+  listChangeCasesByProject,
+  listChangeCasesByRelation
+} from './changeCaseReadOperations';
 import { applyChangeCase } from './changeCaseApplyOperations';
 
 const authorizationMocks = vi.hoisted(() => ({
@@ -33,19 +38,22 @@ vi.mock('../audit/db/auditLogging', async () => ({
 
 const now = new Date('2026-06-29T12:00:00.000Z');
 
-const authCtx = buildAuthorizationContext({
-  userId: 'user-1',
-  globalRoles: [],
-  workspaceRole: 'admin',
-  teamAssignments: [],
-  schemas: [],
-  entities: [],
-  grants: []
-});
+const makeAuthCtx = (overrides: Partial<Parameters<typeof buildAuthorizationContext>[0]> = {}) =>
+  buildAuthorizationContext({
+    userId: 'user-1',
+    globalRoles: [],
+    workspaceRole: 'admin',
+    teamAssignments: [],
+    schemas: [],
+    entities: [],
+    grants: [],
+    ...overrides
+  });
+const authCtx = makeAuthCtx();
 
 const event = { context: { user: { id: 'user-1', display_name: 'User' } } } as AuthenticatedEvent;
-const eventForAuthCtx = () => {
-  authorizationMocks.buildApiEntityAuthCtx.mockResolvedValueOnce(authCtx);
+const eventForAuthCtx = (context = authCtx) => {
+  authorizationMocks.buildApiEntityAuthCtx.mockResolvedValueOnce(context);
   return event;
 };
 
@@ -53,7 +61,7 @@ const project = {
   id: 'project-1',
   workspace: 'ws-1',
   name: 'Project',
-  owner: null,
+  owner: null as string | null,
   status: 'active',
   color: null,
   target_date: null,
@@ -143,9 +151,17 @@ const makeMember = (
   ...overrides
 });
 
-const makeDb = (options: { relation?: RelationDbResult; members?: ChangeCaseMemberDbResult[] }) => {
+const makeDb = (options: {
+  relation?: RelationDbResult;
+  members?: ChangeCaseMemberDbResult[];
+  cases?: ChangeCaseDbResult[];
+  projects?: (typeof project)[];
+  memberSchema?: RelationSchemaDbResult;
+}) => {
   const relation = options.relation ?? makeRelation();
   const members = options.members ?? [];
+  const cases = options.cases ?? [changeCase];
+  const projects = options.projects ?? [project];
   const addMember = vi.fn(async () => {});
   const updateRelation = vi.fn(
     async (
@@ -164,16 +180,21 @@ const makeDb = (options: { relation?: RelationDbResult; members?: ChangeCaseMemb
   const markCaseApplied = vi.fn(async () => {});
   const removeMember = vi.fn(async () => ({}));
   const updateMemberProposedState = vi.fn(async () => ({}));
-  const listCasesByEntity = vi.fn(async () => [changeCase]);
+  const listCasesByEntity = vi.fn(async () => cases);
 
   const db = {
     project: {
       projects: {
-        getProject: vi.fn(async () => project)
+        getProject: vi.fn(
+          async (_ws: string, id: string) => projects.find(p => p.id === id) ?? null
+        )
       }
     },
     changeCase: {
-      getCase: vi.fn(async () => changeCase),
+      getCase: vi.fn(async (_ws: string, id: string) => cases.find(row => row.id === id) ?? null),
+      listCasesByProject: vi.fn(async (_ws: string, id: string) =>
+        cases.filter(row => row.project_id === id)
+      ),
       getActiveRevision: vi.fn(async () => revision),
       getLatestRevision: vi.fn(async () => revision),
       listMembers: vi.fn(async () => members),
@@ -195,7 +216,7 @@ const makeDb = (options: { relation?: RelationDbResult; members?: ChangeCaseMemb
     },
     relation: {
       getRelation: vi.fn(async () => relation),
-      getRelationSchema: vi.fn(async () => relationSchema),
+      getRelationSchema: vi.fn(async () => options.memberSchema ?? relationSchema),
       listRelationSchemaVersions: vi.fn(async () => []),
       updateRelation
     },
@@ -326,45 +347,159 @@ const makeRelationMember = (overrides: Partial<ChangeCaseMemberDbResult> = {}) =
     ...overrides
   });
 
-describe('toApiMember — record kind', () => {
-  it('marks relation members with kind "relation" and a relation_id', () => {
-    const member = toApiMember(makeRelationMember(), authCtx, new Map());
-    expect(member).toMatchObject({ kind: 'relation', relation_id: 'relation-1' });
+const configureEndpoints = (db: DatabaseAdapter, restricted = false) => {
+  const endpointSchema = {
+    id: 'endpoint-schema',
+    fields: restricted
+      ? ['in', 'out'].map(direction => ({
+          id: `connection-${direction}`,
+          type: 'typedRelation',
+          relationSchemaId: relationSchema.id,
+          direction,
+          groupId: 'restricted'
+        }))
+      : [],
+    groups: [{ id: 'restricted', accessControl: { teamIds: ['endpoint-team'] } }]
+  };
+  (db.catalog.getEntity as ReturnType<typeof vi.fn>).mockImplementation(async (_ws, id) =>
+    id === 'entity-in' || id === 'entity-out' ? { id, schema_id: endpointSchema.id } : null
+  );
+  (db.catalog.listSchemas as ReturnType<typeof vi.fn>).mockResolvedValue([endpointSchema]);
+};
+
+describe('project-scoped change case reads', () => {
+  it('returns a case scoped to its project', async () => {
+    const member = makeMember({
+      entity_id: 'entity-in',
+      base_state: {},
+      proposed_state: {}
+    });
+    const { db } = makeDb({ members: [member] });
+    const result = await getChangeCase(db, 'ws-1', project.id, changeCase.id, eventForAuthCtx());
+
+    expect(result).toMatchObject({
+      id: changeCase.id,
+      project_id: project.id,
+      members: [{ kind: 'entity', entity_id: member.entity_id, relation_id: null }]
+    });
   });
 
-  it('keeps kind and relation_id on endpoint-redacted relation members', () => {
-    const member = toApiMember(makeRelationMember(), authCtx, new Map(), false);
-    expect(member).toMatchObject({ kind: 'relation', relation_id: 'relation-1' });
+  it('treats a case outside the project as missing before loading its revision', async () => {
+    const { db } = makeDb({ cases: [{ ...changeCase, project_id: 'other-project' }] });
+    await expect(
+      getChangeCase(db, 'ws-1', project.id, changeCase.id, eventForAuthCtx())
+    ).rejects.toMatchObject({ status: 404 });
+    expect(db.changeCase.getLatestRevision).not.toHaveBeenCalled();
   });
 
-  it('marks entity members with kind "entity" and a null relation_id', () => {
-    const member = toApiMember(
-      makeMember({
-        entity_id: 'entity-1',
-        base_state: { id: 'entity-1', schema_id: 's', data: {} },
-        proposed_state: { id: 'entity-1', schema_id: 's', data: {} }
-      }),
-      authCtx,
-      new Map()
+  it.each([
+    ['entity', listChangeCasesByEntity, 'entity-in'],
+    ['relation', listChangeCasesByRelation, 'relation-1']
+  ] as const)(
+    'loads only cases in visible projects for a %s',
+    async (_kind, listCases, recordId) => {
+      const { db } = makeDb({
+        projects: [
+          { ...project, owner: 'my-team' },
+          { ...project, id: 'other-project', owner: 'other-team' }
+        ],
+        cases: [
+          changeCase,
+          { ...changeCase, id: 'other-case', project_id: 'other-project' },
+          { ...changeCase, id: 'orphaned-case', project_id: null }
+        ]
+      });
+      configureEndpoints(db);
+      const caller = makeAuthCtx({
+        workspaceRole: 'viewer',
+        teamAssignments: [{ teamId: 'my-team', role: 'team_editor' }]
+      });
+
+      const result = await listCases(db, 'ws-1', recordId, eventForAuthCtx(caller));
+
+      expect(result.map(row => row.id)).toEqual([changeCase.id]);
+      expect(db.changeCase.getLatestRevision).toHaveBeenCalledExactlyOnceWith(
+        'ws-1',
+        changeCase.id
+      );
+    }
+  );
+});
+
+describe('relation snapshots on project change cases', () => {
+  it.each([
+    { name: 'live owner team can view', live: true, ownerAccess: true, visible: true },
+    { name: 'other callers see redacted data', live: true, ownerAccess: false, visible: false },
+    { name: 'historical owner grants no access', live: false, ownerAccess: true, visible: false }
+  ])('$name', async ({ live, ownerAccess, visible }) => {
+    const member = makeRelationMember();
+    const snapshot = (state: Record<string, unknown>, note: string) => ({
+      ...state,
+      data: { note, label: `${note} label` }
+    });
+    const { db } = makeDb({
+      relation: makeRelation({ owner: 'relation-team' }),
+      memberSchema: {
+        ...relationSchema,
+        fields: [
+          ...relationSchema.fields,
+          {
+            id: 'label',
+            name: 'Label',
+            type: 'derived',
+            requirementLevel: 'optional',
+            resultType: 'text',
+            expression: "relation.note + ' label'"
+          }
+        ]
+      },
+      members: [
+        {
+          ...member,
+          base_state: snapshot({ ...member.base_state, owner: 'relation-team' }, 'before'),
+          proposed_state: snapshot(member.proposed_state, 'after')
+        }
+      ]
+    });
+    configureEndpoints(db, true);
+    if (!live) vi.mocked(db.relation.getRelation).mockResolvedValue(null);
+    const caller = makeAuthCtx({
+      workspaceRole: 'editor',
+      teamAssignments: ownerAccess ? [{ teamId: 'relation-team', role: 'team_reviewer' }] : []
+    });
+
+    const result = await listChangeCasesByProject(db, 'ws-1', project.id, eventForAuthCtx(caller));
+
+    expect(result[0]?.members[0]).toMatchObject({
+      kind: 'relation',
+      relation_id: 'relation-1',
+      base_state: { in_entity_id: 'entity-in' }
+    });
+    expect(result[0]?.members[0]?.base_state['data']).toEqual(
+      visible ? { note: 'before', label: 'before label' } : {}
     );
-    expect(member).toMatchObject({ kind: 'entity', relation_id: null });
+    expect(result[0]?.members[0]?.proposed_state['data']).toEqual(
+      visible ? { note: 'after', label: 'after label' } : {}
+    );
   });
 });
 
 describe('listChangeCasesByRelation', () => {
-  it('lists the cases touching the relation', async () => {
-    const { db, listCasesByEntity } = makeDb({ members: [makeRelationMember()] });
-    const endpointSchema = { id: 'endpoint-schema', fields: [], groups: [] };
-    (db.catalog.getEntity as ReturnType<typeof vi.fn>).mockImplementation(async (_ws, id) =>
-      id === 'entity-in' || id === 'entity-out' ? { id, schema_id: endpointSchema.id } : null
-    );
-    (db.catalog.listSchemas as ReturnType<typeof vi.fn>).mockResolvedValue([endpointSchema]);
+  it('reuses relation and endpoint lookups across cases in a single list', async () => {
+    const { db, listCasesByEntity } = makeDb({
+      members: [makeRelationMember()],
+      cases: [changeCase, { ...changeCase, id: 'another-case' }]
+    });
+    configureEndpoints(db);
 
     const result = await listChangeCasesByRelation(db, 'ws-1', 'relation-1', eventForAuthCtx());
 
     expect(listCasesByEntity).toHaveBeenCalledWith('ws-1', 'relation-1');
-    expect(result).toHaveLength(1);
-    expect(result[0]!.members[0]).toMatchObject({ kind: 'relation', relation_id: 'relation-1' });
+    expect(result.map(row => row.members[0]?.relation_id)).toEqual(['relation-1', 'relation-1']);
+    expect(db.relation.getRelation).toHaveBeenCalledTimes(1);
+    expect(db.catalog.getEntity).toHaveBeenCalledTimes(2);
+    expect(db.catalog.listSchemas).toHaveBeenCalledTimes(1);
+    expect(db.project.projects.getProject).toHaveBeenCalledTimes(1);
   });
 
   it('returns 404 when the endpoint schemas cannot be resolved (fails closed)', async () => {
