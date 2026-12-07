@@ -12,6 +12,9 @@ import {
 import styles from './ExtractScreen.module.css';
 import { Table } from '../../components/table/Table';
 import { useExtractController } from './useExtractController';
+import { useDiagramExtractController } from './useDiagramExtractController';
+import { DiagramExtractPhases } from './DiagramExtractScreen';
+import styles2 from './DiagramExtractScreen.module.css';
 import type { ExtractedEntity, ExtractPhase } from './extractReviewState';
 
 const STEPS = [
@@ -73,6 +76,7 @@ export const ExtractScreen = () => {
     committed,
     fileRef,
     readFile,
+    clearFile,
     runExtract,
     toggleRow,
     toggleExpand,
@@ -84,6 +88,18 @@ export const ExtractScreen = () => {
     acceptedCount,
     schemaMap
   } = useExtractController();
+  const diagram = useDiagramExtractController();
+  const imageMode = tab === 'upload' && diagram.file !== null;
+  const activePhase = imageMode && diagram.phase !== 'input' ? diagram.phase : phase;
+  const handleFile = (next: File) => {
+    if (next.type.startsWith('image/')) {
+      clearFile();
+      diagram.selectFile(next);
+    } else {
+      diagram.reset();
+      readFile(next);
+    }
+  };
 
   return (
     <div className={styles.extract}>
@@ -94,14 +110,15 @@ export const ExtractScreen = () => {
           </div>
           <div className={styles.title}>Find entities in content</div>
           <div className={styles.desc}>
-            Paste a doc or drop a file. The assistant detects components, APIs and services, maps
-            them to your schema, and lets you review before anything is saved.
+            Paste a doc, or drop a text file or an image of a diagram. The assistant detects
+            components, APIs and services, maps them to your schema, and lets you review before
+            anything is saved.
           </div>
         </div>
-        <Stepper phase={phase} />
+        <Stepper phase={activePhase} />
       </div>
 
-      {phase === 'input' && (
+      {activePhase === 'input' && (
         <div className={styles.inputPhase}>
           <div className={styles.segmented}>
             <button
@@ -131,57 +148,77 @@ export const ExtractScreen = () => {
             />
           ) : (
             <div
-              className={`${styles.dropzone} ${file ? styles.dropzoneHasFile : ''}`}
+              className={`${styles.dropzone} ${file || diagram.file ? styles.dropzoneHasFile : ''}`}
               onClick={() => fileRef.current?.click()}
               onDragOver={e => e.preventDefault()}
               onDrop={e => {
                 e.preventDefault();
-                if (e.dataTransfer.files[0]) readFile(e.dataTransfer.files[0]);
+                if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
               }}
             >
               <input
                 ref={fileRef}
                 type="file"
-                accept=".txt,.md,.markdown"
+                accept=".txt,.md,.markdown,image/png,image/jpeg,image/webp"
                 style={{ display: 'none' }}
-                onChange={e => e.target.files?.[0] && readFile(e.target.files[0])}
+                onChange={e => e.target.files?.[0] && handleFile(e.target.files[0])}
               />
               <div className={styles.dropIcon}>
                 <TbUpload size={20} />
               </div>
-              {file ? (
+              {(imageMode ? diagram.file : file) ? (
                 <>
-                  <div className={styles.dropFileName}>{file.name}</div>
+                  <div className={styles.dropFileName}>
+                    {(imageMode ? diagram.file : file)!.name}
+                  </div>
                   <div className={styles.dropSub}>
-                    {(file.size / 1024).toFixed(1)} KB · click to replace
+                    {((imageMode ? diagram.file : file)!.size / 1024).toFixed(1)} KB · click to
+                    replace
                   </div>
                 </>
               ) : (
                 <>
                   <div className={styles.dropFileName}>Drop a file or click to browse</div>
-                  <div className={styles.dropSub}>.txt, .md or .markdown</div>
+                  <div className={styles.dropSub}>
+                    .txt, .md, .markdown, or a PNG/JPEG/WebP diagram
+                  </div>
                 </>
               )}
             </div>
           )}
 
+          {imageMode && diagram.previewUrl && (
+            <img className={styles2.preview} src={diagram.previewUrl} alt="Selected diagram" />
+          )}
+          {tab === 'upload' && diagram.error && (
+            <div className={styles2.inputError}>{diagram.error}</div>
+          )}
+
           <div className={styles.inputFoot}>
             <span className={styles.charCount}>
-              {tab === 'paste' ? `${text.length} chars` : file ? '1 file ready' : 'no file'}
+              {tab === 'paste'
+                ? `${text.length} chars`
+                : imageMode
+                  ? '1 image ready'
+                  : file
+                    ? '1 file ready'
+                    : 'no file'}
             </span>
             <button
               type="button"
               className={styles.primaryBtn}
-              onClick={runExtract}
-              disabled={tab === 'paste' ? text.trim().length < 1 : !file}
+              onClick={imageMode ? diagram.runExtract : runExtract}
+              disabled={tab === 'paste' ? text.trim().length < 1 : !file && !diagram.file}
             >
-              <TbWand size={12} /> Extract entities
+              <TbWand size={12} /> {imageMode ? 'Analyse diagram' : 'Extract entities'}
             </button>
           </div>
         </div>
       )}
 
-      {phase === 'scanning' && (
+      {imageMode && activePhase !== 'input' && <DiagramExtractPhases c={diagram} />}
+
+      {!imageMode && phase === 'scanning' && (
         <div className={styles.scanning}>
           <div className={styles.scanPulse}>
             <TbWand size={22} />
@@ -191,7 +228,7 @@ export const ExtractScreen = () => {
         </div>
       )}
 
-      {phase === 'review' && (
+      {!imageMode && phase === 'review' && (
         <div className={styles.reviewPhase}>
           <div className={styles.reviewBar}>
             <div className={styles.reviewBarL}>
@@ -309,7 +346,7 @@ export const ExtractScreen = () => {
         </div>
       )}
 
-      {phase === 'done' && (
+      {!imageMode && phase === 'done' && (
         <div className={styles.donePhase}>
           <div className={styles.doneCheck}>
             <TbCheck size={24} />

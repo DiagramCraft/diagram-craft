@@ -199,7 +199,8 @@ const entityHandlers = {
       workspace,
       input.body.entities.map(parseEntityMutationPayload),
       authCtx,
-      { id: auditUser.id, displayName: auditUser.display_name }
+      { id: auditUser.id, displayName: auditUser.display_name },
+      input.body.provenance ? { provenance: input.body.provenance } : undefined
     );
   }),
 

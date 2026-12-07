@@ -54101,6 +54101,18 @@
                       "description": "Entity mutation data with schema-specific fields"
                     },
                     "description": "Entities to create"
+                  },
+                  "provenance": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "maxLength": 500
+                    },
+                    "description": "Optional origin details (e.g. source, model, image name) recorded in the audit log for the created entities"
                   }
                 },
                 "required": [
@@ -94059,6 +94071,246 @@
                   },
                   "required": [
                     "entities"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/{workspace}/ai/extract-diagram": {
+      "post": {
+        "operationId": "ai.extractDiagram",
+        "summary": "Extract entities and relations from a diagram image",
+        "description": "Uses a vision-capable AI model to propose entities and relations from an image of an architecture diagram. Nothing is created; the caller reviews and commits the proposals.",
+        "tags": [
+          "AI",
+          "AI"
+        ],
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "image": {
+                    "type": "string",
+                    "maxLength": 14000000,
+                    "description": "Base64-encoded image data (no data: prefix)"
+                  },
+                  "mimeType": {
+                    "enum": [
+                      "image/png",
+                      "image/jpeg",
+                      "image/webp"
+                    ],
+                    "type": "string",
+                    "description": "Image MIME type"
+                  }
+                },
+                "required": [
+                  "image",
+                  "mimeType"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "nodes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "tempId": {
+                            "type": "string",
+                            "description": "Identifier local to this extraction"
+                          },
+                          "label": {
+                            "type": "string",
+                            "description": "Label as read from the diagram"
+                          },
+                          "schemaId": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Suggested entity schema id, if one fits"
+                          },
+                          "group": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Containing group/boundary label, if any"
+                          },
+                          "technology": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Technology annotation, if any"
+                          },
+                          "confidence": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1,
+                            "description": "Model confidence (0-1)"
+                          },
+                          "evidence": {
+                            "type": "string",
+                            "description": "What in the image supports this node"
+                          },
+                          "match": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "entityId": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "score": {
+                                    "type": "number",
+                                    "description": "Similarity 0-1 (1 = exact)"
+                                  }
+                                },
+                                "required": [
+                                  "entityId",
+                                  "name",
+                                  "score"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Suggested existing entity to link to"
+                          }
+                        },
+                        "required": [
+                          "tempId",
+                          "label",
+                          "schemaId",
+                          "group",
+                          "technology",
+                          "confidence",
+                          "evidence",
+                          "match"
+                        ]
+                      }
+                    },
+                    "edges": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "sourceTempId": {
+                            "type": "string"
+                          },
+                          "targetTempId": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "direction": {
+                            "enum": [
+                              "forward",
+                              "backward",
+                              "both",
+                              "none"
+                            ],
+                            "type": "string",
+                            "description": "Arrow direction"
+                          },
+                          "relationSchemaId": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Suggested relation schema id"
+                          },
+                          "confidence": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1
+                          },
+                          "evidence": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "sourceTempId",
+                          "targetTempId",
+                          "label",
+                          "direction",
+                          "relationSchemaId",
+                          "confidence",
+                          "evidence"
+                        ]
+                      }
+                    },
+                    "unmappedTypes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Type names seen that match no workspace schema"
+                    },
+                    "raw": {
+                      "type": "string",
+                      "description": "Raw AI response when parsing failed"
+                    }
+                  },
+                  "required": [
+                    "nodes",
+                    "edges",
+                    "unmappedTypes"
                   ]
                 }
               }

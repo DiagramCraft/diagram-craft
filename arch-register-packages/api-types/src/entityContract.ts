@@ -987,7 +987,13 @@ export const workspaceEntityContract = oc.tag('Entities').router({
         z.object({
           params: ws,
           body: z.object({
-            entities: z.array(entityMutationBodySchema).describe('Entities to create')
+            entities: z.array(entityMutationBodySchema).describe('Entities to create'),
+            provenance: z
+              .record(z.string().max(64), z.string().max(500))
+              .optional()
+              .describe(
+                'Optional origin details (e.g. source, model, image name) recorded in the audit log for the created entities'
+              )
           })
         })
       )

@@ -5,7 +5,9 @@ import {
   createAiConfigResponse,
   extractUserTextContent,
   parseAiChatMessagesFromUnknown,
-  parseExtractResponse
+  parseExtractResponse,
+  parseDiagramExtractResponse,
+  findBestEntityMatch
 } from './aiHelpers';
 import { AiConfigDbResult } from './db/aiDatabase';
 
@@ -189,5 +191,46 @@ describe('ai chat route helpers', () => {
       entities: [],
       raw: '[{"name":3,"schema_id":"schema-api"}]'
     });
+  });
+});
+
+describe('parseDiagramExtractResponse', () => {
+  const json = JSON.stringify({
+    nodes: [
+      { id: 'a', label: 'API', schema_id: 's1', confidence: 0.9 },
+      { id: 'a', label: 'Duplicate' },
+      { id: 'b', label: 'DB', schema_id: 'bogus', type: 'Datastore' }
+    ],
+    edges: [
+      { source: 'a', target: 'b', direction: 'forward', relation_schema_id: 'r1' },
+      { source: 'a', target: 'zzz' },
+      { source: 'a', target: 'a' }
+    ]
+  });
+
+  it('drops duplicate nodes, unknown schema ids and dangling edges', () => {
+    const r = parseDiagramExtractResponse(`text ${json} text`, new Set(['s1']), new Set(['r1']));
+    expect(r.nodes.map(n => n.tempId)).toEqual(['a', 'b']);
+    expect(r.nodes[1]!.schemaId).toBeNull();
+    expect(r.edges).toHaveLength(1);
+    expect(r.edges[0]!.relationSchemaId).toBe('r1');
+  });
+
+  it('returns raw on invalid output', () => {
+    const r = parseDiagramExtractResponse('nope', new Set(), new Set());
+    expect(r.nodes).toEqual([]);
+    expect(r.raw).toBe('nope');
+  });
+});
+
+describe('findBestEntityMatch', () => {
+  it('matches exact and near names, ignores weak ones', () => {
+    const es = [
+      { id: '1', name: 'Payment Service' },
+      { id: '2', name: 'Orders' }
+    ];
+    expect(findBestEntityMatch('payment-service', es)?.entityId).toBe('1');
+    expect(findBestEntityMatch('Payment Servce', es)?.entityId).toBe('1');
+    expect(findBestEntityMatch('Inventory', es)).toBeNull();
   });
 });
