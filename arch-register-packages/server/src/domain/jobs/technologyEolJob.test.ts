@@ -411,6 +411,18 @@ describe('technology EOL job', () => {
       vi.stubGlobal('fetch', fetchMock);
       return fetchMock;
     };
+    const interruptedResponse = (readError: () => Error) =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('{'));
+          },
+          pull(controller) {
+            controller.error(readError());
+          }
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
 
     it('keeps edits made while the provider request was in flight', async () => {
       const { db, current } = createDb();
@@ -462,17 +474,31 @@ describe('technology EOL job', () => {
       expect(current().data).toMatchObject({ latest: '20.20.2' });
     });
 
-    it('keeps stored values for a malformed 200 response', async () => {
+    it.each([
+      {
+        body: '{"result":null}',
+        failureNotice: 'endoflife.date returned an invalid release result'
+      },
+      {
+        body: '{',
+        failureNotice: 'endoflife.date returned a response that is not JSON'
+      }
+    ])('preserves stored values for malformed body $body', async ({ body, failureNotice }) => {
       const stored = {
         ...entity,
         data: { ...entity.data, latest: '20.1.0' }
       };
       const { db, current } = createDb(stored);
-      stubFetch(async () => releaseResponse(null));
+      stubFetch(
+        async () => new Response(body, { headers: { 'content-type': 'application/json' } })
+      );
       const result = await run(db);
       expect(result).toMatchObject({ updated: 0, failed: 1 });
       expect(current().data.latest).toBe('20.1.0');
-      expect(current().generated_metadata?.latest).toMatchObject({ status: 'failed' });
+      expect(current().generated_metadata?.latest).toMatchObject({
+        status: 'failed',
+        failureNotice
+      });
     });
 
     it('keeps stored values for a 404', async () => {
@@ -582,6 +608,29 @@ describe('technology EOL job', () => {
         throw new TypeError('fetch failed');
       });
       await expect(run(db)).rejects.toBeInstanceOf(RetryableJobError);
+      expect(updateEntityIfVersion).not.toHaveBeenCalled();
+    });
+
+    it('retries when the connection drops while reading a successful response', async () => {
+      const { db, updateEntityIfVersion } = createDb();
+      stubFetch(async () => interruptedResponse(() => new TypeError('connection closed')));
+
+      await expect(run(db)).rejects.toBeInstanceOf(RetryableJobError);
+      expect(updateEntityIfVersion).not.toHaveBeenCalled();
+    });
+
+    it('propagates cancellation during a response body read', async () => {
+      const controller = new AbortController();
+      const reason = new DOMException('Job cancelled', 'AbortError');
+      const { db, updateEntityIfVersion } = createDb();
+      stubFetch(async () =>
+        interruptedResponse(() => {
+          controller.abort(reason);
+          return reason;
+        })
+      );
+
+      await expect(run(db, mapping, controller.signal)).rejects.toBe(reason);
       expect(updateEntityIfVersion).not.toHaveBeenCalled();
     });
 

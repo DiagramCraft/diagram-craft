@@ -126,11 +126,20 @@ const fetchRelease = async (
   }
   if (!response.ok) throw new Error(`endoflife.date returned HTTP ${response.status}`);
 
-  let body: unknown;
+  let bodyText: string;
   try {
-    body = await response.json();
+    bodyText = await response.text();
   } catch (error) {
     if (signal.aborted) throw error;
+    throw new RetryableJobError(
+      `Could not read the endoflife.date response body: ${error instanceof Error ? error.message : String(error)}`
+    );
+  }
+
+  let body: unknown;
+  try {
+    body = JSON.parse(bodyText);
+  } catch {
     return { kind: 'malformed', reason: 'endoflife.date returned a response that is not JSON' };
   }
   return parseRelease(body);
