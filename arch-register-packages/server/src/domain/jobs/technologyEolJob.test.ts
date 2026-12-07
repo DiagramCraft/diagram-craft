@@ -310,6 +310,20 @@ describe('technology EOL job', () => {
       ]
     };
     const richMapping: TechnologyEolMapping = { ...mapping, securityUntilFieldId: 'security' };
+    const storedSecurity: EntityDbResult = {
+      ...entity,
+      data: { ...entity.data, security: '2025-01-01' },
+      generated_metadata: {
+        security: {
+          fieldId: 'security',
+          external_kind: 'integration',
+          source: 'endoflife.date',
+          status: 'success',
+          timestamp: '2026-01-01T00:00:00.000Z',
+          requestId: 'previous-run'
+        }
+      }
+    };
     const stubFetch = (impl: () => Promise<Response>) => {
       const fetchMock = vi.fn(impl);
       vi.stubGlobal('fetch', fetchMock);
@@ -419,6 +433,65 @@ describe('technology EOL job', () => {
       stubFetch(async () => releaseResponse({ name: '20', eolFrom: null }));
       await run(second.db, richMapping);
       expect(second.current().data.security).toBe('2025-01-01');
+    });
+
+    it.each(['', 'not-a-date', '2026-02-30', '2026-04-30-invalid'])(
+      'preserves security support and its metadata when eolFrom is %j',
+      async eolFrom => {
+        const { db, current } = createDb(storedSecurity, { schema: richSchema });
+        stubFetch(async () =>
+          releaseResponse({ name: '20', latest: { name: '20.20.2' }, eolFrom })
+        );
+
+        const result = await run(db, {
+          ...richMapping,
+          releaseDateFieldId: null,
+          eolDateFieldId: null
+        });
+
+        expect(result).toEqual({ processed: 1, updated: 1, failed: 0, skipped: 0 });
+        expect(current().data).toMatchObject({ security: '2025-01-01', latest: '20.20.2' });
+        expect(current().generated_metadata?.security).toEqual(
+          storedSecurity.generated_metadata?.security
+        );
+        expect(current().generated_metadata?.latest).toMatchObject({
+          status: 'success',
+          requestId: 'run-1'
+        });
+      }
+    );
+
+    it('does not write when an invalid security support date is the only mapped output', async () => {
+      const { db, current, updateEntityIfVersion } = createDb(storedSecurity, {
+        schema: richSchema
+      });
+      stubFetch(async () => releaseResponse({ name: '20', eolFrom: 'not-a-date' }));
+
+      const result = await run(db, {
+        ...richMapping,
+        latestVersionFieldId: null,
+        releaseDateFieldId: null,
+        eolDateFieldId: null
+      });
+
+      expect(result).toEqual({ processed: 1, updated: 0, failed: 0, skipped: 0 });
+      expect(current()).toEqual(storedSecurity);
+      expect(updateEntityIfVersion).not.toHaveBeenCalled();
+      expect(db.audit.createAuditLog).not.toHaveBeenCalled();
+    });
+
+    it('extracts the security support date from a valid ISO timestamp', async () => {
+      const { db, current } = createDb(storedSecurity, { schema: richSchema });
+      stubFetch(async () => releaseResponse({ name: '20', eolFrom: '2026-04-30T23:00:00-03:00' }));
+
+      const result = await run(db, richMapping);
+
+      expect(result).toMatchObject({ updated: 1, failed: 0 });
+      expect(current().data.security).toBe('2026-04-30');
+      expect(current().generated_metadata?.security).toMatchObject({
+        status: 'success',
+        requestId: 'run-1'
+      });
     });
 
     it('turns a transport error into a retryable job error', async () => {
