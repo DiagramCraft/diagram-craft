@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { TechnologyEolMapping } from '@arch-register/api-types/jobsContract';
 import type { ExternalUpdateEnvelope } from '@arch-register/api-types/common';
 import type { DatabaseAdapter } from '../../db/database';
@@ -48,7 +49,7 @@ type TechnologyEolPayload = {
   mapping: TechnologyEolMapping;
 };
 
-type Destination = { fieldId: string; value: unknown; preserveWhenEmpty?: boolean };
+type Destination = { fieldId: string; value: string | null };
 
 type WriteOutcome = 'updated' | 'unchanged' | 'skipped';
 
@@ -150,37 +151,51 @@ const readDate = (value: unknown) => {
   return Number.isNaN(new Date(`${date}T00:00:00.000Z`).getTime()) ? null : date;
 };
 
-const setFieldValue = (
-  schema: SchemaDbResult,
-  fieldId: string,
-  value: unknown,
-  data: Record<string, unknown>
-) => {
-  const field = schema.fields.find(candidate => candidate.id === fieldId);
-  if (!field) return;
-  data[fieldId] = field.type === 'date' ? readDate(value) : readText(value);
+const securityDateSchema = z.iso.date().or(z.iso.datetime({ offset: true, local: true }));
+
+const readSecurityDate = (value: unknown) => {
+  const parsed = securityDateSchema.safeParse(value);
+  return parsed.success ? parsed.data.slice(0, 10) : null;
 };
 
 const buildDestinations = (
+  schema: SchemaDbResult,
   mapping: TechnologyEolMapping,
   release: EolRelease | null,
   product: string,
   now: Date
 ): Destination[] => {
-  const candidates: Array<{ fieldId: string | null | undefined } & Omit<Destination, 'fieldId'>> = [
+  const candidates: Array<{ fieldId: string | null; value: unknown }> = [
     { fieldId: mapping.latestVersionFieldId, value: release?.latest },
     { fieldId: mapping.releaseDateFieldId, value: release?.releaseDate },
     { fieldId: mapping.supportUntilFieldId, value: release?.support },
-    { fieldId: mapping.securityUntilFieldId, value: release?.security, preserveWhenEmpty: true },
+    { fieldId: mapping.securityUntilFieldId, value: release?.security },
     { fieldId: mapping.eolDateFieldId, value: release?.eol },
     {
       fieldId: mapping.sourceUrlFieldId,
       value: `https://endoflife.date/${encodeURIComponent(product)}`
     },
-    // setFieldValue truncates this to a UTC calendar date for date fields; text keeps the timestamp.
+    // Date fields keep the UTC calendar date; text fields keep the timestamp.
     { fieldId: mapping.synchronizedAtFieldId, value: now.toISOString() }
   ];
-  return candidates.filter((candidate): candidate is Destination => candidate.fieldId != null);
+  const destinations: Destination[] = [];
+  for (const { fieldId, value: rawValue } of candidates) {
+    if (fieldId == null) continue;
+
+    let value: string | null = null;
+    if (release) {
+      const field = schema.fields.find(candidate => candidate.id === fieldId);
+      const isSecuritySupport = fieldId === mapping.securityUntilFieldId;
+      if (field?.type === 'date') {
+        value = isSecuritySupport ? readSecurityDate(rawValue) : readDate(rawValue);
+      } else {
+        value = readText(rawValue);
+      }
+      if (isSecuritySupport && value == null) continue;
+    }
+    destinations.push({ fieldId, value });
+  }
+  return destinations;
 };
 
 type ApplyContext = {
@@ -195,21 +210,14 @@ type ApplyContext = {
 };
 
 /**
- * Builds the next entity state for `entity` (always a freshly loaded row), or `null` when this
- * run has already recorded the same result, so a retried run does not write twice.
+ * Builds the next entity state for `entity` (always a freshly loaded row).
+ * A successful result with no applicable destinations and a repeated write both return `null`.
  */
 const buildUpdate = (entity: EntityDbResult, context: ApplyContext, now: Date) => {
   const { schema, mapping, release, jobId } = context;
   const status = release ? 'success' : 'failed';
-  const nextData = { ...entity.data };
-  const destinations = buildDestinations(mapping, release, context.product, now).filter(
-    destination =>
-      !(
-        status === 'success' &&
-        destination.preserveWhenEmpty &&
-        readText(destination.value) == null
-      )
-  );
+  const destinations = buildDestinations(schema, mapping, release, context.product, now);
+  if (status === 'success' && destinations.length === 0) return null;
 
   if (
     destinations.length > 0 &&
@@ -221,9 +229,10 @@ const buildUpdate = (entity: EntityDbResult, context: ApplyContext, now: Date) =
     return null;
   }
 
+  const nextData = { ...entity.data };
   if (status === 'success') {
-    for (const destination of destinations) {
-      setFieldValue(schema, destination.fieldId, destination.value, nextData);
+    for (const { fieldId, value } of destinations) {
+      nextData[fieldId] = value;
     }
   }
   const normalizedData = normalizeEntityScalarFields({
