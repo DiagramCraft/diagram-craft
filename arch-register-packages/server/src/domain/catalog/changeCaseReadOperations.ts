@@ -3,28 +3,32 @@ import type { DatabaseAdapter } from '../../db/database';
 import type { AuthenticatedEvent } from '../../middleware/auth';
 import { httpAssert } from '../../utils/httpAssert';
 import { runAuthorizedOperation } from '../operation';
-import { requireEntityAction, requireProjectAccess } from '../auth/authorization';
+import { canAccessProject, requireEntityAction, requireProjectAccess } from '../auth/authorization';
 import {
   filterKnownRestrictedFieldGroups,
   type FieldGroupSchemaShape
 } from '../auth/fieldGroupAccessControl';
 import { getEntitySchemaAt, getRelationSchemaAt } from './schemaHistory';
 import type { ChangeCaseDbResult, ChangeCaseMemberDbResult } from './db/changeCaseDatabase';
-import type { ChangeCase } from '@arch-register/api-types/changeCaseContract';
-import { getProjectOrThrow, getCaseOrThrow } from './changeCaseContext';
-import { getRelationOwnerSchemas } from './relationHelpers';
+import type { ChangeCase, ChangeCaseMember } from '@arch-register/api-types/changeCaseContract';
+import { asRecord, getCaseOrThrow, getProjectOrThrow } from './changeCaseContext';
 import { canViewTypedRelation } from './relationAccessControl';
+import type { SchemaDbResult } from './db/catalogDatabase';
+
+type MemberVisibility = { kind: 'entity' } | { kind: 'relation'; dataVisible: boolean };
 
 const redactMemberStateData = (
   state: Record<string, unknown>,
   authCtx: AuthorizationContext | null,
-  schema: FieldGroupSchemaShape | null
+  schema: FieldGroupSchemaShape | null,
+  visibility: MemberVisibility
 ): Record<string, unknown> => {
+  if (visibility.kind === 'relation' && !visibility.dataVisible) return { ...state, data: {} };
   const data = state['data'];
-  if (data == null || typeof data !== 'object') return state;
+  if (data == null) return state;
   return {
     ...state,
-    data: filterKnownRestrictedFieldGroups(authCtx, schema, data as Record<string, unknown>)
+    data: filterKnownRestrictedFieldGroups(authCtx, schema, asRecord(data), visibility.kind)
   };
 };
 
@@ -43,67 +47,99 @@ const memberStateEndpoints = (member: ChangeCaseMemberDbResult) => {
     : null;
 };
 
-/**
- * A change case can be visible through project access while one of its relation members is still
- * endpoint-restricted. Apply the same endpoint gate used by direct relation reads.
- */
-const resolveRelationMemberVisibility = async (
-  db: DatabaseAdapter,
-  ws: string,
-  authCtx: AuthorizationContext | null,
-  members: ChangeCaseMemberDbResult[]
-): Promise<Map<string, boolean>> => {
-  const visibility = new Map<string, boolean>();
-  await Promise.all(
-    members.map(async member => {
-      const endpoints = memberStateEndpoints(member);
-      if (!endpoints) return;
-      const { inSchema, outSchema } = await getRelationOwnerSchemas(db, ws, endpoints);
-      visibility.set(
-        member.id,
-        canViewTypedRelation(
-          authCtx,
-          [
-            { schema: inSchema, direction: 'in' },
-            { schema: outSchema, direction: 'out' }
-          ],
-          endpoints.schema_id
-        )
-      );
-    })
-  );
-  return visibility;
+const cacheById = <T>(load: (id: string) => Promise<T>) => {
+  const pendingById = new Map<string, Promise<T>>();
+  return (id: string) => {
+    const pending = pendingById.get(id);
+    if (pending) return pending;
+    const result = load(id);
+    pendingById.set(id, result);
+    return result;
+  };
 };
 
+const createRelationReader = (
+  db: DatabaseAdapter,
+  ws: string,
+  authCtx: AuthorizationContext | null
+) => {
+  let schemaCatalog: Promise<Map<string, SchemaDbResult>> | undefined;
+  const getEndpointSchema = cacheById(async entityId => {
+    const entity = await db.catalog.getEntity(ws, entityId);
+    if (!entity) return undefined;
+    schemaCatalog ??= db.catalog
+      .listSchemas(ws)
+      .then(schemas => new Map(schemas.map(schema => [schema.id, schema])));
+    return (await schemaCatalog).get(entity.schema_id);
+  });
+  const getRelation = cacheById(id => db.relation.getRelation(ws, id));
+
+  const canView = async (relation: {
+    in_entity_id: string;
+    out_entity_id: string;
+    schema_id: string;
+    owner?: string | null;
+  }) => {
+    if (authCtx == null) return true;
+    const [inSchema, outSchema] = await Promise.all([
+      getEndpointSchema(relation.in_entity_id),
+      getEndpointSchema(relation.out_entity_id)
+    ]);
+    return canViewTypedRelation(
+      authCtx,
+      [
+        { schema: inSchema, direction: 'in' },
+        { schema: outSchema, direction: 'out' }
+      ],
+      relation.schema_id,
+      relation.owner
+    );
+  };
+
+  const getMemberVisibility = async (
+    member: ChangeCaseMemberDbResult
+  ): Promise<MemberVisibility> => {
+    const endpoints = memberStateEndpoints(member);
+    if (!endpoints) return { kind: 'entity' };
+    if (authCtx == null) return { kind: 'relation', dataVisible: true };
+
+    // Historical members can outlive the relation. Only a live row can grant owner-team access.
+    const relation = await getRelation(member.entity_id);
+    return { kind: 'relation', dataVisible: await canView(relation ?? endpoints) };
+  };
+
+  return { getRelation, canView, getMemberVisibility };
+};
+
+/** Serializes an already-authorized case using the latest revision and per-member field access. */
 export const toApiChangeCase = async (
   db: DatabaseAdapter,
   ws: string,
   changeCase: ChangeCaseDbResult,
-  authCtx: AuthorizationContext | null
+  authCtx: AuthorizationContext | null,
+  relationReader = createRelationReader(db, ws, authCtx)
 ): Promise<ChangeCase> => {
   const revision = await db.changeCase.getLatestRevision(ws, changeCase.id);
   const members = revision ? await db.changeCase.listMembers(ws, revision.id) : [];
-  const schemaIds = new Set(
-    members
-      .flatMap(member => [member.base_state, member.proposed_state])
-      .map(state => String(state['schema_id'] ?? ''))
-      .filter(Boolean)
-  );
   const asOf = revision?.created_at ?? changeCase.updated_at;
-  const [schemas, relationMemberVisibility] = await Promise.all([
-    Promise.all(
-      [...schemaIds].map(
-        async schemaId =>
-          (await getEntitySchemaAt(db, ws, schemaId, asOf)) ??
-          (await getRelationSchemaAt(db, ws, schemaId, asOf))
-      )
-    ),
-    resolveRelationMemberVisibility(db, ws, authCtx, members)
-  ]);
-  const schemaById = new Map(
-    [...schemaIds]
-      .map((schemaId, index) => [schemaId, schemas[index]] as const)
-      .filter((entry): entry is [string, FieldGroupSchemaShape] => entry[1] != null)
+  const getEntitySchema = cacheById(id => getEntitySchemaAt(db, ws, id, asOf));
+  const getRelationSchema = cacheById(id => getRelationSchemaAt(db, ws, id, asOf));
+  const apiMembers = await Promise.all(
+    members.map(async member => {
+      const visibility = await relationReader.getMemberVisibility(member);
+      if (visibility.kind === 'relation' && !visibility.dataVisible) {
+        return toApiMember(member, authCtx, null, null, visibility);
+      }
+
+      const getSchema = visibility.kind === 'relation' ? getRelationSchema : getEntitySchema;
+      const baseSchemaId = member.base_state['schema_id'];
+      const proposedSchemaId = member.proposed_state['schema_id'] ?? baseSchemaId;
+      const [baseSchema, proposedSchema] = await Promise.all([
+        typeof baseSchemaId === 'string' ? getSchema(baseSchemaId) : null,
+        typeof proposedSchemaId === 'string' ? getSchema(proposedSchemaId) : null
+      ]);
+      return toApiMember(member, authCtx, baseSchema, proposedSchema, visibility);
+    })
   );
   return {
     id: changeCase.id,
@@ -117,46 +153,50 @@ export const toApiChangeCase = async (
     commit_message: revision?.message ?? null,
     created_at: changeCase.created_at.toISOString(),
     updated_at: changeCase.updated_at.toISOString(),
-    members: members.map(member =>
-      toApiMember(member, authCtx, schemaById, relationMemberVisibility.get(member.id) ?? true)
-    )
+    members: apiMembers
   };
 };
 
 export const toApiMember = (
   member: ChangeCaseMemberDbResult,
   authCtx: AuthorizationContext | null,
-  schemaById: Map<string, FieldGroupSchemaShape>,
-  endpointVisible = true
-) => {
-  const baseState = member.base_state;
-  const proposedState = member.proposed_state;
-  const kind = memberStateEndpoints(member) ? ('relation' as const) : ('entity' as const);
-  const relationId = kind === 'relation' ? member.entity_id : null;
-  if (!endpointVisible) {
-    return {
-      id: member.id,
-      kind,
-      entity_id: member.entity_id,
-      relation_id: relationId,
-      base_version: member.base_version,
-      base_state: { ...baseState, data: {} },
-      proposed_state: { ...proposedState, data: {} },
-      applied_version_id: member.applied_version_id
-    };
-  }
-  const baseSchema = schemaById.get(String(baseState['schema_id'] ?? '')) ?? null;
-  const proposedSchema = schemaById.get(String(proposedState['schema_id'] ?? '')) ?? baseSchema;
-  return {
-    id: member.id,
-    kind,
-    entity_id: member.entity_id,
-    relation_id: relationId,
-    base_version: member.base_version,
-    base_state: redactMemberStateData(baseState, authCtx, baseSchema),
-    proposed_state: redactMemberStateData(proposedState, authCtx, proposedSchema),
-    applied_version_id: member.applied_version_id
-  };
+  baseSchema: FieldGroupSchemaShape | null,
+  proposedSchema: FieldGroupSchemaShape | null,
+  visibility: MemberVisibility
+): ChangeCaseMember => ({
+  id: member.id,
+  kind: visibility.kind,
+  entity_id: member.entity_id,
+  relation_id: visibility.kind === 'relation' ? member.entity_id : null,
+  base_version: member.base_version,
+  base_state: redactMemberStateData(member.base_state, authCtx, baseSchema, visibility),
+  proposed_state: redactMemberStateData(member.proposed_state, authCtx, proposedSchema, visibility),
+  applied_version_id: member.applied_version_id
+});
+
+const listVisibleRecordCases = async (
+  db: DatabaseAdapter,
+  ws: string,
+  recordId: string,
+  authCtx: AuthorizationContext,
+  relationReader = createRelationReader(db, ws, authCtx)
+): Promise<ChangeCase[]> => {
+  const rows = await db.changeCase.listCasesByEntity(ws, recordId);
+  const projectIds = new Set(rows.map(row => row.project_id).filter(id => id != null));
+  const projects = await Promise.all(
+    [...projectIds].map(id => db.project.projects.getProject(ws, id))
+  );
+  const visibleProjectIds = new Set(
+    projects.flatMap(project =>
+      project && canAccessProject(authCtx, project.owner) ? [project.id] : []
+    )
+  );
+  const visibleCases = rows.filter(
+    row => row.project_id != null && visibleProjectIds.has(row.project_id)
+  );
+  return Promise.all(
+    visibleCases.map(row => toApiChangeCase(db, ws, row, authCtx, relationReader))
+  );
 };
 
 export const listChangeCasesByProject = async (
@@ -175,7 +215,8 @@ export const listChangeCasesByProject = async (
       requireProjectAccess(authCtx, project.owner);
 
       const rows = await db.changeCase.listCasesByProject(ws, project.id);
-      return Promise.all(rows.map(row => toApiChangeCase(db, ws, row, authCtx)));
+      const relationReader = createRelationReader(db, ws, authCtx);
+      return Promise.all(rows.map(row => toApiChangeCase(db, ws, row, authCtx, relationReader)));
     }
   });
 };
@@ -201,8 +242,7 @@ export const listChangeCasesByEntity = async (
         'You do not have access to view this entity'
       );
 
-      const rows = await db.changeCase.listCasesByEntity(ws, entity.id);
-      return Promise.all(rows.map(row => toApiChangeCase(db, ws, row, authCtx)));
+      return listVisibleRecordCases(db, ws, entity.id, authCtx);
     }
   });
 };
@@ -219,25 +259,15 @@ export const listChangeCasesByRelation = async (
     scope: { kind: 'entity', workspace: workspace },
     fallback: 'Failed to retrieve change cases',
     operation: async ({ ws, authCtx }) => {
-      const relation = await db.relation.getRelation(ws, relationId);
+      const relationReader = createRelationReader(db, ws, authCtx);
+      const relation = await relationReader.getRelation(relationId);
       httpAssert.present(relation, { status: 404, message: `Relation '${relationId}' not found` });
-      const { inSchema, outSchema } = await getRelationOwnerSchemas(db, ws, relation);
-      httpAssert.true(
-        canViewTypedRelation(
-          authCtx,
-          [
-            { schema: inSchema, direction: 'in' },
-            { schema: outSchema, direction: 'out' }
-          ],
-          relation.schema_id,
-          relation.owner
-        ),
-        { status: 404, message: `Relation '${relationId}' not found` }
-      );
+      httpAssert.true(await relationReader.canView(relation), {
+        status: 404,
+        message: `Relation '${relationId}' not found`
+      });
 
-      // Members are keyed by record id, so the entity lookup also covers relation ids
-      const rows = await db.changeCase.listCasesByEntity(ws, relation.id);
-      return Promise.all(rows.map(row => toApiChangeCase(db, ws, row, authCtx)));
+      return listVisibleRecordCases(db, ws, relation.id, authCtx, relationReader);
     }
   });
 };
@@ -259,6 +289,13 @@ export const getChangeCase = async (
       requireProjectAccess(authCtx, project.owner);
 
       const changeCase = await getCaseOrThrow(db, ws, caseId);
+      httpAssert.true(
+        changeCase.project_id === project.id && changeCase.purpose === 'planned_change',
+        {
+          status: 404,
+          message: `Change case '${caseId}' not found`
+        }
+      );
       return toApiChangeCase(db, ws, changeCase, authCtx);
     }
   });

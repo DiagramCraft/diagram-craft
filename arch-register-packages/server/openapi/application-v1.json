@@ -47834,7 +47834,7 @@
                                 },
                                 "base_version": {
                                   "type": "number",
-                                  "description": "Entity version this member was planned against"
+                                  "description": "Record version this member was planned against"
                                 },
                                 "applied_version_id": {
                                   "anyOf": [
@@ -47845,7 +47845,7 @@
                                       "type": "null"
                                     }
                                   ],
-                                  "description": "Resulting entity_version id once this member has been applied"
+                                  "description": "Resulting record version identifier once this member has been applied"
                                 }
                               },
                               "required": [
@@ -180029,7 +180029,7 @@
       "get": {
         "operationId": "changeCases.listByProject",
         "summary": "List project change cases",
-        "description": "Retrieves all multi-entity planned change cases for the project.",
+        "description": "Retrieves planned change cases for a project the caller can access.",
         "tags": [
           "ChangeCases",
           "ChangeCases"
@@ -180191,7 +180191,7 @@
                             },
                             "base_version": {
                               "type": "number",
-                              "description": "Entity version this member was planned against"
+                              "description": "Record version this member was planned against"
                             },
                             "base_state": {
                               "type": "object",
@@ -180199,7 +180199,7 @@
                                 "type": "string"
                               },
                               "additionalProperties": {},
-                              "description": "Entity state at planning time"
+                              "description": "Record state at planning time"
                             },
                             "proposed_state": {
                               "type": "object",
@@ -180207,7 +180207,7 @@
                                 "type": "string"
                               },
                               "additionalProperties": {},
-                              "description": "Proposed future state"
+                              "description": "Proposed record state"
                             },
                             "applied_version_id": {
                               "anyOf": [
@@ -180218,7 +180218,7 @@
                                   "type": "null"
                                 }
                               ],
-                              "description": "Resulting entity_version id once this member has been applied"
+                              "description": "Resulting record version identifier once this member has been applied"
                             }
                           },
                           "required": [
@@ -180232,7 +180232,7 @@
                             "applied_version_id"
                           ]
                         },
-                        "description": "Entities affected by this case"
+                        "description": "Affected entities and relations. Snapshot data omits fields the caller cannot view. For a relation the caller cannot view, both data objects are empty and identifiers and other snapshot metadata are retained."
                       }
                     },
                     "required": [
@@ -180540,7 +180540,7 @@
                           },
                           "base_version": {
                             "type": "number",
-                            "description": "Entity version this member was planned against"
+                            "description": "Record version this member was planned against"
                           },
                           "base_state": {
                             "type": "object",
@@ -180548,7 +180548,7 @@
                               "type": "string"
                             },
                             "additionalProperties": {},
-                            "description": "Entity state at planning time"
+                            "description": "Record state at planning time"
                           },
                           "proposed_state": {
                             "type": "object",
@@ -180556,7 +180556,7 @@
                               "type": "string"
                             },
                             "additionalProperties": {},
-                            "description": "Proposed future state"
+                            "description": "Proposed record state"
                           },
                           "applied_version_id": {
                             "anyOf": [
@@ -180567,7 +180567,7 @@
                                 "type": "null"
                               }
                             ],
-                            "description": "Resulting entity_version id once this member has been applied"
+                            "description": "Resulting record version identifier once this member has been applied"
                           }
                         },
                         "required": [
@@ -180581,7 +180581,7 @@
                           "applied_version_id"
                         ]
                       },
-                      "description": "Entities affected by this case"
+                      "description": "Affected entities and relations. Snapshot data omits fields the caller cannot view. For a relation the caller cannot view, both data objects are empty and identifiers and other snapshot metadata are retained."
                     }
                   },
                   "required": [
@@ -180609,7 +180609,7 @@
       "get": {
         "operationId": "changeCases.listByEntity",
         "summary": "List planned change cases touching an entity",
-        "description": "Retrieves all not-yet-superseded planned change cases that include this entity.",
+        "description": "Retrieves planned change cases involving this entity in projects the caller can access.",
         "tags": [
           "ChangeCases",
           "ChangeCases"
@@ -180771,7 +180771,7 @@
                             },
                             "base_version": {
                               "type": "number",
-                              "description": "Entity version this member was planned against"
+                              "description": "Record version this member was planned against"
                             },
                             "base_state": {
                               "type": "object",
@@ -180779,7 +180779,7 @@
                                 "type": "string"
                               },
                               "additionalProperties": {},
-                              "description": "Entity state at planning time"
+                              "description": "Record state at planning time"
                             },
                             "proposed_state": {
                               "type": "object",
@@ -180787,7 +180787,7 @@
                                 "type": "string"
                               },
                               "additionalProperties": {},
-                              "description": "Proposed future state"
+                              "description": "Proposed record state"
                             },
                             "applied_version_id": {
                               "anyOf": [
@@ -180798,7 +180798,7 @@
                                   "type": "null"
                                 }
                               ],
-                              "description": "Resulting entity_version id once this member has been applied"
+                              "description": "Resulting record version identifier once this member has been applied"
                             }
                           },
                           "required": [
@@ -180812,7 +180812,7 @@
                             "applied_version_id"
                           ]
                         },
-                        "description": "Entities affected by this case"
+                        "description": "Affected entities and relations. Snapshot data omits fields the caller cannot view. For a relation the caller cannot view, both data objects are empty and identifiers and other snapshot metadata are retained."
                       }
                     },
                     "required": [
@@ -180841,7 +180841,7 @@
       "get": {
         "operationId": "changeCases.listByRelation",
         "summary": "List planned change cases touching a relation",
-        "description": "Retrieves all not-yet-superseded planned change cases that include this relation.",
+        "description": "Retrieves planned change cases involving this relation in projects the caller can access.",
         "tags": [
           "ChangeCases",
           "ChangeCases"
@@ -181003,7 +181003,7 @@
                             },
                             "base_version": {
                               "type": "number",
-                              "description": "Entity version this member was planned against"
+                              "description": "Record version this member was planned against"
                             },
                             "base_state": {
                               "type": "object",
@@ -181011,7 +181011,7 @@
                                 "type": "string"
                               },
                               "additionalProperties": {},
-                              "description": "Entity state at planning time"
+                              "description": "Record state at planning time"
                             },
                             "proposed_state": {
                               "type": "object",
@@ -181019,7 +181019,7 @@
                                 "type": "string"
                               },
                               "additionalProperties": {},
-                              "description": "Proposed future state"
+                              "description": "Proposed record state"
                             },
                             "applied_version_id": {
                               "anyOf": [
@@ -181030,7 +181030,7 @@
                                   "type": "null"
                                 }
                               ],
-                              "description": "Resulting entity_version id once this member has been applied"
+                              "description": "Resulting record version identifier once this member has been applied"
                             }
                           },
                           "required": [
@@ -181044,7 +181044,7 @@
                             "applied_version_id"
                           ]
                         },
-                        "description": "Entities affected by this case"
+                        "description": "Affected entities and relations. Snapshot data omits fields the caller cannot view. For a relation the caller cannot view, both data objects are empty and identifiers and other snapshot metadata are retained."
                       }
                     },
                     "required": [
@@ -181073,7 +181073,7 @@
       "get": {
         "operationId": "changeCases.get",
         "summary": "Get change case details",
-        "description": "Retrieves a specific change case, including all its member entities.",
+        "description": "Retrieves a change case belonging to the specified project, including its entity and relation members.",
         "tags": [
           "ChangeCases",
           "ChangeCases"
@@ -181242,7 +181242,7 @@
                           },
                           "base_version": {
                             "type": "number",
-                            "description": "Entity version this member was planned against"
+                            "description": "Record version this member was planned against"
                           },
                           "base_state": {
                             "type": "object",
@@ -181250,7 +181250,7 @@
                               "type": "string"
                             },
                             "additionalProperties": {},
-                            "description": "Entity state at planning time"
+                            "description": "Record state at planning time"
                           },
                           "proposed_state": {
                             "type": "object",
@@ -181258,7 +181258,7 @@
                               "type": "string"
                             },
                             "additionalProperties": {},
-                            "description": "Proposed future state"
+                            "description": "Proposed record state"
                           },
                           "applied_version_id": {
                             "anyOf": [
@@ -181269,7 +181269,7 @@
                                 "type": "null"
                               }
                             ],
-                            "description": "Resulting entity_version id once this member has been applied"
+                            "description": "Resulting record version identifier once this member has been applied"
                           }
                         },
                         "required": [
@@ -181283,7 +181283,7 @@
                           "applied_version_id"
                         ]
                       },
-                      "description": "Entities affected by this case"
+                      "description": "Affected entities and relations. Snapshot data omits fields the caller cannot view. For a relation the caller cannot view, both data objects are empty and identifiers and other snapshot metadata are retained."
                     }
                   },
                   "required": [
@@ -181528,7 +181528,7 @@
                           },
                           "base_version": {
                             "type": "number",
-                            "description": "Entity version this member was planned against"
+                            "description": "Record version this member was planned against"
                           },
                           "base_state": {
                             "type": "object",
@@ -181536,7 +181536,7 @@
                               "type": "string"
                             },
                             "additionalProperties": {},
-                            "description": "Entity state at planning time"
+                            "description": "Record state at planning time"
                           },
                           "proposed_state": {
                             "type": "object",
@@ -181544,7 +181544,7 @@
                               "type": "string"
                             },
                             "additionalProperties": {},
-                            "description": "Proposed future state"
+                            "description": "Proposed record state"
                           },
                           "applied_version_id": {
                             "anyOf": [
@@ -181555,7 +181555,7 @@
                                 "type": "null"
                               }
                             ],
-                            "description": "Resulting entity_version id once this member has been applied"
+                            "description": "Resulting record version identifier once this member has been applied"
                           }
                         },
                         "required": [
@@ -181569,7 +181569,7 @@
                           "applied_version_id"
                         ]
                       },
-                      "description": "Entities affected by this case"
+                      "description": "Affected entities and relations. Snapshot data omits fields the caller cannot view. For a relation the caller cannot view, both data objects are empty and identifiers and other snapshot metadata are retained."
                     }
                   },
                   "required": [
@@ -181854,7 +181854,7 @@
                           },
                           "base_version": {
                             "type": "number",
-                            "description": "Entity version this member was planned against"
+                            "description": "Record version this member was planned against"
                           },
                           "base_state": {
                             "type": "object",
@@ -181862,7 +181862,7 @@
                               "type": "string"
                             },
                             "additionalProperties": {},
-                            "description": "Entity state at planning time"
+                            "description": "Record state at planning time"
                           },
                           "proposed_state": {
                             "type": "object",
@@ -181870,7 +181870,7 @@
                               "type": "string"
                             },
                             "additionalProperties": {},
-                            "description": "Proposed future state"
+                            "description": "Proposed record state"
                           },
                           "applied_version_id": {
                             "anyOf": [
@@ -181881,7 +181881,7 @@
                                 "type": "null"
                               }
                             ],
-                            "description": "Resulting entity_version id once this member has been applied"
+                            "description": "Resulting record version identifier once this member has been applied"
                           }
                         },
                         "required": [
@@ -181895,7 +181895,7 @@
                           "applied_version_id"
                         ]
                       },
-                      "description": "Entities affected by this case"
+                      "description": "Affected entities and relations. Snapshot data omits fields the caller cannot view. For a relation the caller cannot view, both data objects are empty and identifiers and other snapshot metadata are retained."
                     }
                   },
                   "required": [
@@ -182120,7 +182120,7 @@
                           },
                           "base_version": {
                             "type": "number",
-                            "description": "Entity version this member was planned against"
+                            "description": "Record version this member was planned against"
                           },
                           "base_state": {
                             "type": "object",
@@ -182128,7 +182128,7 @@
                               "type": "string"
                             },
                             "additionalProperties": {},
-                            "description": "Entity state at planning time"
+                            "description": "Record state at planning time"
                           },
                           "proposed_state": {
                             "type": "object",
@@ -182136,7 +182136,7 @@
                               "type": "string"
                             },
                             "additionalProperties": {},
-                            "description": "Proposed future state"
+                            "description": "Proposed record state"
                           },
                           "applied_version_id": {
                             "anyOf": [
@@ -182147,7 +182147,7 @@
                                 "type": "null"
                               }
                             ],
-                            "description": "Resulting entity_version id once this member has been applied"
+                            "description": "Resulting record version identifier once this member has been applied"
                           }
                         },
                         "required": [
@@ -182161,7 +182161,7 @@
                           "applied_version_id"
                         ]
                       },
-                      "description": "Entities affected by this case"
+                      "description": "Affected entities and relations. Snapshot data omits fields the caller cannot view. For a relation the caller cannot view, both data objects are empty and identifiers and other snapshot metadata are retained."
                     }
                   },
                   "required": [
@@ -182367,7 +182367,7 @@
                           },
                           "base_version": {
                             "type": "number",
-                            "description": "Entity version this member was planned against"
+                            "description": "Record version this member was planned against"
                           },
                           "base_state": {
                             "type": "object",
@@ -182375,7 +182375,7 @@
                               "type": "string"
                             },
                             "additionalProperties": {},
-                            "description": "Entity state at planning time"
+                            "description": "Record state at planning time"
                           },
                           "proposed_state": {
                             "type": "object",
@@ -182383,7 +182383,7 @@
                               "type": "string"
                             },
                             "additionalProperties": {},
-                            "description": "Proposed future state"
+                            "description": "Proposed record state"
                           },
                           "applied_version_id": {
                             "anyOf": [
@@ -182394,7 +182394,7 @@
                                 "type": "null"
                               }
                             ],
-                            "description": "Resulting entity_version id once this member has been applied"
+                            "description": "Resulting record version identifier once this member has been applied"
                           }
                         },
                         "required": [
@@ -182408,7 +182408,7 @@
                           "applied_version_id"
                         ]
                       },
-                      "description": "Entities affected by this case"
+                      "description": "Affected entities and relations. Snapshot data omits fields the caller cannot view. For a relation the caller cannot view, both data objects are empty and identifiers and other snapshot metadata are retained."
                     }
                   },
                   "required": [
@@ -182635,7 +182635,7 @@
                           },
                           "base_version": {
                             "type": "number",
-                            "description": "Entity version this member was planned against"
+                            "description": "Record version this member was planned against"
                           },
                           "base_state": {
                             "type": "object",
@@ -182643,7 +182643,7 @@
                               "type": "string"
                             },
                             "additionalProperties": {},
-                            "description": "Entity state at planning time"
+                            "description": "Record state at planning time"
                           },
                           "proposed_state": {
                             "type": "object",
@@ -182651,7 +182651,7 @@
                               "type": "string"
                             },
                             "additionalProperties": {},
-                            "description": "Proposed future state"
+                            "description": "Proposed record state"
                           },
                           "applied_version_id": {
                             "anyOf": [
@@ -182662,7 +182662,7 @@
                                 "type": "null"
                               }
                             ],
-                            "description": "Resulting entity_version id once this member has been applied"
+                            "description": "Resulting record version identifier once this member has been applied"
                           }
                         },
                         "required": [
@@ -182676,7 +182676,7 @@
                           "applied_version_id"
                         ]
                       },
-                      "description": "Entities affected by this case"
+                      "description": "Affected entities and relations. Snapshot data omits fields the caller cannot view. For a relation the caller cannot view, both data objects are empty and identifiers and other snapshot metadata are retained."
                     }
                   },
                   "required": [
@@ -182982,7 +182982,7 @@
                           },
                           "base_version": {
                             "type": "number",
-                            "description": "Entity version this member was planned against"
+                            "description": "Record version this member was planned against"
                           },
                           "base_state": {
                             "type": "object",
@@ -182990,7 +182990,7 @@
                               "type": "string"
                             },
                             "additionalProperties": {},
-                            "description": "Entity state at planning time"
+                            "description": "Record state at planning time"
                           },
                           "proposed_state": {
                             "type": "object",
@@ -182998,7 +182998,7 @@
                               "type": "string"
                             },
                             "additionalProperties": {},
-                            "description": "Proposed future state"
+                            "description": "Proposed record state"
                           },
                           "applied_version_id": {
                             "anyOf": [
@@ -183009,7 +183009,7 @@
                                 "type": "null"
                               }
                             ],
-                            "description": "Resulting entity_version id once this member has been applied"
+                            "description": "Resulting record version identifier once this member has been applied"
                           }
                         },
                         "required": [
@@ -183023,7 +183023,7 @@
                           "applied_version_id"
                         ]
                       },
-                      "description": "Entities affected by this case"
+                      "description": "Affected entities and relations. Snapshot data omits fields the caller cannot view. For a relation the caller cannot view, both data objects are empty and identifiers and other snapshot metadata are retained."
                     }
                   },
                   "required": [
@@ -183343,7 +183343,7 @@
                           },
                           "base_version": {
                             "type": "number",
-                            "description": "Entity version this member was planned against"
+                            "description": "Record version this member was planned against"
                           },
                           "base_state": {
                             "type": "object",
@@ -183351,7 +183351,7 @@
                               "type": "string"
                             },
                             "additionalProperties": {},
-                            "description": "Entity state at planning time"
+                            "description": "Record state at planning time"
                           },
                           "proposed_state": {
                             "type": "object",
@@ -183359,7 +183359,7 @@
                               "type": "string"
                             },
                             "additionalProperties": {},
-                            "description": "Proposed future state"
+                            "description": "Proposed record state"
                           },
                           "applied_version_id": {
                             "anyOf": [
@@ -183370,7 +183370,7 @@
                                 "type": "null"
                               }
                             ],
-                            "description": "Resulting entity_version id once this member has been applied"
+                            "description": "Resulting record version identifier once this member has been applied"
                           }
                         },
                         "required": [
@@ -183384,7 +183384,7 @@
                           "applied_version_id"
                         ]
                       },
-                      "description": "Entities affected by this case"
+                      "description": "Affected entities and relations. Snapshot data omits fields the caller cannot view. For a relation the caller cannot view, both data objects are empty and identifiers and other snapshot metadata are retained."
                     }
                   },
                   "required": [
@@ -183581,7 +183581,7 @@
                           },
                           "base_version": {
                             "type": "number",
-                            "description": "Entity version this member was planned against"
+                            "description": "Record version this member was planned against"
                           },
                           "base_state": {
                             "type": "object",
@@ -183589,7 +183589,7 @@
                               "type": "string"
                             },
                             "additionalProperties": {},
-                            "description": "Entity state at planning time"
+                            "description": "Record state at planning time"
                           },
                           "proposed_state": {
                             "type": "object",
@@ -183597,7 +183597,7 @@
                               "type": "string"
                             },
                             "additionalProperties": {},
-                            "description": "Proposed future state"
+                            "description": "Proposed record state"
                           },
                           "applied_version_id": {
                             "anyOf": [
@@ -183608,7 +183608,7 @@
                                 "type": "null"
                               }
                             ],
-                            "description": "Resulting entity_version id once this member has been applied"
+                            "description": "Resulting record version identifier once this member has been applied"
                           }
                         },
                         "required": [
@@ -183622,7 +183622,7 @@
                           "applied_version_id"
                         ]
                       },
-                      "description": "Entities affected by this case"
+                      "description": "Affected entities and relations. Snapshot data omits fields the caller cannot view. For a relation the caller cannot view, both data objects are empty and identifiers and other snapshot metadata are retained."
                     }
                   },
                   "required": [

@@ -4,7 +4,6 @@ import type { DatabaseAdapter } from '../../db/database';
 import { toApiMember } from './changeCaseReadOperations';
 import { requireNoRestrictedCaseMemberWrites } from './changeCaseMutationAuthorization';
 import type { FieldGroupSchemaShape } from '../auth/fieldGroupAccessControl';
-import type { SchemaDbResult } from './db/catalogDatabase';
 import type { ChangeCaseMemberDbResult } from './db/changeCaseDatabase';
 
 const authCtxWithNoTeams = () =>
@@ -32,7 +31,6 @@ const schema: FieldGroupSchemaShape = {
     { id: 'restricted', name: 'Restricted', accessControl: { teamIds: ['team-restricted'] } }
   ]
 };
-const schemaById = new Map([['schema-1', schema as unknown as SchemaDbResult]]);
 
 const member = {
   id: 'member-1',
@@ -48,7 +46,7 @@ const member = {
 
 describe('toApiMember', () => {
   it('omits restricted field values from base_state and proposed_state for a caller without view access', () => {
-    const api = toApiMember(member, authCtxWithNoTeams(), schemaById);
+    const api = toApiMember(member, authCtxWithNoTeams(), schema, schema, { kind: 'entity' });
     expect(api.base_state['data']).toEqual({ visible: 'v-before' });
     expect(api.proposed_state['data']).toEqual({ visible: 'v-after' });
   });
@@ -63,25 +61,31 @@ describe('toApiMember', () => {
       entities: [],
       grants: []
     });
-    const api = toApiMember(member, authCtx, schemaById);
+    const api = toApiMember(member, authCtx, schema, schema, { kind: 'entity' });
     expect(api.base_state['data']).toEqual({ visible: 'v-before', secret: 'before' });
     expect(api.proposed_state['data']).toEqual({ visible: 'v-after', secret: 'after' });
   });
 
   it('fails closed when the state has no matching schema', () => {
-    const api = toApiMember(member, authCtxWithNoTeams(), new Map());
+    const api = toApiMember(member, authCtxWithNoTeams(), null, null, { kind: 'entity' });
     expect(api.base_state['data']).toEqual({});
     expect(api.proposed_state['data']).toEqual({});
   });
 
   it('redacts all data when the caller cannot view the relation through either endpoint', () => {
-    const api = toApiMember(member, authCtxWithNoTeams(), schemaById, false);
+    const api = toApiMember(member, authCtxWithNoTeams(), schema, schema, {
+      kind: 'relation',
+      dataVisible: false
+    });
     expect(api.base_state['data']).toEqual({});
     expect(api.proposed_state['data']).toEqual({});
   });
 
   it('applies field-group redaction as normal when endpoint-visible', () => {
-    const api = toApiMember(member, authCtxWithNoTeams(), schemaById, true);
+    const api = toApiMember(member, authCtxWithNoTeams(), schema, schema, {
+      kind: 'relation',
+      dataVisible: true
+    });
     expect(api.base_state['data']).toEqual({ visible: 'v-before' });
   });
 });
