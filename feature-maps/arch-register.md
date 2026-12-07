@@ -1730,6 +1730,11 @@
         - @id:ar.ai.entity-extraction @status:experimental Users can submit supported content to an AI extraction
           workflow, review parsed entities, and accept selected results.
 
+        - @id:ar.ai.diagram-extraction @status:experimental Users can upload an image of an architecture diagram and
+          have a vision-capable AI model propose entities and relations. They review the proposals next to the image,
+          edit names and types, optionally link a component to a suggested existing entity, and choose which to add;
+          nothing is saved until they confirm. Created entities record the import in the audit log.
+
         - @id:ar.ai.document-actions @status:experimental Users who can view a document can launch document type-defined
           interactive AI actions from the document sidebar, running a predefined prompt read-only against the document's
           body, metadata, type, and location, and can continue the temporary result in an AI conversation.

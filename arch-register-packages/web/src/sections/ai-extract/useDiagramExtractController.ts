@@ -1,0 +1,205 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from '@tanstack/react-router';
+import { useQueryClient } from '@tanstack/react-query';
+import { useWorkspaceContext } from '../../layouts/WorkspaceContext';
+import { orpcClient } from '../../lib/orpcClient';
+import { createExtractedEntities, createExtractedRelation } from '../../lib/extractOperations';
+import { invalidateEntityQueries } from '../../queries/entities';
+import { invalidateRelationEndpoints } from '../../queries/relations';
+import {
+  duplicateNames,
+  edgesToCreate,
+  nodesToCreate,
+  orientEdge,
+  resolveEndpointIds,
+  toDiagramRows,
+  updateEdgeRow,
+  updateNodeRow,
+  type DiagramEdgeRow,
+  type DiagramExtractPhase,
+  type DiagramNodeRow
+} from './diagramExtractReviewState';
+
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const;
+type ImageMime = (typeof MIME_TYPES)[number];
+
+const toBase64 = (buffer: ArrayBuffer) => {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+};
+
+export const useDiagramExtractController = () => {
+  const { workspaceSlug, schemas, relationSchemas } = useWorkspaceContext();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [phase, setPhase] = useState<DiagramExtractPhase>('input');
+  const [file, setFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [nodes, setNodes] = useState<DiagramNodeRow[]>([]);
+  const [edges, setEdges] = useState<DiagramEdgeRow[]>([]);
+  const [unmappedTypes, setUnmappedTypes] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [summary, setSummary] = useState<{ entities: number; relations: number; failed: number }>({
+    entities: 0,
+    relations: 0,
+    failed: 0
+  });
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(
+    () => () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    },
+    [previewUrl]
+  );
+
+  const selectFile = useCallback((next: File) => {
+    if (!(MIME_TYPES as readonly string[]).includes(next.type)) {
+      setError('Only PNG, JPEG and WebP images are supported.');
+      return;
+    }
+    if (next.size > MAX_IMAGE_BYTES) {
+      setError('The image is larger than 10 MB.');
+      return;
+    }
+    setError(null);
+    setFile(next);
+    setPreviewUrl(URL.createObjectURL(next));
+  }, []);
+
+  const runExtract = useCallback(async () => {
+    if (!file) return;
+    setPhase('scanning');
+    setError(null);
+    try {
+      const image = toBase64(await file.arrayBuffer());
+      const result = await orpcClient.ai.extractDiagram({
+        params: { workspace: workspaceSlug },
+        body: { image, mimeType: file.type as ImageMime }
+      });
+      const rows = toDiagramRows(result);
+      setNodes(rows.nodes);
+      setEdges(rows.edges);
+      setUnmappedTypes(result.unmappedTypes);
+      if (rows.nodes.length === 0) {
+        setError('No components were found in the image. Try a clearer or higher-resolution one.');
+        setPhase('input');
+        return;
+      }
+      setPhase('review');
+    } catch {
+      setError('The AI could not analyse the image. Check the AI settings and try again.');
+      setPhase('input');
+    }
+  }, [file, workspaceSlug]);
+
+  const patchNode = useCallback(
+    (tempId: string, patch: Partial<DiagramNodeRow>) =>
+      setNodes(cur => updateNodeRow(cur, tempId, r => ({ ...r, ...patch }))),
+    []
+  );
+  const patchEdge = useCallback(
+    (id: string, patch: Partial<DiagramEdgeRow>) =>
+      setEdges(cur => updateEdgeRow(cur, id, r => ({ ...r, ...patch }))),
+    []
+  );
+
+  const toCreate = useMemo(() => nodesToCreate(nodes), [nodes]);
+  const relationsToCreate = useMemo(() => edgesToCreate(nodes, edges), [nodes, edges]);
+  const duplicates = useMemo(() => duplicateNames(nodes), [nodes]);
+
+  const commit = useCallback(async () => {
+    setError(null);
+    try {
+      const created =
+        toCreate.length > 0
+          ? await createExtractedEntities(
+              workspaceSlug,
+              toCreate.map(n => ({ name: n.name.trim(), schemaId: n.schemaId, fields: {} })),
+              {
+                source: 'ai-diagram-import',
+                image: file?.name ?? '',
+                importedAt: new Date().toISOString()
+              }
+            )
+          : [];
+      const ids = resolveEndpointIds(
+        nodes.map(n => ({ ...n, name: n.name.trim() })),
+        created.map(c => ({ id: c._uid, name: c._name }))
+      );
+      let relations = 0;
+      let failed = 0;
+      for (const e of relationsToCreate) {
+        const { outTempId, inTempId } = orientEdge(e);
+        const outEntityId = ids.get(outTempId);
+        const inEntityId = ids.get(inTempId);
+        if (!outEntityId || !inEntityId) {
+          failed++;
+          continue;
+        }
+        try {
+          await createExtractedRelation(workspaceSlug, {
+            schemaId: e.relationSchemaId,
+            inEntityId,
+            outEntityId
+          });
+          relations++;
+        } catch {
+          failed++;
+        }
+      }
+      await invalidateEntityQueries(queryClient, workspaceSlug);
+      await invalidateRelationEndpoints(queryClient, workspaceSlug, [...ids.values()]);
+      setSummary({ entities: created.length, relations, failed });
+      setPhase('done');
+    } catch {
+      setError('Failed to create entities. Nothing was saved; please try again.');
+    }
+  }, [file, nodes, queryClient, relationsToCreate, toCreate, workspaceSlug]);
+
+  const reset = useCallback(() => {
+    setFile(null);
+    setPreviewUrl(null);
+    setNodes([]);
+    setEdges([]);
+    setUnmappedTypes([]);
+    setError(null);
+    setPhase('input');
+  }, []);
+
+  const viewEntities = useCallback(
+    () => navigate({ to: '/$workspaceSlug/entities', params: { workspaceSlug } }),
+    [navigate, workspaceSlug]
+  );
+
+  return {
+    phase,
+    setPhase,
+    file,
+    previewUrl,
+    fileRef,
+    selectFile,
+    runExtract,
+    nodes,
+    edges,
+    unmappedTypes,
+    error,
+    summary,
+    patchNode,
+    patchEdge,
+    commit,
+    reset,
+    viewEntities,
+    schemas,
+    relationSchemas,
+    createCount: toCreate.length,
+    relationCount: relationsToCreate.length,
+    hasDuplicates: duplicates.size > 0,
+    nodeLabel: (tempId: string) => nodes.find(n => n.tempId === tempId)?.name ?? tempId
+  };
+};

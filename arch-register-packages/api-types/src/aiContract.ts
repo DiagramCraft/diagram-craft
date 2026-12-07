@@ -11,6 +11,41 @@ const aiConversationSchema = z.object({
   updated_at: z.string().describe('ISO 8601 last update timestamp')
 });
 
+const aiDiagramNodeSchema = z.object({
+  tempId: z.string().describe('Identifier local to this extraction'),
+  label: z.string().describe('Label as read from the diagram'),
+  schemaId: z.string().nullable().describe('Suggested entity schema id, if one fits'),
+  group: z.string().nullable().describe('Containing group/boundary label, if any'),
+  technology: z.string().nullable().describe('Technology annotation, if any'),
+  confidence: z.number().min(0).max(1).describe('Model confidence (0-1)'),
+  evidence: z.string().describe('What in the image supports this node'),
+  match: z
+    .object({
+      entityId: z.string(),
+      name: z.string(),
+      score: z.number().describe('Similarity 0-1 (1 = exact)')
+    })
+    .nullable()
+    .describe('Suggested existing entity to link to')
+});
+
+const aiDiagramEdgeSchema = z.object({
+  sourceTempId: z.string(),
+  targetTempId: z.string(),
+  label: z.string().nullable(),
+  direction: z.enum(['forward', 'backward', 'both', 'none']).describe('Arrow direction'),
+  relationSchemaId: z.string().nullable().describe('Suggested relation schema id'),
+  confidence: z.number().min(0).max(1),
+  evidence: z.string()
+});
+
+export const aiDiagramExtractionSchema = z.object({
+  nodes: z.array(aiDiagramNodeSchema),
+  edges: z.array(aiDiagramEdgeSchema),
+  unmappedTypes: z.array(z.string()).describe('Type names seen that match no workspace schema'),
+  raw: z.string().optional().describe('Raw AI response when parsing failed')
+});
+
 const aiProviderSchema = z.enum(['openrouter', 'openai']).describe('AI provider type');
 
 const aiMessagePartSchema = z.discriminatedUnion('type', [
@@ -350,6 +385,29 @@ export const aiContract = oc.tag('AI').router({
           raw: z.string().optional().describe('Raw AI response')
         })
       ),
+    extractDiagram: oc
+      .route({
+        method: 'POST',
+        path: '/{workspace}/ai/extract-diagram',
+        inputStructure: 'detailed',
+        summary: 'Extract entities and relations from a diagram image',
+        description:
+          'Uses a vision-capable AI model to propose entities and relations from an image of an architecture diagram. Nothing is created; the caller reviews and commits the proposals.',
+        tags: ['AI']
+      })
+      .input(
+        z.object({
+          params: ws,
+          body: z.object({
+            image: z
+              .string()
+              .max(14_000_000)
+              .describe('Base64-encoded image data (no data: prefix)'),
+            mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp']).describe('Image MIME type')
+          })
+        })
+      )
+      .output(aiDiagramExtractionSchema),
     chat: oc
       .route({
         method: 'POST',

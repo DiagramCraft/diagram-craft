@@ -167,3 +167,161 @@ export const parseExtractResponse = (result: string) => {
     return { entities: [], raw: result };
   }
 };
+
+const diagramRawSchema = z.object({
+  nodes: z
+    .array(
+      z.object({
+        id: z.string(),
+        label: z.string(),
+        type: z.string().nullish(),
+        schema_id: z.string().nullish(),
+        group: z.string().nullish(),
+        technology: z.string().nullish(),
+        confidence: z.number().min(0).max(1).optional(),
+        evidence: z.string().optional()
+      })
+    )
+    .default([]),
+  edges: z
+    .array(
+      z.object({
+        source: z.string(),
+        target: z.string(),
+        label: z.string().nullish(),
+        direction: z.enum(['forward', 'backward', 'both', 'none']).optional(),
+        relation_schema_id: z.string().nullish(),
+        confidence: z.number().min(0).max(1).optional(),
+        evidence: z.string().optional()
+      })
+    )
+    .default([])
+});
+
+export type ParsedDiagramExtraction = {
+  nodes: Array<{
+    tempId: string;
+    label: string;
+    schemaId: string | null;
+    group: string | null;
+    technology: string | null;
+    confidence: number;
+    evidence: string;
+    typeName: string | null;
+  }>;
+  edges: Array<{
+    sourceTempId: string;
+    targetTempId: string;
+    label: string | null;
+    direction: 'forward' | 'backward' | 'both' | 'none';
+    relationSchemaId: string | null;
+    confidence: number;
+    evidence: string;
+  }>;
+  raw?: string;
+};
+
+/**
+ * Parses the model's JSON. Unknown schema ids are nulled, duplicate node ids and edges
+ * referencing unknown nodes (or self-loops) are dropped.
+ */
+export const parseDiagramExtractResponse = (
+  result: string,
+  validSchemaIds: Set<string>,
+  validRelationSchemaIds: Set<string>
+): ParsedDiagramExtraction => {
+  const fail = { nodes: [], edges: [], raw: result };
+  const match = result.match(/\{[\s\S]*\}/);
+  if (!match) return fail;
+  let json: unknown;
+  try {
+    json = JSON.parse(match[0]);
+  } catch {
+    return fail;
+  }
+  const parsed = diagramRawSchema.safeParse(json);
+  if (!parsed.success) return fail;
+
+  const seen = new Set<string>();
+  const nodes: ParsedDiagramExtraction['nodes'] = [];
+  for (const n of parsed.data.nodes) {
+    if (seen.has(n.id) || n.label.trim() === '') continue;
+    seen.add(n.id);
+    nodes.push({
+      tempId: n.id,
+      label: n.label.trim(),
+      schemaId: n.schema_id && validSchemaIds.has(n.schema_id) ? n.schema_id : null,
+      group: n.group ?? null,
+      technology: n.technology ?? null,
+      confidence: n.confidence ?? 0.5,
+      evidence: n.evidence ?? '',
+      typeName: n.type ?? null
+    });
+  }
+
+  const edges: ParsedDiagramExtraction['edges'] = [];
+  for (const e of parsed.data.edges) {
+    if (!seen.has(e.source) || !seen.has(e.target) || e.source === e.target) continue;
+    edges.push({
+      sourceTempId: e.source,
+      targetTempId: e.target,
+      label: e.label ?? null,
+      direction: e.direction ?? 'forward',
+      relationSchemaId:
+        e.relation_schema_id && validRelationSchemaIds.has(e.relation_schema_id)
+          ? e.relation_schema_id
+          : null,
+      confidence: e.confidence ?? 0.5,
+      evidence: e.evidence ?? ''
+    });
+  }
+  return { nodes, edges };
+};
+
+const normalizeName = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+
+const bigrams = (s: string) => {
+  const out = new Map<string, number>();
+  for (let i = 0; i < s.length - 1; i++) {
+    const g = s.slice(i, i + 2);
+    out.set(g, (out.get(g) ?? 0) + 1);
+  }
+  return out;
+};
+
+/** Dice coefficient on normalized names; 1 = identical after normalization. */
+export const nameSimilarity = (a: string, b: string): number => {
+  const x = normalizeName(a);
+  const y = normalizeName(b);
+  if (x === '' || y === '') return 0;
+  if (x === y) return 1;
+  const bx = bigrams(x);
+  const by = bigrams(y);
+  let overlap = 0;
+  let total = 0;
+  for (const [g, c] of bx) {
+    overlap += Math.min(c, by.get(g) ?? 0);
+    total += c;
+  }
+  for (const c of by.values()) total += c;
+  return total === 0 ? 0 : (2 * overlap) / total;
+};
+
+export const findBestEntityMatch = (
+  label: string,
+  entities: Array<{ id: string; name: string }>,
+  threshold = 0.8
+): { entityId: string; name: string; score: number } | null => {
+  let best: { entityId: string; name: string; score: number } | null = null;
+  for (const e of entities) {
+    const score = nameSimilarity(label, e.name);
+    if (score >= threshold && (!best || score > best.score)) {
+      best = { entityId: e.id, name: e.name, score };
+    }
+  }
+  return best;
+};

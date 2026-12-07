@@ -11,6 +11,8 @@ import {
   createAiConfigResponse,
   buildAiConfigInput,
   parseExtractResponse,
+  parseDiagramExtractResponse,
+  findBestEntityMatch,
   extractUserTextContent,
   buildConversationAutoTitle,
   parseAiChatMessagesFromUnknown
@@ -22,6 +24,8 @@ import { httpAssert } from '@arch-register/server/utils/httpAssert';
 import { orpcAssert } from '@arch-register/server/utils/orpcAssert';
 import { AiEncryptionError } from '../../utils/encryption';
 import { createAiToolCallAccumulator } from './aiStreamHelpers';
+import { listAllCatalogEntities } from '../catalog/entityLoader';
+import { buildEntityViewPermissionScope } from '../catalog/db/entityPermissionScope';
 
 const toConversationResponse = (c: {
   id: string;
@@ -271,6 +275,94 @@ export const createAiORPCRouter = (deps: AiORPCDeps = {}) => {
         });
 
         return parseExtractResponse(result.text);
+      }),
+
+      extractDiagram: aiRouter.ai.extractDiagram.handler(async ({ input, context }) => {
+        const { workspace, authCtx } = context;
+        requireWorkspaceCapability(authCtx, 'ws.view');
+
+        const aiConfig = await resolveAi(context.db, workspace);
+        if (!aiConfig) {
+          throw new ORPCError('SERVICE_UNAVAILABLE', {
+            message: 'AI is not configured for this workspace'
+          });
+        }
+
+        const [schemas, relationSchemas] = await Promise.all([
+          context.db.catalog.listSchemas(workspace),
+          context.db.relation.listRelationSchemas(workspace)
+        ]);
+        const schemaLines = schemas.map(s => `- ${s.name} (id: ${s.id})`).join('\n');
+        const relationLines = relationSchemas.map(s => `- ${s.name} (id: ${s.id})`).join('\n');
+
+        const diagramPrompt = [
+          'You analyse images of architecture diagrams and extract the components and connections shown.',
+          '',
+          '## Entity schemas',
+          schemaLines,
+          '',
+          '## Relation schemas',
+          relationLines,
+          '',
+          '## Instructions',
+          '- Extract only what is visible in the image. Do NOT invent nodes or edges.',
+          '- Keep labels exactly as written in the image.',
+          '- For each node give a short unique "id", its "label", a "type" (the best-fitting schema name, or the diagram\'s own wording if none fits), "schema_id" (null if none fits), "group" (enclosing boundary label or null), "technology" (or null), "confidence" 0-1 and short "evidence".',
+          '- For each edge give "source" and "target" node ids, "label" (or null), "direction" (forward = arrow points source->target, backward, both, none), "relation_schema_id" (or null), "confidence" and "evidence".',
+          '- If an arrow direction is unclear use "none" and a low confidence.',
+          '',
+          '## Output format',
+          'Return ONLY valid JSON: {"nodes":[{...}],"edges":[{...}]}'
+        ].join('\n');
+
+        const adapter = createAdapter(aiConfig);
+        const result = await chatImpl({
+          adapter,
+          messages: [
+            {
+              role: 'user',
+              content: [
+                { type: 'text', content: 'Extract the entities and relations from this diagram.' },
+                {
+                  type: 'image',
+                  source: { type: 'data', value: input.body.image, mimeType: input.body.mimeType }
+                }
+              ]
+            }
+          ],
+          systemPrompts: [diagramPrompt],
+          modelOptions: { temperature: 0.2 },
+          threadId: randomUUID(),
+          stream: false
+        });
+
+        const parsed = parseDiagramExtractResponse(
+          result.text,
+          new Set(schemas.map(s => s.id)),
+          new Set(relationSchemas.map(s => s.id))
+        );
+
+        const entities = await listAllCatalogEntities(context.db, workspace, {
+          permissionScope: buildEntityViewPermissionScope(authCtx)
+        });
+        const candidates = entities.map(e => ({ id: e.id, name: e.name }));
+        const known = new Set(schemas.map(s => s.name.toLowerCase()));
+        const unmapped = new Set<string>();
+
+        const nodes = parsed.nodes.map(n => {
+          if (!n.schemaId && n.typeName && !known.has(n.typeName.toLowerCase())) {
+            unmapped.add(n.typeName);
+          }
+          const { typeName: _typeName, ...rest } = n;
+          return { ...rest, match: findBestEntityMatch(n.label, candidates) };
+        });
+
+        return {
+          nodes,
+          edges: parsed.edges,
+          unmappedTypes: [...unmapped],
+          ...(parsed.raw ? { raw: parsed.raw } : {})
+        };
       }),
 
       chat: aiRouter.ai.chat.handler(async ({ input, context }) => {

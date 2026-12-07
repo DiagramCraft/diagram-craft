@@ -33,6 +33,10 @@ export const useExtractController = () => {
     setFile(nextFile);
     setText(await nextFile.text());
   }, []);
+  const clearFile = useCallback(() => {
+    setFile(null);
+    setText('');
+  }, []);
   const runExtract = useCallback(async () => {
     setPhase('scanning');
     try {
@@ -111,6 +115,7 @@ export const useExtractController = () => {
     committed,
     fileRef,
     readFile,
+    clearFile,
     runExtract,
     toggleRow,
     toggleExpand,

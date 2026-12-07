@@ -345,7 +345,8 @@ export const bulkCreateEntitiesWithPayloads = async (
   workspace: string,
   payloads: EntityMutationPayload[],
   authCtx: AuthorizationContext | null,
-  actor: EntityMutationActor
+  actor: EntityMutationActor,
+  auditMetadata?: Record<string, unknown>
 ): Promise<EntityRecord[]> => {
   try {
     return await db.core.transaction(async tx => {
@@ -484,7 +485,8 @@ export const bulkCreateEntitiesWithPayloads = async (
         const row = await createEntityWithAudit(tx, {
           workspace,
           actor,
-          entity: draft.entity
+          entity: draft.entity,
+          auditMetadata
         });
         created.push(toApiEntity(row, authCtx, draft.schema));
         createdRows.push({ id: row.id, schema: draft.schema });
