@@ -267,7 +267,7 @@ export const replacePublicCatalogConfig = async (
     scope: { kind: 'workspace', workspace },
     operation: async ({ ws, authCtx }) => {
       requireWorkspaceCapability(authCtx, 'ws.settings');
-      const config = await validateConfig(db, ws, input);
+      const config = input.enabled ? await validateConfig(db, ws, input) : input;
       const row = await db.publicCatalog.upsertConfig({
         workspace: ws,
         enabled: config.enabled,

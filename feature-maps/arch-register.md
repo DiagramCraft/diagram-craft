@@ -27,6 +27,7 @@
           unauthenticated external readers, including entities, Markdown pages, and API specifications. Each published
           API specification exposes one successfully normalized revision. Administrators can follow the artifact's
           current revision or pin a specific revision and can separately allow readers to download its raw source.
+          Administrators can disable the catalog and retain stale selections for cleanup before re-enabling it.
           Readers can browse the catalog in an accessible light or dark presentation. Identifiers retired by an
           @id:ar.collaboration.entity-merge redirect to the canonical record so external links stay valid.
 

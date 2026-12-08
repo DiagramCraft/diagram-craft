@@ -10,6 +10,7 @@ import { DropdownMenu, type MenuItem } from '../../../components/DropdownMenu';
 import { Select } from '@diagram-craft/app-components/Select';
 import { TextArea } from '@diagram-craft/app-components/TextArea';
 import { TextInput } from '@diagram-craft/app-components/TextInput';
+import { publicCatalogConfigSchema } from '@arch-register/api-types/publicCatalogContract';
 import type {
   PublicCatalogConfig,
   PublicCatalogPreview,
@@ -157,8 +158,15 @@ export const PublicCatalogSubSection = ({
   }, [data]);
 
   const validation = useMemo(() => validatePublicCatalogDraft(config, options), [config, options]);
+  const payload = useMemo(
+    () => publicCatalogConfigSchema.safeParse(normalizeConfigForSubmit(config)),
+    [config]
+  );
+  const payloadIssue = payload.success ? undefined : payload.error.issues[0];
   const dirty = JSON.stringify(config) !== JSON.stringify(savedConfig);
-  const canSubmit = dirty && validation.errors.length === 0;
+  const hasSelectionErrors = validation.errors.length > 0;
+  const canSubmit = dirty && payload.success && (!config.enabled || !hasSelectionErrors);
+  const canPreview = payload.success && !hasSelectionErrors;
 
   const setConfigValue = (updater: (current: PublicCatalogConfig) => PublicCatalogConfig) => {
     setConfig(current => updater(current));
@@ -299,20 +307,20 @@ export const PublicCatalogSubSection = ({
   };
 
   const previewDraft = async () => {
-    const next = normalizeConfigForSubmit(config);
+    if (!payload.success) return;
     setServerError(null);
     try {
-      setPreview(await previewMutation.mutateAsync(next));
+      setPreview(await previewMutation.mutateAsync(payload.data));
     } catch (error) {
       setServerError(errorMessage(error));
     }
   };
 
   const save = async () => {
-    const next = normalizeConfigForSubmit(config);
+    if (!payload.success) return;
     setServerError(null);
     try {
-      await update.mutateAsync(next);
+      await update.mutateAsync(payload.data);
     } catch (error) {
       setServerError(errorMessage(error));
     }
@@ -336,7 +344,7 @@ export const PublicCatalogSubSection = ({
           Cancel
         </Button>
         <Button
-          disabled={validation.errors.length > 0 || previewMutation.isPending}
+          disabled={!canPreview || previewMutation.isPending}
           onClick={() => void previewDraft()}
         >
           {previewMutation.isPending ? 'Building preview…' : 'Preview catalog'}
@@ -349,10 +357,15 @@ export const PublicCatalogSubSection = ({
           {update.isPending ? 'Saving…' : 'Save changes'}
         </Button>
       </SectionActions>
-      {validation.errors.length > 0 && (
+      {hasSelectionErrors && (
         <div role="alert" className={styles.error}>
-          Fix or remove the highlighted selections before saving. {validation.errors.length}{' '}
-          validation {validation.errors.length === 1 ? 'error' : 'errors'} found.
+          Fix or remove the highlighted selections before previewing or saving an enabled catalog.
+          {payload.success && ' You can save the draft with the catalog turned off.'}
+        </div>
+      )}
+      {payloadIssue && (
+        <div role="alert" className={styles.error}>
+          {payloadIssue.path.join('.')} — {payloadIssue.message}
         </div>
       )}
       {serverError && (

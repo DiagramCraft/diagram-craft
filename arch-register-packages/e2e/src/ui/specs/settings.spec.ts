@@ -15,6 +15,75 @@ test.describe('settings section', () => {
     await settingsPage.expectLoaded();
   });
 
+  test('disables the public catalog with a stale selection', async ({ page }) => {
+    const applicationApi = '/api/application/v1';
+    const workspaceResponse = await page.request.post(`${applicationApi}/workspaces`, {
+      data: { name: `Public catalog settings ${randomUUID()}` }
+    });
+    await expect(workspaceResponse).toBeOK();
+    const { url_slug: workspace } = (await workspaceResponse.json()) as { url_slug: string };
+    const workspaceApi = `${applicationApi}/${workspace}`;
+    const configUrl = `${workspaceApi}/config/public-catalog`;
+    const markdown = await page.request.post(`${workspaceApi}/content/markdown`, {
+      data: { name: 'Temporary guide' }
+    });
+    await expect(markdown).toBeOK();
+    const { id, path } = (await markdown.json()) as { id: string; path: string };
+    await expect(
+      await page.request.put(configUrl, {
+        data: {
+          enabled: true,
+          pages: [{ nodeId: id, scope: 'workspace', publicPath: 'temporary-guide' }]
+        }
+      })
+    ).toBeOK();
+    await expect(
+      await page.request.delete(`${workspaceApi}/content/files`, { params: { path } })
+    ).toBeOK();
+
+    const settingsPage = new SettingsPage(page, workspace);
+    await settingsPage.goto('public-catalog');
+    const enabled = page
+      .getByText('Enable public catalog', { exact: true })
+      .locator('../..')
+      .getByRole('checkbox');
+    const title = page.getByText('Title', { exact: true }).locator('../..').getByRole('textbox');
+    const stalePageError = page.getByText('This Markdown page is no longer available.', {
+      exact: false
+    });
+    const save = page.getByRole('button', { name: 'Save changes', exact: true });
+    const preview = page.getByRole('button', { name: 'Preview catalog' });
+    const saveCatalog = async () => {
+      const response = page.waitForResponse(
+        candidate => candidate.url().endsWith(configUrl) && candidate.request().method() === 'PUT'
+      );
+      await save.click();
+      const saved = await response;
+      expect(saved.ok(), await saved.text()).toBe(true);
+    };
+
+    await expect(enabled).toBeChecked();
+    await expect(stalePageError).toBeVisible();
+    await title.fill('Saved catalog draft');
+    await expect(save).toBeDisabled();
+    await enabled.uncheck();
+    await expect(preview).toBeDisabled();
+    await saveCatalog();
+
+    await page.reload();
+    await expect(enabled).not.toBeChecked();
+    await expect(title).toHaveValue('Saved catalog draft');
+    await expect(stalePageError).toBeVisible();
+    await expect(preview).toBeDisabled();
+    await enabled.check();
+    await expect(save).toBeDisabled();
+    await page.getByRole('button', { name: 'Wiki page 1 actions' }).click();
+    await page.getByRole('menuitem', { name: 'Remove', exact: true }).click();
+    await expect(preview).toBeEnabled();
+    await saveCatalog();
+    await expect(enabled).toBeChecked();
+  });
+
   test('runs an entity query from the query console', async ({ page }) => {
     const settingsPage = new SettingsPage(page, defaultWorkspace.slug);
 
