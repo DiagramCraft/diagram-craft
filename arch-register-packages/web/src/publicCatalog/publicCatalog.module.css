@@ -194,6 +194,20 @@
   color: var(--cmp-fg-disabled);
 }
 
+.pagination,
+.pageError {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.pagination button[aria-disabled="true"] {
+  color: var(--cmp-fg-disabled);
+  cursor: default;
+}
+
 .back {
   display: inline-block;
   margin-bottom: 34px;
