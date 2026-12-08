@@ -51,21 +51,26 @@ export const usePublicCatalogManifest = (workspaceSlug: string) =>
 export const usePublicCatalogEntities = (
   workspaceSlug: string,
   options: { q?: string; schema?: string; limit?: number; offset?: number } = {}
-) =>
-  useQuery({
-    queryKey: publicCatalogKeys.entities(
-      workspaceSlug,
-      options.q,
-      options.schema,
-      options.limit,
-      options.offset
-    ),
+) => {
+  const queryKey = publicCatalogKeys.entities(
+    workspaceSlug,
+    options.q,
+    options.schema,
+    options.limit,
+    options.offset
+  );
+  return useQuery({
+    queryKey,
+    placeholderData: (previous, previousQuery) =>
+      queryKey.slice(0, -1).every((part, index) => part === previousQuery?.queryKey[index])
+        ? previous
+        : undefined,
     queryFn: () => {
       const query = new URLSearchParams();
       if (options.q) query.set('q', options.q);
       if (options.schema) query.set('schema', options.schema);
       if (options.limit) query.set('limit', String(options.limit));
-      if (options.offset) query.set('offset', String(options.offset));
+      if (options.offset !== undefined) query.set('offset', String(options.offset));
       return publicCatalogRequest<PublicCatalogEntityList>(
         `/${publicPath(workspaceSlug)}/entities${query.size ? `?${query}` : ''}`
       );
@@ -73,6 +78,7 @@ export const usePublicCatalogEntities = (
     enabled: Boolean(workspaceSlug),
     staleTime: 30_000
   });
+};
 
 export const usePublicCatalogEntity = (workspaceSlug: string, entityPublicId: string) =>
   useQuery({
