@@ -200,6 +200,40 @@ describe('public catalog publication', () => {
     });
   });
 
+  it.each([
+    { sourceMode: 'exclude', targetMode: undefined },
+    { sourceMode: 'publish', targetMode: 'exclude' }
+  ])(
+    'uses the canonical schema and exclusion rules with a retired $sourceMode override',
+    async ({ sourceMode, targetMode }) => {
+      const retiredId = 'SVC-OLD';
+      const db = makeDb({
+        ...publicConfig,
+        entityOverrides: [
+          { entityId: retiredId, mode: sourceMode },
+          ...(targetMode ? [{ entityId: entity.id, mode: targetMode }] : [])
+        ]
+      });
+      db.catalog.getEntity = vi.fn(async (_workspace, identifier) =>
+        identifier === retiredId
+          ? { ...entity, redirect: { from: retiredId, to: entity.public_id } }
+          : entity
+      ) as never;
+
+      for (const identifier of [retiredId, entity.public_id]) {
+        const result = getPublicCatalogEntity(db, 'workspace-slug', identifier);
+        if (targetMode === 'exclude') {
+          await expect(result).rejects.toMatchObject({ status: 404 });
+        } else {
+          await expect(result).resolves.toMatchObject({
+            publicId: entity.public_id,
+            fields: { summary: 'safe' }
+          });
+        }
+      }
+    }
+  );
+
   it('uses public entity names for reference values and returns field labels', async () => {
     const source = {
       ...entity,
@@ -524,5 +558,46 @@ describe('public catalog publication', () => {
     await expect(
       getPublicCatalogWikiPage(db, { read: vi.fn() } as never, 'workspace-slug', 'guide')
     ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('omits wiki pages from the manifest when their canonical owner is unpublished', async () => {
+    const retiredId = 'SVC-OLD';
+    const db = makeDb({
+      ...publicConfig,
+      schemas: [],
+      entityOverrides: [{ entityId: retiredId, mode: 'publish' }],
+      pages: [
+        {
+          nodeId: 'node-1',
+          scope: 'entity',
+          entityId: retiredId,
+          publicPath: 'guide',
+          order: 0
+        }
+      ]
+    });
+    db.catalog.getEntity = vi.fn(async () => ({
+      ...entity,
+      redirect: { from: retiredId, to: entity.public_id }
+    })) as never;
+    db.project.contentNodes.getAnyContentNodeById = vi.fn(async () => ({
+      id: 'node-1',
+      workspace: 'workspace-1',
+      project_id: null,
+      entity_id: entity.id,
+      type: 'markdown',
+      path: 'guide.md',
+      name: 'Guide',
+      updated_at: now
+    })) as never;
+    const storage = { read: vi.fn() };
+
+    await expect(getPublicCatalogManifest(db, 'workspace-slug')).resolves.toMatchObject({
+      pages: []
+    });
+    await expect(
+      getPublicCatalogWikiPage(db, storage as never, 'workspace-slug', 'guide')
+    ).rejects.toMatchObject({ status: 404 });
+    expect(storage.read).not.toHaveBeenCalled();
   });
 });

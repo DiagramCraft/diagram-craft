@@ -32,7 +32,9 @@ not expose workspace editing controls.
 
 The **Allow indexing** option controls whether the public pages may be indexed by search engines. It defaults to off.
 Review every selected schema, field, entity, and page before enabling indexing or sharing the public URL.
-If an entity is merged into another record, its retired identifier redirects readers to the canonical record.
+After a merge, the retired identifier redirects readers if the canonical record is published. Both identifiers use
+the canonical record's publication rules and field selection. The retired record's override becomes inactive.
+To change what readers can see, configure an override for the canonical record in Public Catalog settings.
 
 ## Related Pages
 
