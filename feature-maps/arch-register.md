@@ -27,10 +27,10 @@
           unauthenticated external readers, including entities, Markdown pages, and API specifications. Each published
           API specification exposes one successfully normalized revision. Administrators can follow the artifact's
           current revision or pin a specific revision and can separately allow readers to download its raw source.
-          Readers can browse the catalog in an accessible light or dark presentation. Identifiers retired by an
-          @id:ar.collaboration.entity-merge redirect to the canonical record when it is published. Both identifiers
-          use the canonical record's publication and field selection, and the retired record's override becomes
-          inactive.
+          Readers can browse the catalog in an accessible light or dark presentation and page through entity search
+          results, OpenAPI operations, and AsyncAPI messages. Identifiers retired by an @id:ar.collaboration.entity-merge
+          redirect to the canonical record when it is published. Both identifiers use the canonical record's publication
+          and field selection, and the retired record's override becomes inactive.
 
         - @id:ar.access.dev-switcher @status:experimental Development-mode deployments can optionally expose a
           user-switcher toolbar that instantly assumes the identity of any user in the database, bypassing login, for
