@@ -1,4 +1,5 @@
 import type {
+  PublicCatalogApiArtifact,
   PublicCatalogConfig,
   PublicCatalogEntity,
   PublicCatalogTopology,
@@ -30,7 +31,7 @@ import {
   toApiSpecificationRevision
 } from '../artifact/apiSpecificationOperations';
 import { toRevision } from '../artifact/artifactOperations';
-import type { ApiSpecificationItemFilters } from '../artifact/db/apiSpecificationDatabase';
+import type { ArtifactDbResult } from '../artifact/db/artifactDatabase';
 import type { RelationDbResult } from '../catalog/db/relationDatabase';
 
 const DEFAULT_CONFIG: PublicCatalogConfig = {
@@ -100,6 +101,9 @@ const assertPublicFieldIds = (schema: SchemaDbResult, fieldIds: string[]) => {
     });
   }
 };
+
+const selectedApiRevisionId = (artifact: ArtifactDbResult, publication: PublicCatalogApiArtifact) =>
+  publication.revisionId ?? artifact.current_revision_id;
 
 const validateConfig = async (
   db: DatabaseAdapter,
@@ -207,7 +211,7 @@ const validateConfig = async (
       status: 400,
       message: 'Public API artifacts require a published entity'
     });
-    const revisionId = publication.revisionId ?? artifact.current_revision_id;
+    const revisionId = selectedApiRevisionId(artifact, publication);
     httpAssert.present(revisionId, {
       status: 400,
       message: 'Public API artifact does not have a normalized revision selected'
@@ -947,6 +951,47 @@ const requirePublicCatalog = async (db: DatabaseAdapter, workspaceSlug: string) 
   return { workspace, config };
 };
 
+const resolvePublishedApiRevision = async (
+  db: DatabaseAdapter,
+  workspace: string,
+  artifact: ArtifactDbResult,
+  publication: PublicCatalogApiArtifact,
+  requestedRevisionId?: string
+) => {
+  const revisionId = selectedApiRevisionId(artifact, publication);
+  if (!revisionId || (requestedRevisionId !== undefined && requestedRevisionId !== revisionId)) {
+    return null;
+  }
+  const revision = await db.artifact.getRevisionSummary(workspace, artifact.id, revisionId);
+  if (!revision) return null;
+  const projection = await db.artifactProjections.apiSpecification.getRevision(
+    workspace,
+    revisionId
+  );
+  if (projection?.status !== 'current') return null;
+  return { revision, projection };
+};
+
+const readPublicApiArtifactSummary = async (
+  db: DatabaseAdapter,
+  workspace: string,
+  artifact: ArtifactDbResult,
+  publication: PublicCatalogApiArtifact,
+  entity: EntityDbResult
+) => {
+  if (artifact.artifact_type !== 'api-specification') return null;
+  const selected = await resolvePublishedApiRevision(db, workspace, artifact, publication);
+  if (!selected) return null;
+  return {
+    artifactId: artifact.id,
+    entityPublicId: entity.public_id,
+    title: selected.projection.title,
+    protocol: selected.projection.protocol,
+    currentRevisionId: selected.revision.id,
+    rawAvailable: publication.exposeRaw
+  };
+};
+
 const buildPublicCatalogManifest = async (
   db: DatabaseAdapter,
   workspaceSlug: string,
@@ -990,18 +1035,7 @@ const buildPublicCatalogManifest = async (
       if (!artifact) return null;
       const entity = published.find(item => item.entity.id === artifact.entity_id)?.entity;
       if (!entity) return null;
-      const revisionId = publication.revisionId ?? artifact.current_revision_id;
-      const projection = revisionId
-        ? await db.artifactProjections.apiSpecification.getRevision(workspace, revisionId)
-        : null;
-      return {
-        artifactId: artifact.id,
-        entityPublicId: entity.public_id,
-        title: projection?.title ?? null,
-        protocol: projection?.protocol ?? null,
-        currentRevisionId: revisionId,
-        rawAvailable: publication.exposeRaw
-      };
+      return readPublicApiArtifactSummary(db, workspace, artifact, publication, entity);
     })
   );
   return {
@@ -1192,33 +1226,6 @@ const getPublishedArtifact = async (
   return { publication, artifact, redirect: entity.redirect };
 };
 
-const getPublicRevisionProjection = async (
-  db: DatabaseAdapter,
-  workspace: string,
-  artifactId: string,
-  revisionId: string
-) => {
-  const revision = await db.artifact.getRevision(workspace, revisionId);
-  httpAssert.present(revision, { status: 404, message: 'Published API revision not found' });
-  httpAssert.true(revision.artifact_id === artifactId, {
-    status: 404,
-    message: 'Published API revision not found'
-  });
-  const projection = await db.artifactProjections.apiSpecification.getRevision(
-    workspace,
-    revision.id
-  );
-  httpAssert.present(projection, { status: 404, message: 'Published API revision not found' });
-  return { revision, projection };
-};
-
-const assertPublishedRevision = (revisionId: string, configuredRevisionId?: string) => {
-  httpAssert.true(configuredRevisionId == null || configuredRevisionId === revisionId, {
-    status: 404,
-    message: 'Published API revision not found'
-  });
-};
-
 export const listPublicApiSpecificationRevisions = async (
   db: DatabaseAdapter,
   workspaceSlug: string,
@@ -1233,22 +1240,12 @@ export const listPublicApiSpecificationRevisions = async (
     entityPublicId,
     artifactId
   );
-  const revisions = await db.artifact.listRevisionSummaries(workspace, artifact.id);
-  const allowed = publication.revisionId
-    ? revisions.filter(revision => revision.id === publication.revisionId)
-    : revisions;
-  const result = [];
-  for (const revision of allowed) {
-    const projection = await db.artifactProjections.apiSpecification.getRevision(
-      workspace,
-      revision.id
-    );
-    if (!projection) continue;
-    result.push(
-      toApiSpecificationRevision(revision, projection, artifact.current_revision_id === revision.id)
-    );
-  }
-  return result;
+  const selected = await resolvePublishedApiRevision(db, workspace, artifact, publication);
+  if (!selected) return [];
+  const { revision, projection } = selected;
+  return [
+    toApiSpecificationRevision(revision, projection, artifact.current_revision_id === revision.id)
+  ];
 };
 
 export const listPublicApiSpecification = async (
@@ -1276,17 +1273,19 @@ export const listPublicApiSpecification = async (
     entityPublicId,
     artifactId
   );
-  assertPublishedRevision(revisionId, publication.revisionId);
-  const { revision, projection } = await getPublicRevisionProjection(
+  const selected = await resolvePublishedApiRevision(
     db,
     workspace,
-    artifact.id,
+    artifact,
+    publication,
     revisionId
   );
+  httpAssert.present(selected, { status: 404, message: 'Published API revision not found' });
+  const { revision, projection } = selected;
   const page = await db.artifactProjections.apiSpecification.listItems(
     workspace,
     revision.id,
-    query as ApiSpecificationItemFilters & { limit: number; offset: number },
+    query,
     query
   );
   return {
@@ -1322,8 +1321,16 @@ export const getPublicApiSpecificationRaw = async (
     status: 404,
     message: 'Raw API source is not published'
   });
-  assertPublishedRevision(revisionId, publication.revisionId);
-  const { revision } = await getPublicRevisionProjection(db, workspace, artifact.id, revisionId);
+  const selected = await resolvePublishedApiRevision(
+    db,
+    workspace,
+    artifact,
+    publication,
+    revisionId
+  );
+  httpAssert.present(selected, { status: 404, message: 'Published API revision not found' });
+  const revision = await db.artifact.getRevision(workspace, selected.revision.id);
+  httpAssert.present(revision, { status: 404, message: 'Published API revision not found' });
   return {
     ...toRevision(revision),
     content: revision.content,
@@ -1340,25 +1347,15 @@ export const listPublicApiArtifactSummaries = async (
   const result = [];
   for (const publication of config.apiArtifacts) {
     const artifact = await db.artifact.getArtifact(workspace, publication.artifactId);
-    if (
-      !artifact ||
-      artifact.entity_id !== entity.id ||
-      artifact.artifact_type !== 'api-specification'
-    ) {
-      continue;
-    }
-    const revisionId = publication.revisionId ?? artifact.current_revision_id;
-    const projection = revisionId
-      ? await db.artifactProjections.apiSpecification.getRevision(workspace, revisionId)
-      : null;
-    result.push({
-      artifactId: artifact.id,
-      entityPublicId: entity.public_id,
-      title: projection?.title ?? null,
-      protocol: projection?.protocol ?? null,
-      currentRevisionId: revisionId,
-      rawAvailable: publication.exposeRaw
-    });
+    if (!artifact || artifact.entity_id !== entity.id) continue;
+    const summary = await readPublicApiArtifactSummary(
+      db,
+      workspace,
+      artifact,
+      publication,
+      entity
+    );
+    if (summary) result.push(summary);
   }
   return result;
 };

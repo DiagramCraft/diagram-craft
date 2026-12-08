@@ -154,6 +154,12 @@ runContractSuiteAgainstBothDrivers('ArtifactDatabase', getDb => {
         source_revision: 'main:2',
         content_size: Buffer.byteLength(secondRevision.content, 'utf8')
       });
+      expect(await db.artifact.getRevisionSummary(workspace, source.id, secondRevision.id)).toEqual(
+        summaries[0]
+      );
+      expect(
+        await db.artifact.getRevisionSummary(workspace, randomUUID(), secondRevision.id)
+      ).toBeNull();
     });
 
     it('starts one refresh attempt at a time and clears the previous diagnostic', async () => {

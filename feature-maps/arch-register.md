@@ -24,9 +24,11 @@
           permissions, and settings boundary.
 
         - @id:ar.access.public-catalog Workspace administrators can publish an allow-listed, read-only catalog for
-          unauthenticated external readers, including entities, Markdown pages, and API specifications; readers can
-          browse the catalog in an accessible light or dark presentation and page through entity search results,
-          OpenAPI operations, and AsyncAPI messages. Identifiers retired by an
+          unauthenticated external readers, including entities, Markdown pages, and API specifications. Each published
+          API specification exposes one successfully normalized revision. Administrators can follow the artifact's
+          current revision or pin a specific revision and can separately allow readers to download its raw source.
+          Readers can browse the catalog in an accessible light or dark presentation and page through entity search
+          results, OpenAPI operations, and AsyncAPI messages. Identifiers retired by an
           @id:ar.collaboration.entity-merge redirect to the canonical record so external links stay valid.
 
         - @id:ar.access.dev-switcher @status:experimental Development-mode deployments can optionally expose a
