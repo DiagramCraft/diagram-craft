@@ -13,6 +13,7 @@ import {
 import type { AuthenticatedEvent } from '../../middleware/auth';
 import type { DatabaseAdapter } from '../../db/database';
 import { httpAssert } from '../../utils/httpAssert';
+import { isUuidLike } from '../../utils/publicIds';
 import { resolveWorkspace } from '../workspace/resolveWorkspace';
 import { runAuthorizedOperation } from '../operation';
 import { requireWorkspaceCapability } from '../auth/authorization';
@@ -21,6 +22,7 @@ import {
   isFieldGroupAccessControlled
 } from '../auth/fieldGroupAccessControl';
 import type { EntityDbResult, SchemaDbResult } from '../catalog/db/catalogDatabase';
+import { catalogReferenceKey } from '../catalog/db/catalogReferenceIndex';
 import { isMarkdownNode, readMarkdownBody } from '../project/markdownOperationHelpers';
 import { stripMarkdownExtension } from '../project/contentFileHelpers';
 import { storageScope } from '../project/projectOperationHelpers';
@@ -498,12 +500,13 @@ const getPublishedEntity = async (
   db: DatabaseAdapter,
   workspace: string,
   config: PublicCatalogConfig,
-  entity: EntityDbResult
+  entity: EntityDbResult,
+  getSchema = (schemaId: string) => db.catalog.getSchema(workspace, schemaId)
 ): Promise<PublishedEntity | null> => {
   if (!config.enabled) return null;
   const requestedFieldIds = configuredPublicFieldIds(config, entity);
   if (requestedFieldIds === null) return null;
-  const schema = await db.catalog.getSchema(workspace, entity.schema_id);
+  const schema = await getSchema(entity.schema_id);
   if (!schema) return null;
   const fieldIds = requestedFieldIds.filter(
     fieldId =>
@@ -730,93 +733,153 @@ const publicTopologyRelationLabel = (field: SchemaDbResult['fields'][number]) =>
   return field.name;
 };
 
-const buildPublicTopologyEdges = async (
+const createPublicTopologyReader = (
   db: DatabaseAdapter,
   workspace: string,
-  published: PublishedEntity[],
   config: PublicCatalogConfig
 ) => {
-  const publishedByIdentifier = publishedEntityLookup(published);
-  const publishedById = new Map(published.map(item => [item.entity.id, item]));
-  const candidates: PublicTopologyCandidateEdge[] = [];
-  const typedFieldsByRelationSchema = new Map<
-    string,
-    Array<{
-      source: PublishedEntity;
-      field: Extract<SchemaDbResult['fields'][number], { type: 'typedRelation' }>;
-    }>
-  >();
+  const schemas = new Map<string, SchemaDbResult | null>();
+  const entities = new Map<string, PublishedEntity | null>();
+  const identifiers = new Map<string, PublishedEntity | null>();
 
-  for (const source of published) {
-    for (const field of source.schema.fields) {
-      if (!source.fieldIds.includes(field.id)) continue;
-      if (isReferenceOrContainmentField(field)) {
-        for (const identifier of decodeRefs(source.entity.data[field.id])) {
-          const targetEntity = await resolvePublishedTarget(
-            db,
-            workspace,
-            config,
-            identifier,
-            publishedByIdentifier
-          );
-          const target = targetEntity ? publishedById.get(targetEntity.id) : undefined;
-          if (!target) continue;
-          candidates.push({
-            from: source,
-            to: target,
-            kind: field.type,
-            label: publicTopologyRelationLabel(field)
-          });
-        }
-        continue;
+  const publish = async (entity: EntityDbResult) => {
+    if (entities.has(entity.id)) return entities.get(entity.id) ?? null;
+    const published = await getPublishedEntity(db, workspace, config, entity, async schemaId => {
+      if (!schemas.has(schemaId)) {
+        schemas.set(schemaId, await db.catalog.getSchema(workspace, schemaId));
       }
+      return schemas.get(schemaId) ?? null;
+    });
+    entities.set(entity.id, published);
+    if (published) {
+      identifiers.set(entity.id, published);
+      identifiers.set(entity.public_id, published);
+    }
+    return published;
+  };
+
+  const byId = async (id: string) => {
+    if (entities.has(id)) return entities.get(id) ?? null;
+    const entity = await db.catalog.getEntityById(workspace, id);
+    if (entity) return await publish(entity);
+    entities.set(id, null);
+    return null;
+  };
+
+  const byIdentifier = async (identifier: string) => {
+    if (identifiers.has(identifier)) return identifiers.get(identifier) ?? null;
+    const entity = await db.catalog.getEntity(workspace, identifier);
+    // SQLite imports can preserve internal IDs that predate the UUID format.
+    const published = entity
+      ? await publish(entity)
+      : db.core.driver === 'sqlite' && !isUuidLike(identifier)
+        ? await byId(identifier)
+        : null;
+    identifiers.set(identifier, published);
+    return published;
+  };
+
+  const selectedFields = (source: PublishedEntity) =>
+    source.schema.fields.filter(field => source.fieldIds.includes(field.id));
+
+  type TopologyField = SchemaDbResult['fields'][number];
+  const typedFields = new Map<string, Map<string, TopologyField[]>>();
+  const getTypedFields = (owner: PublishedEntity) => {
+    const cached = typedFields.get(owner.entity.id);
+    if (cached) return cached;
+    const fields = new Map<string, TopologyField[]>();
+    for (const field of selectedFields(owner)) {
       if (!isTypedRelationField(field)) continue;
-      const relationFields = typedFieldsByRelationSchema.get(field.relationSchemaId) ?? [];
-      relationFields.push({ source, field });
-      typedFieldsByRelationSchema.set(field.relationSchemaId, relationFields);
+      const key = `${field.direction}:${field.relationSchemaId}`;
+      const matching = fields.get(key) ?? [];
+      matching.push(field);
+      fields.set(key, matching);
     }
-  }
+    typedFields.set(owner.entity.id, fields);
+    return fields;
+  };
 
-  const relationRowsBySchema: RelationRowsBySchema = new Map();
-  for (const [relationSchemaId, relationFields] of [...typedFieldsByRelationSchema.entries()].sort(
-    ([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)
-  )) {
-    const relations = await getRelationRows(db, workspace, relationSchemaId, relationRowsBySchema);
-    for (const { source, field } of relationFields) {
-      for (const relation of relations) {
-        const ownerId = field.direction === 'out' ? relation.out_entity_id : relation.in_entity_id;
-        if (ownerId !== source.entity.id) continue;
-        const targetId = field.direction === 'out' ? relation.in_entity_id : relation.out_entity_id;
-        const targetEntity = await resolvePublishedTarget(
-          db,
-          workspace,
-          config,
-          targetId,
-          publishedByIdentifier
-        );
-        const target = targetEntity ? publishedById.get(targetEntity.id) : undefined;
-        if (!target) continue;
-        candidates.push({
-          from: source,
-          to: target,
-          kind: 'typed',
-          label: publicTopologyRelationLabel(field)
-        });
+  const neighbors = async (current: PublishedEntity, direction: PublicTopologyDirection) => {
+    const edges = new Map<string, PublicTopologyCandidateEdge>();
+    const currentId = current.entity.id;
+    const addEdge = (
+      from: PublishedEntity,
+      to: PublishedEntity,
+      kind: PublicTopologyEdgeKind,
+      field: SchemaDbResult['fields'][number]
+    ) => {
+      const edge = { from, to, kind, label: publicTopologyRelationLabel(field) };
+      edges.set(publicTopologyEdgeKey(edge), edge);
+    };
+
+    if (direction !== 'incoming') {
+      for (const field of selectedFields(current)) {
+        if (!isReferenceOrContainmentField(field)) continue;
+        for (const identifier of decodeRefs(current.entity.data[field.id])) {
+          const target = await byIdentifier(identifier);
+          if (target) addEdge(current, target, field.type, field);
+        }
       }
     }
-  }
 
-  const unique = new Map<string, PublicTopologyCandidateEdge>();
-  for (const candidate of candidates) {
-    const key = [
-      candidate.from.entity.public_id,
-      candidate.to.entity.public_id,
-      candidate.kind,
-      candidate.label
-    ].join('\u0000');
-    if (!unique.has(key)) unique.set(key, candidate);
-  }
-  return [...unique.values()].sort(comparePublicTopologyEdges);
+    if (direction !== 'outgoing') {
+      const aliases = await db.catalog.listRetiredEntityIdentifiers(workspace, currentId);
+      const targetIdentifiers = [currentId, current.entity.public_id, ...aliases];
+      const targetKeys = new Set(targetIdentifiers.map(catalogReferenceKey));
+      const candidates = await db.catalog.listIncomingReferenceCandidates(
+        workspace,
+        targetIdentifiers
+      );
+      for (const { sourceId, fieldId } of candidates) {
+        const source = await byId(sourceId);
+        if (!source?.fieldIds.includes(fieldId)) continue;
+        const field = source.schema.fields.find(item => item.id === fieldId);
+        if (!field || !isReferenceOrContainmentField(field)) continue;
+        for (const identifier of decodeRefs(source.entity.data[fieldId])) {
+          if (
+            targetKeys.has(catalogReferenceKey(identifier)) &&
+            (await byIdentifier(identifier))?.entity.id === currentId
+          ) {
+            addEdge(source, current, field.type, field);
+            break;
+          }
+        }
+      }
+    }
+
+    if (direction === 'outgoing' && getTypedFields(current).size === 0) {
+      return [...edges.values()].sort(comparePublicTopologyEdges);
+    }
+    const incident = await db.relation.listRelationsForEntity(workspace, currentId);
+    // Each typed field describes an edge from the endpoint that owns the field.
+    // The repository labels its buckets using the opposite endpoint convention.
+    const addTypedEdges = async (
+      relations: RelationDbResult[],
+      ownerEndpoint: 'in' | 'out',
+      ownerIsCurrent: boolean
+    ) => {
+      if (ownerIsCurrent ? direction === 'incoming' : direction === 'outgoing') return;
+      for (const relation of relations) {
+        const ownerId = ownerEndpoint === 'in' ? relation.in_entity_id : relation.out_entity_id;
+        const targetId = ownerEndpoint === 'in' ? relation.out_entity_id : relation.in_entity_id;
+        const owner = ownerIsCurrent ? current : await byId(ownerId);
+        if (!owner) continue;
+        const fields = getTypedFields(owner).get(`${ownerEndpoint}:${relation.schema_id}`);
+        if (!fields) continue;
+        const target = ownerIsCurrent ? await byId(targetId) : current;
+        if (!target) continue;
+        for (const field of fields) addEdge(owner, target, 'typed', field);
+      }
+    };
+
+    await addTypedEdges(incident.outgoing, 'in', true);
+    await addTypedEdges(incident.outgoing, 'out', false);
+    await addTypedEdges(incident.incoming, 'out', true);
+    await addTypedEdges(incident.incoming, 'in', false);
+    return [...edges.values()].sort(comparePublicTopologyEdges);
+  };
+
+  return { publish, neighbors };
 };
 
 const publicTopologyEdgeKey = (edge: PublicTopologyCandidateEdge) =>
@@ -848,23 +911,11 @@ export const getPublicCatalogTopology = async (
   query: { depth: number; direction: PublicTopologyDirection }
 ): Promise<PublicCatalogTopology> => {
   const { workspace, config } = await requirePublicCatalog(db, workspaceSlug);
-  const published = await listPublishedEntities(db, workspace, config);
   const requestedRoot = await db.catalog.getEntity(workspace, entityPublicId);
   httpAssert.present(requestedRoot, { status: 404, message: 'Published entity not found' });
-  const root = published.find(item => item.entity.id === requestedRoot.id);
+  const reader = createPublicTopologyReader(db, workspace, config);
+  const root = await reader.publish(requestedRoot);
   httpAssert.present(root, { status: 404, message: 'Published entity not found' });
-
-  const edges = await buildPublicTopologyEdges(db, workspace, published, config);
-  const outgoing = new Map<string, PublicTopologyCandidateEdge[]>();
-  const incoming = new Map<string, PublicTopologyCandidateEdge[]>();
-  for (const edge of edges) {
-    const outgoingEdges = outgoing.get(edge.from.entity.id) ?? [];
-    outgoingEdges.push(edge);
-    outgoing.set(edge.from.entity.id, outgoingEdges);
-    const incomingEdges = incoming.get(edge.to.entity.id) ?? [];
-    incomingEdges.push(edge);
-    incoming.set(edge.to.entity.id, incomingEdges);
-  }
 
   const nodeDepth = new Map<string, number>([[root.entity.id, 0]]);
   const nodeOrder: PublishedEntity[] = [root];
@@ -872,24 +923,12 @@ export const getPublicCatalogTopology = async (
   const selectedEdges = new Map<string, PublicTopologyCandidateEdge>();
   let truncated = false;
 
-  while (queue.length > 0) {
+  traversal: while (queue.length > 0) {
     const current = queue.shift()!;
     const currentDepth = nodeDepth.get(current.entity.id)!;
     if (currentDepth >= query.depth) continue;
 
-    const adjacent = new Map<string, PublicTopologyCandidateEdge>();
-    if (query.direction === 'both' || query.direction === 'outgoing') {
-      for (const edge of outgoing.get(current.entity.id) ?? []) {
-        adjacent.set(publicTopologyEdgeKey(edge), edge);
-      }
-    }
-    if (query.direction === 'both' || query.direction === 'incoming') {
-      for (const edge of incoming.get(current.entity.id) ?? []) {
-        adjacent.set(publicTopologyEdgeKey(edge), edge);
-      }
-    }
-
-    for (const edge of [...adjacent.values()].sort(comparePublicTopologyEdges)) {
+    for (const edge of await reader.neighbors(current, query.direction)) {
       const neighbor =
         query.direction === 'incoming' && edge.to.entity.id === current.entity.id
           ? edge.from
@@ -902,7 +941,7 @@ export const getPublicCatalogTopology = async (
       const hasNode = nodeDepth.has(neighbor.entity.id);
       if (!selectedEdges.has(edgeKey) && selectedEdges.size >= PUBLIC_TOPOLOGY_EDGE_LIMIT) {
         truncated = true;
-        continue;
+        break traversal;
       }
       if (!hasNode && nodeOrder.length >= PUBLIC_TOPOLOGY_NODE_LIMIT) {
         truncated = true;

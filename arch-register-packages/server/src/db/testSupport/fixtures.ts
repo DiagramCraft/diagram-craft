@@ -18,7 +18,7 @@ import type { DatabaseAdapter } from '../database';
 export type FixtureWorkspaceOverrides = Partial<WorkspaceDbCreate>;
 
 export const createFixtureWorkspace = async (
-  db: DatabaseAdapter,
+  db: Pick<DatabaseAdapter, 'workspace'>,
   overrides: FixtureWorkspaceOverrides = {}
 ): Promise<string> => {
   const id = overrides.id ?? randomUUID();
@@ -62,7 +62,7 @@ export const createFixtureCategory = async (
 export type FixtureSchemaOverrides = Partial<Omit<SchemaDbCreate, 'workspace'>>;
 
 export const createFixtureSchema = async (
-  db: DatabaseAdapter,
+  db: Pick<DatabaseAdapter, 'catalog'>,
   workspace: string,
   overrides: FixtureSchemaOverrides = {}
 ): Promise<string> => {
@@ -88,7 +88,7 @@ export const createFixtureSchema = async (
 export type FixtureEntityOverrides = Partial<Omit<EntityDbCreate, 'workspace' | 'schema_id'>>;
 
 export const createFixtureEntity = async (
-  db: DatabaseAdapter,
+  db: Pick<DatabaseAdapter, 'catalog'>,
   workspace: string,
   schemaId: string,
   overrides: FixtureEntityOverrides = {}

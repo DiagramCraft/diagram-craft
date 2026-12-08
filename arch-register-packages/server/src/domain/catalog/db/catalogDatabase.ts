@@ -722,6 +722,12 @@ export type CatalogDatabase = {
     identifier: string,
     options?: { forUpdate?: boolean }
   ): Promise<EntityDbResult | null>;
+  getEntityById(ws: string, id: string): Promise<EntityDbResult | null>;
+  listIncomingReferenceCandidates(
+    ws: string,
+    targetIdentifiers: string[]
+  ): Promise<{ sourceId: string; fieldId: string }[]>;
+  listRetiredEntityIdentifiers(ws: string, canonicalId: string): Promise<string[]>;
   createCatalogRecordMerge(input: CatalogRecordMergeDbCreate): Promise<CatalogRecordMergeDbResult>;
   resolveCatalogRecordMerge(
     ws: string,
