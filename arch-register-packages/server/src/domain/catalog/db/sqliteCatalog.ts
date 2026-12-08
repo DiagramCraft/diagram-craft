@@ -26,6 +26,11 @@ import { ENTITY_SELECT_SQL, catalogMappers, resolveEntityListPagination } from '
 import { compileEntityViewPermissionScope } from './entityPermissionScope';
 import { DatabaseError } from '../../../db/database';
 import { SqliteDatabaseBase } from '../../../db/sqliteBase';
+import {
+  catalogReferenceFieldIds,
+  catalogReferenceKey,
+  refreshSqliteCatalogReferences
+} from './catalogReferenceIndex';
 import { isUuidLike } from '../../../utils/publicIds';
 import {
   ENTITY_BUILTIN_COLUMNS,
@@ -40,6 +45,14 @@ const ENTITY_JOINS_SQL = ENTITY_SELECT_SQL;
 const ENTITY_JOIN_SQL = `${ENTITY_SELECT_SQL}  WHERE e.deleted_at IS NULL\n`;
 
 export class SqliteCatalogDatabase extends SqliteDatabaseBase implements CatalogDatabase {
+  private writeReferenceSource<T>(workspace: string, entityId: string, write: () => T) {
+    return this.db.transaction(() => {
+      const result = write();
+      refreshSqliteCatalogReferences(this.db, { workspace, entityId });
+      return result;
+    })();
+  }
+
   async resolveWorkspaceSlug(slug: string) {
     const row = this.get<{ id: string }>('SELECT id FROM workspace WHERE url_slug = ?', [slug]);
     return row?.id ?? null;
@@ -96,30 +109,50 @@ export class SqliteCatalogDatabase extends SqliteDatabaseBase implements Catalog
   }
 
   async updateSchema(workspace: string, id: string, input: SchemaDbUpdate) {
-    this.run(
-      'UPDATE entity_schema SET name = ?, category_id = CASE WHEN ? THEN category_id ELSE ? END, description = ?, fields = ?, templates = ?, groups = ?, shared_field_group_links = ?, validation_rules = ?, detail_layout = ?, color = ?, icon = ?, default_owner = ?, key_prefix = ?, version = COALESCE(?, version), updated_at = ? WHERE workspace = ? AND id = ?',
-      [
-        input.name,
-        input.category_id === undefined ? 1 : 0,
-        input.category_id ?? null,
-        input.description,
-        JSON.stringify(input.fields),
-        JSON.stringify(input.templates ?? []),
-        JSON.stringify(input.groups ?? []),
-        JSON.stringify(input.shared_field_group_links ?? []),
-        JSON.stringify(input.validation_rules ?? []),
-        input.detail_layout ? JSON.stringify(input.detail_layout) : null,
-        input.color,
-        input.icon,
-        input.default_owner,
-        input.key_prefix,
-        input.version ?? null,
-        input.updated_at.toISOString(),
-        workspace,
-        id
-      ]
-    );
-    return await this.getSchema(workspace, id);
+    return this.db.transaction(() => {
+      const previous = this.get(
+        'SELECT * FROM entity_schema WHERE workspace = ? AND id = ?',
+        [workspace, id],
+        catalogMappers.schema
+      );
+      this.run(
+        'UPDATE entity_schema SET name = ?, category_id = CASE WHEN ? THEN category_id ELSE ? END, description = ?, fields = ?, templates = ?, groups = ?, shared_field_group_links = ?, validation_rules = ?, detail_layout = ?, color = ?, icon = ?, default_owner = ?, key_prefix = ?, version = COALESCE(?, version), updated_at = ? WHERE workspace = ? AND id = ?',
+        [
+          input.name,
+          input.category_id === undefined ? 1 : 0,
+          input.category_id ?? null,
+          input.description,
+          JSON.stringify(input.fields),
+          JSON.stringify(input.templates ?? []),
+          JSON.stringify(input.groups ?? []),
+          JSON.stringify(input.shared_field_group_links ?? []),
+          JSON.stringify(input.validation_rules ?? []),
+          input.detail_layout ? JSON.stringify(input.detail_layout) : null,
+          input.color,
+          input.icon,
+          input.default_owner,
+          input.key_prefix,
+          input.version ?? null,
+          input.updated_at.toISOString(),
+          workspace,
+          id
+        ]
+      );
+      const updated = this.get(
+        'SELECT * FROM entity_schema WHERE workspace = ? AND id = ?',
+        [workspace, id],
+        catalogMappers.schema
+      );
+      if (
+        previous &&
+        updated &&
+        JSON.stringify(catalogReferenceFieldIds(previous.fields)) !==
+          JSON.stringify(catalogReferenceFieldIds(updated.fields))
+      ) {
+        refreshSqliteCatalogReferences(this.db, { workspace, schemaId: id });
+      }
+      return updated;
+    })();
   }
 
   async deleteSchema(workspace: string, id: string) {
@@ -174,23 +207,33 @@ export class SqliteCatalogDatabase extends SqliteDatabaseBase implements Catalog
     oldFieldId: string,
     newFieldId: string
   ) {
-    const result = this.run(
-      `UPDATE catalog_record
+    return this.db.transaction(() => {
+      const result = this.run(
+        `UPDATE catalog_record
        SET data = json_set(json_remove(data, '$."' || ? || '"'), '$."' || ? || '"', json_extract(data, '$."' || ? || '"'))
        WHERE kind = 'entity' AND workspace = ? AND schema_id = ? AND json_extract(data, '$."' || ? || '"') IS NOT NULL`,
-      [oldFieldId, newFieldId, oldFieldId, workspace, schemaId, oldFieldId]
-    );
-    return result.changes;
+        [oldFieldId, newFieldId, oldFieldId, workspace, schemaId, oldFieldId]
+      );
+      if (result.changes > 0) {
+        refreshSqliteCatalogReferences(this.db, { workspace, schemaId });
+      }
+      return result.changes;
+    })();
   }
 
   async removeEntityDataField(workspace: string, schemaId: string, fieldId: string) {
-    const result = this.run(
-      `UPDATE catalog_record
+    return this.db.transaction(() => {
+      const result = this.run(
+        `UPDATE catalog_record
        SET data = json_remove(data, '$."' || ? || '"')
        WHERE kind = 'entity' AND workspace = ? AND schema_id = ? AND json_extract(data, '$."' || ? || '"') IS NOT NULL`,
-      [fieldId, workspace, schemaId, fieldId]
-    );
-    return result.changes;
+        [fieldId, workspace, schemaId, fieldId]
+      );
+      if (result.changes > 0) {
+        refreshSqliteCatalogReferences(this.db, { workspace, schemaId });
+      }
+      return result.changes;
+    })();
   }
 
   async listEnums(workspace: string) {
@@ -519,7 +562,7 @@ export class SqliteCatalogDatabase extends SqliteDatabaseBase implements Catalog
     return null;
   }
 
-  private async getEntityById(workspace: string, id: string) {
+  async getEntityById(workspace: string, id: string) {
     return this.get(
       `${ENTITY_JOIN_SQL} AND e.workspace = ? AND e.id = ?`,
       [workspace, id],
@@ -533,6 +576,32 @@ export class SqliteCatalogDatabase extends SqliteDatabaseBase implements Catalog
       [publicId, workspace],
       catalogMappers.enrichedEntity
     );
+  }
+
+  async listIncomingReferenceCandidates(workspace: string, targetIdentifiers: string[]) {
+    const keys = [...new Set(targetIdentifiers.map(catalogReferenceKey))];
+    if (keys.length === 0) return [];
+    return this.all<{ sourceId: string; fieldId: string }>(
+      `SELECT DISTINCT source_record_id AS sourceId, field_id AS fieldId
+       FROM json_each(?) keys
+       CROSS JOIN catalog_record_reference r ON r.workspace = ? AND r.target_key = keys.value`,
+      [JSON.stringify(keys), workspace]
+    );
+  }
+
+  async listRetiredEntityIdentifiers(workspace: string, canonicalId: string) {
+    const rows = this.all<{ id: string; public_id: string | null }>(
+      `WITH RECURSIVE aliases(id, public_id) AS (
+        SELECT merged_record_id, merged_public_id FROM catalog_record_merge
+        WHERE workspace = ? AND canonical_record_id = ?
+        UNION
+        SELECT m.merged_record_id, m.merged_public_id FROM aliases a
+        JOIN catalog_record_merge m ON m.workspace = ? AND m.canonical_record_id = a.id
+      )
+      SELECT id, public_id FROM aliases`,
+      [workspace, canonicalId, workspace]
+    );
+    return rows.flatMap(row => (row.public_id == null ? [row.id] : [row.id, row.public_id]));
   }
 
   private async getCatalogRecordMergeById(workspace: string, id: string) {
@@ -648,60 +717,64 @@ export class SqliteCatalogDatabase extends SqliteDatabaseBase implements Catalog
     if (retiredId ?? retiredPublicId) {
       throw new DatabaseError('unique', 'Entity identifier has been retired by a merge');
     }
-    this.run(
-      "INSERT INTO catalog_record (id, workspace, kind, public_id, slug, namespace, name, description, owner, lifecycle, target_lifecycle, target_lifecycle_date, tags, links, schema_id, data, generated_metadata, project_id, version, approval_policy_override, completeness, created_at, updated_at) VALUES (?, ?, 'entity', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      [
-        input.id,
-        input.workspace,
-        input.public_id,
-        input.slug,
-        input.namespace,
-        input.name,
-        input.description,
-        input.owner,
-        input.lifecycle,
-        input.target_lifecycle,
-        input.target_lifecycle_date,
-        JSON.stringify(input.tags),
-        JSON.stringify(input.links),
-        input.schema_id,
-        JSON.stringify(input.data),
-        JSON.stringify(input.generated_metadata ?? {}),
-        input.project_id,
-        input.version ?? 1,
-        input.approval_policy_override ?? null,
-        input.completeness,
-        input.created_at.toISOString(),
-        input.updated_at.toISOString()
-      ]
+    this.writeReferenceSource(input.workspace, input.id, () =>
+      this.run(
+        "INSERT INTO catalog_record (id, workspace, kind, public_id, slug, namespace, name, description, owner, lifecycle, target_lifecycle, target_lifecycle_date, tags, links, schema_id, data, generated_metadata, project_id, version, approval_policy_override, completeness, created_at, updated_at) VALUES (?, ?, 'entity', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+          input.id,
+          input.workspace,
+          input.public_id,
+          input.slug,
+          input.namespace,
+          input.name,
+          input.description,
+          input.owner,
+          input.lifecycle,
+          input.target_lifecycle,
+          input.target_lifecycle_date,
+          JSON.stringify(input.tags),
+          JSON.stringify(input.links),
+          input.schema_id,
+          JSON.stringify(input.data),
+          JSON.stringify(input.generated_metadata ?? {}),
+          input.project_id,
+          input.version ?? 1,
+          input.approval_policy_override ?? null,
+          input.completeness,
+          input.created_at.toISOString(),
+          input.updated_at.toISOString()
+        ]
+      )
     );
     return (await this.getEntity(input.workspace, input.id))!;
   }
 
   async updateEntity(workspace: string, id: string, input: EntityDbUpdate) {
-    this.run(
-      "UPDATE catalog_record SET slug = ?, namespace = ?, name = ?, description = ?, owner = ?, lifecycle = ?, target_lifecycle = ?, target_lifecycle_date = ?, tags = ?, links = ?, schema_id = ?, data = ?, generated_metadata = COALESCE(?, generated_metadata), project_id = ?, version = version + 1, approval_policy_override = COALESCE(?, approval_policy_override), completeness = ?, updated_at = ? WHERE workspace = ? AND id = ? AND kind = 'entity'",
-      [
-        input.slug,
-        input.namespace,
-        input.name,
-        input.description,
-        input.owner,
-        input.lifecycle,
-        input.target_lifecycle,
-        input.target_lifecycle_date,
-        JSON.stringify(input.tags),
-        JSON.stringify(input.links),
-        input.schema_id,
-        JSON.stringify(input.data),
-        input.generated_metadata !== undefined ? JSON.stringify(input.generated_metadata) : null,
-        input.project_id,
-        input.approval_policy_override ?? null,
-        input.completeness,
-        input.updated_at.toISOString(),
-        workspace,
-        id
-      ]
+    this.writeReferenceSource(workspace, id, () =>
+      this.run(
+        "UPDATE catalog_record SET slug = ?, namespace = ?, name = ?, description = ?, owner = ?, lifecycle = ?, target_lifecycle = ?, target_lifecycle_date = ?, tags = ?, links = ?, schema_id = ?, data = ?, generated_metadata = COALESCE(?, generated_metadata), project_id = ?, version = version + 1, approval_policy_override = COALESCE(?, approval_policy_override), completeness = ?, updated_at = ? WHERE workspace = ? AND id = ? AND kind = 'entity'",
+        [
+          input.slug,
+          input.namespace,
+          input.name,
+          input.description,
+          input.owner,
+          input.lifecycle,
+          input.target_lifecycle,
+          input.target_lifecycle_date,
+          JSON.stringify(input.tags),
+          JSON.stringify(input.links),
+          input.schema_id,
+          JSON.stringify(input.data),
+          input.generated_metadata !== undefined ? JSON.stringify(input.generated_metadata) : null,
+          input.project_id,
+          input.approval_policy_override ?? null,
+          input.completeness,
+          input.updated_at.toISOString(),
+          workspace,
+          id
+        ]
+      )
     );
     return await this.getEntity(workspace, id);
   }
@@ -712,30 +785,32 @@ export class SqliteCatalogDatabase extends SqliteDatabaseBase implements Catalog
     input: EntityDbUpdate,
     expectedVersion: number
   ) {
-    const result = this.run(
-      "UPDATE catalog_record SET slug = ?, namespace = ?, name = ?, description = ?, owner = ?, lifecycle = ?, target_lifecycle = ?, target_lifecycle_date = ?, tags = ?, links = ?, schema_id = ?, data = ?, generated_metadata = COALESCE(?, generated_metadata), project_id = ?, version = version + 1, approval_policy_override = COALESCE(?, approval_policy_override), completeness = ?, updated_at = ? WHERE workspace = ? AND id = ? AND kind = 'entity' AND version = ?",
-      [
-        input.slug,
-        input.namespace,
-        input.name,
-        input.description,
-        input.owner,
-        input.lifecycle,
-        input.target_lifecycle,
-        input.target_lifecycle_date,
-        JSON.stringify(input.tags),
-        JSON.stringify(input.links),
-        input.schema_id,
-        JSON.stringify(input.data),
-        input.generated_metadata !== undefined ? JSON.stringify(input.generated_metadata) : null,
-        input.project_id,
-        input.approval_policy_override ?? null,
-        input.completeness,
-        input.updated_at.toISOString(),
-        workspace,
-        id,
-        expectedVersion
-      ]
+    const result = this.writeReferenceSource(workspace, id, () =>
+      this.run(
+        "UPDATE catalog_record SET slug = ?, namespace = ?, name = ?, description = ?, owner = ?, lifecycle = ?, target_lifecycle = ?, target_lifecycle_date = ?, tags = ?, links = ?, schema_id = ?, data = ?, generated_metadata = COALESCE(?, generated_metadata), project_id = ?, version = version + 1, approval_policy_override = COALESCE(?, approval_policy_override), completeness = ?, updated_at = ? WHERE workspace = ? AND id = ? AND kind = 'entity' AND version = ?",
+        [
+          input.slug,
+          input.namespace,
+          input.name,
+          input.description,
+          input.owner,
+          input.lifecycle,
+          input.target_lifecycle,
+          input.target_lifecycle_date,
+          JSON.stringify(input.tags),
+          JSON.stringify(input.links),
+          input.schema_id,
+          JSON.stringify(input.data),
+          input.generated_metadata !== undefined ? JSON.stringify(input.generated_metadata) : null,
+          input.project_id,
+          input.approval_policy_override ?? null,
+          input.completeness,
+          input.updated_at.toISOString(),
+          workspace,
+          id,
+          expectedVersion
+        ]
+      )
     );
     return result.changes === 0 ? null : await this.getEntity(workspace, id);
   }
@@ -763,9 +838,11 @@ export class SqliteCatalogDatabase extends SqliteDatabaseBase implements Catalog
   }
 
   async updateEntityDerivedFields(workspace: string, id: string, data: Record<string, unknown>) {
-    this.run(
-      "UPDATE catalog_record SET data = ? WHERE workspace = ? AND id = ? AND kind = 'entity'",
-      [JSON.stringify(data), workspace, id]
+    this.writeReferenceSource(workspace, id, () =>
+      this.run(
+        "UPDATE catalog_record SET data = ? WHERE workspace = ? AND id = ? AND kind = 'entity'",
+        [JSON.stringify(data), workspace, id]
+      )
     );
   }
 
@@ -782,9 +859,11 @@ export class SqliteCatalogDatabase extends SqliteDatabaseBase implements Catalog
   async deleteEntity(workspace: string, id: string) {
     const row = await this.getEntity(workspace, id);
     if (!row) return null;
-    this.run(
-      "UPDATE catalog_record SET deleted_at = ?, owner = NULL, lifecycle = NULL, target_lifecycle = NULL WHERE workspace = ? AND id = ? AND kind = 'entity'",
-      [new Date().toISOString(), workspace, id]
+    this.writeReferenceSource(workspace, id, () =>
+      this.run(
+        "UPDATE catalog_record SET deleted_at = ?, owner = NULL, lifecycle = NULL, target_lifecycle = NULL WHERE workspace = ? AND id = ? AND kind = 'entity'",
+        [new Date().toISOString(), workspace, id]
+      )
     );
     return row;
   }

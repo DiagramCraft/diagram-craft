@@ -28,9 +28,15 @@ import { DatabaseError } from '../../../db/database';
 import {
   normalizePostgresError,
   PostgresDatabaseBase,
+  type PostgresQueryClient,
   withPostgresTransaction
 } from '../../../db/postgresBase';
-import { mapDatabaseRows, type DatabaseRow } from '../../../db/rowMappers';
+import { mapDatabaseRows, parseDatabaseJson, type DatabaseRow } from '../../../db/rowMappers';
+import {
+  catalogReferenceFieldIds,
+  catalogReferenceKey,
+  refreshPostgresCatalogReferences
+} from './catalogReferenceIndex';
 import { isUuidLike } from '../../../utils/publicIds';
 import {
   ENTITY_BUILTIN_COLUMNS,
@@ -42,6 +48,32 @@ import {
 import { createEntityQueryDialectAdapter } from '../entityQueryIRDialect';
 
 export class PostgresCatalogDatabase extends PostgresDatabaseBase implements CatalogDatabase {
+  private async writeReferenceSource<T>(
+    workspace: string,
+    entityId: string,
+    nextSchemaId: string | undefined,
+    write: (sql: PostgresQueryClient) => Promise<T>
+  ) {
+    return await withPostgresTransaction(this.sql, async sql => {
+      const current = await sql<{ schema_id: string }[]>`
+        SELECT schema_id FROM catalog_record
+        WHERE workspace = ${workspace} AND id = ${entityId} AND kind = 'entity'
+        FOR NO KEY UPDATE
+      `;
+      const schemaIds = current.map(row => row.schema_id);
+      if (nextSchemaId !== undefined) schemaIds.push(nextSchemaId);
+      // A schema rebuild reads source rows without locking them. Hold a shared schema lock
+      // before writing the record and keep it through the index refresh.
+      if (schemaIds.length > 0) {
+        await sql`SELECT id FROM entity_schema WHERE workspace = ${workspace}
+          AND id IN ${sql(schemaIds)} ORDER BY id FOR SHARE`;
+      }
+      const result = await write(sql);
+      await refreshPostgresCatalogReferences(sql, { workspace, entityId });
+      return result;
+    });
+  }
+
   async resolveWorkspaceSlug(slug: string) {
     const [row] = await this.sql<{ id: string }[]>`
       SELECT id FROM workspace WHERE url_slug = ${slug}
@@ -86,7 +118,13 @@ export class PostgresCatalogDatabase extends PostgresDatabaseBase implements Cat
 
   async updateSchema(workspace: string, id: string, input: SchemaDbUpdate) {
     try {
-      const rows = (await this.sql`
+      return await withPostgresTransaction(this.sql, async sql => {
+        const [previous] = await sql`
+          SELECT fields FROM entity_schema WHERE workspace = ${workspace} AND id = ${id}
+          FOR NO KEY UPDATE
+        `;
+        if (!previous) return null;
+        const rows = (await sql`
         UPDATE entity_schema
         SET name = ${input.name},
             category_id = CASE
@@ -109,8 +147,19 @@ export class PostgresCatalogDatabase extends PostgresDatabaseBase implements Cat
         WHERE workspace = ${workspace} AND id = ${id}
         RETURNING *
       `) as DatabaseRow[];
-      const [row] = rows;
-      return row ? catalogMappers.schema(row) : null;
+        const [row] = rows;
+        if (!row) return null;
+        const updated = catalogMappers.schema(row);
+        const oldFields = catalogReferenceFieldIds(
+          parseDatabaseJson(previous.fields, [], 'entity_schema.fields')
+        );
+        if (
+          JSON.stringify(oldFields) !== JSON.stringify(catalogReferenceFieldIds(updated.fields))
+        ) {
+          await refreshPostgresCatalogReferences(sql, { workspace, schemaId: id });
+        }
+        return updated;
+      });
     } catch (error) {
       return normalizePostgresError(error);
     }
@@ -155,24 +204,34 @@ export class PostgresCatalogDatabase extends PostgresDatabaseBase implements Cat
     oldFieldId: string,
     newFieldId: string
   ) {
-    const rows = (await this.sql`
+    return await withPostgresTransaction(this.sql, async sql => {
+      await sql`SELECT id FROM entity_schema WHERE workspace = ${workspace} AND id = ${schemaId}
+        FOR NO KEY UPDATE`;
+      const rows = (await sql`
       UPDATE catalog_record
       SET data = (data - ${oldFieldId}::text)
         || jsonb_build_object(${newFieldId}::text, data -> ${oldFieldId}::text)
       WHERE kind = 'entity' AND workspace = ${workspace} AND schema_id = ${schemaId} AND data ? ${oldFieldId}::text
       RETURNING id
     `) as DatabaseRow[];
-    return rows.length;
+      if (rows.length > 0) await refreshPostgresCatalogReferences(sql, { workspace, schemaId });
+      return rows.length;
+    });
   }
 
   async removeEntityDataField(workspace: string, schemaId: string, fieldId: string) {
-    const rows = (await this.sql`
+    return await withPostgresTransaction(this.sql, async sql => {
+      await sql`SELECT id FROM entity_schema WHERE workspace = ${workspace} AND id = ${schemaId}
+        FOR NO KEY UPDATE`;
+      const rows = (await sql`
       UPDATE catalog_record
       SET data = data - ${fieldId}::text
       WHERE kind = 'entity' AND workspace = ${workspace} AND schema_id = ${schemaId} AND data ? ${fieldId}::text
       RETURNING id
     `) as DatabaseRow[];
-    return rows.length;
+      if (rows.length > 0) await refreshPostgresCatalogReferences(sql, { workspace, schemaId });
+      return rows.length;
+    });
   }
 
   async listEnums(workspace: string) {
@@ -522,7 +581,7 @@ export class PostgresCatalogDatabase extends PostgresDatabaseBase implements Cat
     return null;
   }
 
-  private async getEntityById(workspace: string, id: string, forUpdate = false) {
+  async getEntityById(workspace: string, id: string, forUpdate = false) {
     const rows = await this.sql.unsafe<DatabaseRow[]>(
       `${ENTITY_SELECT_SQL} WHERE e.workspace = $1 AND e.id = $2 AND e.deleted_at IS NULL
        ${forUpdate ? 'FOR NO KEY UPDATE OF e' : ''}`,
@@ -538,6 +597,30 @@ export class PostgresCatalogDatabase extends PostgresDatabaseBase implements Cat
       [publicId, workspace]
     );
     return rows[0] ? catalogMappers.enrichedEntity(rows[0]) : null;
+  }
+
+  async listIncomingReferenceCandidates(workspace: string, targetIdentifiers: string[]) {
+    const keys = [...new Set(targetIdentifiers.map(catalogReferenceKey))];
+    if (keys.length === 0) return [];
+    return await this.sql<{ sourceId: string; fieldId: string }[]>`
+      SELECT DISTINCT source_record_id AS "sourceId", field_id AS "fieldId"
+      FROM catalog_record_reference
+      WHERE workspace = ${workspace} AND target_key = ANY(${keys}::text[])
+    `;
+  }
+
+  async listRetiredEntityIdentifiers(workspace: string, canonicalId: string) {
+    const rows = await this.sql<{ id: string; public_id: string | null }[]>`
+      WITH RECURSIVE aliases(id, public_id) AS (
+        SELECT merged_record_id, merged_public_id FROM catalog_record_merge
+        WHERE workspace = ${workspace} AND canonical_record_id = ${canonicalId}
+        UNION
+        SELECT m.merged_record_id, m.merged_public_id FROM aliases a
+        JOIN catalog_record_merge m ON m.workspace = ${workspace} AND m.canonical_record_id = a.id
+      )
+      SELECT id, public_id FROM aliases
+    `;
+    return rows.flatMap(row => (row.public_id == null ? [row.id] : [row.id, row.public_id]));
   }
 
   private async getCatalogRecordMergeById(workspace: string, id: string) {
@@ -658,7 +741,12 @@ export class PostgresCatalogDatabase extends PostgresDatabaseBase implements Cat
       throw new DatabaseError('unique', 'Entity identifier has been retired by a merge');
     }
     try {
-      await this.sql`
+      await this.writeReferenceSource(
+        input.workspace,
+        input.id,
+        input.schema_id,
+        async sql =>
+          await sql`
         INSERT INTO catalog_record (id, workspace, kind, public_id, slug, namespace, name, description, owner, lifecycle, target_lifecycle, target_lifecycle_date, tags, links, schema_id, data, generated_metadata, project_id, version, approval_policy_override, completeness, created_at, updated_at)
         VALUES (
           ${input.id},
@@ -685,7 +773,8 @@ export class PostgresCatalogDatabase extends PostgresDatabaseBase implements Cat
           ${input.created_at},
           ${input.updated_at}
         )
-      `;
+      `
+      );
       return (await this.getEntity(input.workspace, input.id))!;
     } catch (error) {
       return normalizePostgresError(error);
@@ -694,7 +783,12 @@ export class PostgresCatalogDatabase extends PostgresDatabaseBase implements Cat
 
   async updateEntity(workspace: string, id: string, input: EntityDbUpdate) {
     try {
-      const result = await this.sql`
+      const result = await this.writeReferenceSource(
+        workspace,
+        id,
+        input.schema_id,
+        async sql =>
+          await sql`
         UPDATE catalog_record
         SET slug = ${input.slug},
             namespace = ${input.namespace},
@@ -715,7 +809,8 @@ export class PostgresCatalogDatabase extends PostgresDatabaseBase implements Cat
             completeness = ${input.completeness},
             updated_at = ${input.updated_at}
         WHERE workspace = ${workspace} AND id = ${id} AND kind = 'entity'
-      `;
+      `
+      );
       if (result.count === 0) return null;
       return await this.getEntity(workspace, id);
     } catch (error) {
@@ -730,7 +825,12 @@ export class PostgresCatalogDatabase extends PostgresDatabaseBase implements Cat
     expectedVersion: number
   ) {
     try {
-      const result = await this.sql`
+      const result = await this.writeReferenceSource(
+        workspace,
+        id,
+        input.schema_id,
+        async sql =>
+          await sql`
         UPDATE catalog_record
         SET slug = ${input.slug},
             namespace = ${input.namespace},
@@ -751,7 +851,8 @@ export class PostgresCatalogDatabase extends PostgresDatabaseBase implements Cat
             completeness = ${input.completeness},
             updated_at = ${input.updated_at}
         WHERE workspace = ${workspace} AND id = ${id} AND kind = 'entity' AND version = ${expectedVersion}
-      `;
+      `
+      );
       if (result.count === 0) return null;
       return await this.getEntity(workspace, id);
     } catch (error) {
@@ -788,11 +889,17 @@ export class PostgresCatalogDatabase extends PostgresDatabaseBase implements Cat
   }
 
   async updateEntityDerivedFields(workspace: string, id: string, data: Record<string, unknown>) {
-    await this.sql`
+    await this.writeReferenceSource(
+      workspace,
+      id,
+      undefined,
+      async sql =>
+        await sql`
       UPDATE catalog_record
       SET data = ${this.json(data)}
       WHERE workspace = ${workspace} AND id = ${id} AND kind = 'entity'
-    `;
+    `
+    );
   }
 
   // System-maintained attestation stamp — does not bump `version` or `updated_at`, since
@@ -810,11 +917,17 @@ export class PostgresCatalogDatabase extends PostgresDatabaseBase implements Cat
     try {
       const row = await this.getEntity(workspace, id);
       if (!row) return null;
-      await this.sql`
+      await this.writeReferenceSource(
+        workspace,
+        id,
+        undefined,
+        async sql =>
+          await sql`
         UPDATE catalog_record
         SET deleted_at = NOW(), owner = NULL, lifecycle = NULL, target_lifecycle = NULL
         WHERE workspace = ${workspace} AND id = ${id} AND kind = 'entity'
-      `;
+      `
+      );
       return row;
     } catch (error) {
       return normalizePostgresError(error);

@@ -73,6 +73,7 @@ const publicConfig = {
 
 const makeDb = (storedConfig: Record<string, unknown> | null = publicConfig) =>
   ({
+    core: { driver: 'sqlite' },
     publicCatalog: {
       getConfig: vi.fn(async () =>
         storedConfig == null
@@ -85,6 +86,9 @@ const makeDb = (storedConfig: Record<string, unknown> | null = publicConfig) =>
       listSchemas: vi.fn(async () => [schema]),
       listEntities: vi.fn(async () => [entity]),
       getEntity: vi.fn(async () => entity),
+      getEntityById: vi.fn(async () => null),
+      listRetiredEntityIdentifiers: vi.fn(async () => []),
+      listIncomingReferenceCandidates: vi.fn(async () => []),
       getSchema: vi.fn(async () => schema)
     },
     project: {
@@ -105,7 +109,8 @@ const makeDb = (storedConfig: Record<string, unknown> | null = publicConfig) =>
       }
     },
     relation: {
-      listRelations: vi.fn(async () => ({ items: [], total: 0 }))
+      listRelations: vi.fn(async () => ({ items: [], total: 0 })),
+      listRelationsForEntity: vi.fn(async () => ({ incoming: [], outgoing: [] }))
     }
   }) as unknown as DatabaseAdapter;
 
@@ -397,29 +402,35 @@ describe('public catalog publication', () => {
       if (schemaId === 'schema-target') return targetSchema;
       return null;
     }) as never;
-    db.relation.listRelations = vi.fn(async () => ({
-      items: [
-        {
-          id: 'relation-internal-1',
-          workspace: 'workspace-1',
-          schema_id: 'relation-schema-1',
-          schema_name: 'Internal relation schema name',
-          in_entity_id: target.id,
-          in_entity_name: target.name,
-          out_entity_id: source.id,
-          out_entity_name: source.name,
-          data: {},
-          owner: null,
-          owner_name: null,
-          lifecycle: null,
-          lifecycle_label: null,
-          version: 1,
-          approval_policy_override: null,
-          created_at: now,
-          updated_at: now
-        }
-      ],
-      total: 1
+    db.catalog.getEntityById = vi.fn(
+      async (_workspace, id) =>
+        [source, target, hiddenTarget].find(candidate => candidate.id === id) ?? null
+    ) as never;
+    db.catalog.listIncomingReferenceCandidates = vi.fn(async (_workspace, ids) =>
+      ids.includes(target.id) ? [{ sourceId: source.id, fieldId: 'dependencies' }] : []
+    );
+    const relation = {
+      id: 'relation-internal-1',
+      workspace: 'workspace-1',
+      schema_id: 'relation-schema-1',
+      schema_name: 'Internal relation schema name',
+      in_entity_id: target.id,
+      in_entity_name: target.name,
+      out_entity_id: source.id,
+      out_entity_name: source.name,
+      data: {},
+      owner: null,
+      owner_name: null,
+      lifecycle: null,
+      lifecycle_label: null,
+      version: 1,
+      approval_policy_override: null,
+      created_at: now,
+      updated_at: now
+    };
+    db.relation.listRelationsForEntity = vi.fn(async (_workspace, id) => ({
+      incoming: id === source.id ? [relation] : [],
+      outgoing: id === target.id ? [relation] : []
     })) as never;
 
     const result = await getPublicCatalogTopology(db, 'workspace-slug', 'SVC-001', {
@@ -470,6 +481,143 @@ describe('public catalog publication', () => {
     expect(incoming.edges.every(edge => edge.from === 'SVC-001' && edge.to === 'SVC-002')).toBe(
       true
     );
+  });
+
+  it('keeps edges between selected nodes after the node limit and skips the depth boundary', async () => {
+    const targets = Array.from({ length: 200 }, (_, index) => {
+      const publicId = `TGT-${String(index).padStart(3, '0')}`;
+      return {
+        ...entity,
+        id: publicId,
+        public_id: publicId,
+        data: index === 0 ? { extra: ['TGT-001'] } : {}
+      };
+    });
+    const makeReference = (id: string) => ({
+      id,
+      name: id,
+      type: 'reference' as const,
+      schemaId: schema.id,
+      minCount: 0,
+      maxCount: -1
+    });
+    const root = {
+      ...entity,
+      data: { main: targets.map(target => target.id).reverse() }
+    };
+    const db = makeDb({
+      ...publicConfig,
+      schemas: [{ schemaId: schema.id, fieldIds: ['main', 'extra'] }]
+    });
+    vi.mocked(db.catalog.getSchema).mockResolvedValue({
+      ...schema,
+      fields: ['main', 'extra'].map(makeReference)
+    });
+    const entities = new Map([root, ...targets].map(item => [item.public_id, item]));
+    vi.mocked(db.catalog.getEntity).mockImplementation(
+      async (_workspace, id) => entities.get(id) ?? null
+    );
+
+    root.data.main.shift();
+    const read = (depth = 2) =>
+      getPublicCatalogTopology(db, 'workspace-slug', root.public_id, {
+        depth,
+        direction: 'outgoing'
+      });
+    expect((await read(1)).edges).toHaveLength(199);
+    const exact = await read();
+    expect(exact.nodes).toHaveLength(200);
+    expect(exact.edges).toHaveLength(200);
+    expect(exact.edges.at(-1)).toMatchObject({ from: 'TGT-000', to: 'TGT-001' });
+    expect(exact.truncated).toBe(false);
+
+    root.data.main.unshift(targets[199]!.id);
+    const over = await read();
+    expect(over).toEqual({ ...exact, truncated: true });
+    expect(over.nodes.at(-1)?.publicId).toBe(targets[198]!.public_id);
+  });
+
+  it('resolves an imported SQLite internal identifier in a published reference', async () => {
+    const target = { ...entity, id: 'legacy-id', public_id: 'SVC-002', data: {} };
+    const root = { ...entity, data: { ref: [target.id] } };
+    const db = makeDb({
+      ...publicConfig,
+      schemas: [{ schemaId: schema.id, fieldIds: ['ref'] }]
+    });
+    vi.mocked(db.catalog.getSchema).mockResolvedValue({
+      ...schema,
+      fields: [
+        {
+          id: 'ref',
+          name: 'Ref',
+          type: 'reference',
+          schemaId: schema.id,
+          minCount: 0,
+          maxCount: -1
+        }
+      ]
+    });
+    vi.mocked(db.catalog.getEntity).mockImplementation(async (_workspace, id) =>
+      id === root.public_id ? root : null
+    );
+    vi.mocked(db.catalog.getEntityById).mockImplementation(async (_workspace, id) =>
+      id === target.id ? target : null
+    );
+
+    const result = await getPublicCatalogTopology(db, 'workspace-slug', root.public_id, {
+      depth: 1,
+      direction: 'outgoing'
+    });
+    expect(result.edges).toEqual([
+      {
+        id: 'edge:reference:SVC-001:SVC-002:Ref',
+        from: 'SVC-001',
+        to: 'SVC-002',
+        label: 'Ref',
+        kind: 'reference'
+      }
+    ]);
+  });
+
+  it('marks truncation only when a distinct eligible edge exceeds the edge limit', async () => {
+    const labels = Array.from(
+      { length: 501 },
+      (_, index) => `link-${String(index).padStart(3, '0')}`
+    );
+    const root = {
+      ...entity,
+      data: Object.fromEntries(labels.map(label => [label, [entity.id, entity.id]]))
+    };
+    const db = makeDb({
+      ...publicConfig,
+      schemas: [{ schemaId: schema.id, fieldIds: labels }]
+    });
+    vi.mocked(db.catalog.getEntity).mockResolvedValue(root);
+    vi.mocked(db.catalog.getSchema).mockResolvedValue({
+      ...schema,
+      fields: labels.map(label => ({
+        id: label,
+        name: label,
+        type: 'reference',
+        schemaId: schema.id,
+        minCount: 0,
+        maxCount: -1
+      }))
+    });
+
+    const read = () =>
+      getPublicCatalogTopology(db, 'workspace-slug', root.public_id, {
+        depth: 1,
+        direction: 'outgoing'
+      });
+    delete root.data[labels[500]!];
+    const exact = await read();
+    expect(exact.nodes).toHaveLength(1);
+    expect(exact.edges).toHaveLength(500);
+    expect(exact.truncated).toBe(false);
+
+    root.data[labels[500]!] = [entity.id];
+    expect(await read()).toEqual({ ...exact, truncated: true });
   });
 
   it('returns 404 for a disabled catalog', async () => {

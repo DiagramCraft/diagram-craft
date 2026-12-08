@@ -5,8 +5,14 @@ import type { Database as SqliteDatabase } from 'better-sqlite3';
 import type { PostgresSqlClient } from './postgresBase';
 import { readSqliteMigrations } from './sqliteSqlSource';
 import { createLogger } from '../utils/logger';
+import {
+  refreshPostgresCatalogReferences,
+  refreshSqliteCatalogReferences
+} from '../domain/catalog/db/catalogReferenceIndex';
 
 const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), 'migrations');
+
+const referenceIndexMigration = '145_index_catalog_references';
 
 const migrationLogger = createLogger('migrations');
 
@@ -29,6 +35,7 @@ export const runSqliteMigrations = (db: SqliteDatabase): void => {
   for (const { version, sql } of pending) {
     db.transaction(() => {
       db.exec(sql);
+      if (version === referenceIndexMigration) refreshSqliteCatalogReferences(db);
       db.prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)').run(
         version,
         new Date().toISOString()
@@ -77,6 +84,7 @@ export const runPostgresMigrations = async (sql: PostgresSqlClient): Promise<voi
     const migrationSql = await readFile(join(migrationsDir, file), 'utf8');
     await sql.begin(async t => {
       await t.unsafe(migrationSql);
+      if (version === referenceIndexMigration) await refreshPostgresCatalogReferences(t);
       await t`INSERT INTO schema_migrations (version, applied_at) VALUES (${version}, NOW())`;
     });
     migrationLogger.info(`Applied: ${version}`);
