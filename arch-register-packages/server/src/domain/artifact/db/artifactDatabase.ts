@@ -163,6 +163,11 @@ export type ArtifactDatabase = {
     workspace: string,
     artifactId: string
   ): Promise<ArtifactRevisionSummaryDbResult[]>;
+  getRevisionSummary(
+    workspace: string,
+    artifactId: string,
+    revisionId: string
+  ): Promise<ArtifactRevisionSummaryDbResult | null>;
   getRevision(workspace: string, id: string): Promise<ArtifactRevisionDbResult | null>;
   getRevisionByChecksum(
     workspace: string,

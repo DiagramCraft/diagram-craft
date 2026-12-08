@@ -129,6 +129,17 @@ export class SqliteArtifactDatabase extends SqliteDatabaseBase implements Artifa
     );
   }
 
+  async getRevisionSummary(workspace: string, artifactId: string, revisionId: string) {
+    return this.get(
+      `SELECT id, workspace, artifact_id, source_revision, checksum, media_type,
+              length(CAST(content AS BLOB)) AS content_size, created_at
+       FROM catalog_artifact_revision
+       WHERE workspace = ? AND artifact_id = ? AND id = ?`,
+      [workspace, artifactId, revisionId],
+      artifactMappers.revisionSummary
+    );
+  }
+
   async getRevision(workspace: string, id: string) {
     return this.get(
       'SELECT * FROM catalog_artifact_revision WHERE workspace = ? AND id = ?',
