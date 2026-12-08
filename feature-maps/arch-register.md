@@ -28,7 +28,9 @@
           API specification exposes one successfully normalized revision. Administrators can follow the artifact's
           current revision or pin a specific revision and can separately allow readers to download its raw source.
           Readers can browse the catalog in an accessible light or dark presentation. Identifiers retired by an
-          @id:ar.collaboration.entity-merge redirect to the canonical record so external links stay valid.
+          @id:ar.collaboration.entity-merge redirect to the canonical record when it is published. Both identifiers
+          use the canonical record's publication and field selection, and the retired record's override becomes
+          inactive.
 
         - @id:ar.access.dev-switcher @status:experimental Development-mode deployments can optionally expose a
           user-switcher toolbar that instantly assumes the identity of any user in the database, bypassing login, for
@@ -1549,10 +1551,10 @@
           operation rewrites supported references and side tables, transfers record history, creates the
           retired-identifier alias, removes the source record, and records a correlated audit trail for the retired
           source, canonical target, and rewritten dependents. The alias keeps the retired entity's id and public id
-          resolving to the canonical record with a redirect marker, for both authenticated lookups and the
-          @id:ar.access.public-catalog. Preview versions and an opaque participant fingerprint
-          prevent stale applies, while restricted field values are flagged rather than disclosed and unsupported
-          external identities remain blocked.
+          resolving to the canonical record with a redirect marker for authenticated lookups and, when the
+          canonical record is published, for the @id:ar.access.public-catalog. Preview versions and an opaque
+          participant fingerprint prevent stale applies, while restricted field values are flagged rather than
+          disclosed and unsupported external identities remain blocked.
 
         - @id:ar.collaboration.audit Authorized users can inspect audit activity for workspace and domain changes.
           Field values from access-restricted field groups are scrubbed from an entry's recorded changes for viewers
