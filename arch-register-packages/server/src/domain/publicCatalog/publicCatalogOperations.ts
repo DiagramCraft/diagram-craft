@@ -72,18 +72,16 @@ const assertUnique = (values: string[], message: string) => {
   httpAssert.true(new Set(values).size === values.length, { status: 400, message });
 };
 
-const isConfiguredPublicEntity = (input: PublicCatalogConfig, entity: EntityDbResult) => {
-  if (entity.project_id != null) return false;
-  const override = input.entityOverrides.find(
-    item =>
-      item.entityId === entity.id ||
-      item.entityId === entity.public_id ||
-      item.entityId === entity.redirect?.from
+const configuredPublicFieldIds = (config: PublicCatalogConfig, entity: EntityDbResult) => {
+  if (entity.project_id != null) return null;
+  // Alias resolution returns the canonical row with redirect metadata for the response.
+  const override = config.entityOverrides.find(
+    item => item.entityId === entity.id || item.entityId === entity.public_id
   );
-  if (override?.mode === 'exclude') return false;
-  return (
-    override?.mode === 'publish' || input.schemas.some(item => item.schemaId === entity.schema_id)
-  );
+  if (override?.mode === 'exclude') return null;
+  const schemaPublication = config.schemas.find(item => item.schemaId === entity.schema_id);
+  if (!schemaPublication && override?.mode !== 'publish') return null;
+  return override?.fieldIds ?? schemaPublication?.fieldIds ?? [];
 };
 
 const assertPublicFieldIds = (schema: SchemaDbResult, fieldIds: string[]) => {
@@ -177,7 +175,7 @@ const validateConfig = async (
         status: 400,
         message: 'Entity page node does not belong to the selected global entity'
       });
-      httpAssert.true(isConfiguredPublicEntity(input, entity), {
+      httpAssert.true(configuredPublicFieldIds(input, entity) !== null, {
         status: 400,
         message: 'Entity wiki pages require a published entity'
       });
@@ -207,7 +205,7 @@ const validateConfig = async (
       status: 400,
       message: 'Project-only entity API artifacts cannot be published'
     });
-    httpAssert.true(isConfiguredPublicEntity(input, entity), {
+    httpAssert.true(configuredPublicFieldIds(input, entity) !== null, {
       status: 400,
       message: 'Public API artifacts require a published entity'
     });
@@ -496,28 +494,17 @@ type PublicTopologyCandidateEdge = {
 const PUBLIC_TOPOLOGY_NODE_LIMIT = 200;
 const PUBLIC_TOPOLOGY_EDGE_LIMIT = 500;
 
-const findOverride = (config: PublicCatalogConfig, entity: EntityDbResult) =>
-  config.entityOverrides.find(
-    item =>
-      item.entityId === entity.id ||
-      item.entityId === entity.public_id ||
-      item.entityId === entity.redirect?.from
-  );
-
 const getPublishedEntity = async (
   db: DatabaseAdapter,
   workspace: string,
   config: PublicCatalogConfig,
   entity: EntityDbResult
 ): Promise<PublishedEntity | null> => {
-  if (!config.enabled || entity.project_id != null) return null;
+  if (!config.enabled) return null;
+  const requestedFieldIds = configuredPublicFieldIds(config, entity);
+  if (requestedFieldIds === null) return null;
   const schema = await db.catalog.getSchema(workspace, entity.schema_id);
   if (!schema) return null;
-  const schemaPublication = config.schemas.find(item => item.schemaId === schema.id);
-  const override = findOverride(config, entity);
-  if (override?.mode === 'exclude') return null;
-  if (!schemaPublication && !override) return null;
-  const requestedFieldIds = override?.fieldIds ?? schemaPublication?.fieldIds ?? [];
   const fieldIds = requestedFieldIds.filter(
     fieldId =>
       schema.fields.some(field => field.id === fieldId) &&
@@ -1143,6 +1130,7 @@ const listPublicPages = async (
     const node = await db.project.contentNodes.getAnyContentNodeById(workspace, page.nodeId);
     if (!node || !isMarkdownNode(node)) continue;
     const entity = node.entity_id ? (publishedById.get(node.entity_id) ?? null) : null;
+    if (page.scope === 'entity' && !entity) continue;
     const scopedEntity =
       page.scope === 'entity' && page.entityId != null
         ? await db.catalog.getEntity(workspace, page.entityId)
