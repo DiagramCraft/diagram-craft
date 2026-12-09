@@ -82,6 +82,7 @@ export class PostgresChangeCaseDatabase extends PostgresDatabaseBase implements 
         )
       JOIN record_change_case_record_version m ON m.revision_id = r.id
       WHERE c.workspace = ${workspace} AND c.purpose = 'planned_change'
+        AND c.status IN ('planned', 'in_approval', 'applied')
         AND m.record_id = ANY(${entityIds})
       ORDER BY m.record_id, c.updated_at DESC
     `;
