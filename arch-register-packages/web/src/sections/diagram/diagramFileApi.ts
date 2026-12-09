@@ -58,22 +58,19 @@ export const loadDiagramContent = (scope: ContentScope, path: string) =>
         query: { path }
       });
 
-export const saveDiagramContent = async (
+export const saveDiagramContent = (
   scope: ContentScope,
   path: string,
   body: Record<string, unknown>
-) => {
-  if (scope.kind === 'workspace') {
-    await orpcClient.projects.saveWorkspaceFile({
-      params: { workspace: scope.workspaceId },
-      query: { path },
-      body
-    });
-  } else {
-    await orpcClient.projects.saveFile({
-      params: { workspace: scope.workspaceId, id: diagramScopeOwnerId(scope) },
-      query: { path },
-      body
-    });
-  }
-};
+) =>
+  scope.kind === 'workspace'
+    ? orpcClient.projects.saveWorkspaceFile({
+        params: { workspace: scope.workspaceId },
+        query: { path },
+        body
+      })
+    : orpcClient.projects.saveFile({
+        params: { workspace: scope.workspaceId, id: diagramScopeOwnerId(scope) },
+        query: { path },
+        body
+      });

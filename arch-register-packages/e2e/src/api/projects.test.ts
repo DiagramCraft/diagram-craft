@@ -1,6 +1,9 @@
 import { test, expect, createTestORPCClient, createApiTest } from '../helpers/fixtures';
 import { seedCatalogEntities, seedIds } from '../helpers/seedHelper';
 import type { TestORPCClient } from '../helpers/orpcTestClient';
+import { DIAGRAM_REVISION_CONFLICT } from '@arch-register/api-types/projectContentContract';
+import { createAutoSaveWriter } from '@arch-register/server/domain/collaboration/autoSaveWriter';
+import { createStorage } from '@arch-register/server/storage/storage';
 
 const systemId = '00000000-0000-0000-0002-000000000001';
 
@@ -52,6 +55,67 @@ const uploadMarkdownAttachment = async (
   expect(response.ok).toBe(true);
   return response.json();
 };
+
+entityTest.for(['workspace', 'project', 'entity'] as const)(
+  'reverts %s diagrams only at the expected saved revision',
+  async (scope, { orpc, server }) => {
+    const workspace = 'default';
+    const path = `rollback-${scope}.json`;
+    const id =
+      scope === 'project' ? (await createProject(orpc, { name: 'Diagram rollback' })).id : systemId;
+    const save = (body: ReturnType<typeof minimalDiagramDocument>) =>
+      scope === 'workspace'
+        ? orpc.projects.saveWorkspaceFile({ params: { workspace }, query: { path }, body })
+        : orpc.projects.saveFile({ params: { workspace, id }, query: { path }, body });
+
+    const original = minimalDiagramDocument('Original');
+    const edited = minimalDiagramDocument('Edited');
+    const newer = minimalDiagramDocument('Newer');
+    await save(original);
+    const savedEdit = await save(edited);
+    const expectedRevision = savedEdit.content_revision!;
+    expect(expectedRevision).toMatch(/^[a-f0-9]{64}$/);
+    const params = { workspace, fileId: savedEdit.id };
+    const rollback = (revision: string, content: typeof original) =>
+      orpc.projects.revertDiagramFile({ params, body: { expectedRevision: revision, content } });
+
+    if (scope === 'workspace') {
+      const autoSave = createAutoSaveWriter(server.db, createStorage());
+      await autoSave(
+        `${workspace}/workspace/${savedEdit.id}.json`,
+        JSON.stringify(edited, null, 2)
+      );
+    }
+
+    await expect(rollback(expectedRevision, original)).resolves.toMatchObject({
+      id: savedEdit.id,
+      name: original.name
+    });
+    expect(await orpc.projects.getDiagramContent({ params })).toEqual(original);
+
+    const savedAgain = await save(edited);
+    expect(savedAgain.content_revision).toBe(expectedRevision);
+    if (scope === 'workspace') {
+      const autoSave = createAutoSaveWriter(server.db, createStorage());
+      await autoSave(`${workspace}/workspace/${savedEdit.id}.json`, JSON.stringify(newer, null, 2));
+    } else {
+      await save(newer);
+    }
+
+    await expect(rollback(expectedRevision, original)).rejects.toMatchObject({
+      status: 409,
+      code: 'CONFLICT',
+      data: { reason: DIAGRAM_REVISION_CONFLICT }
+    });
+    expect(await orpc.projects.getDiagramContent({ params })).toEqual(newer);
+
+    if (scope === 'workspace') {
+      await orpc.projects.deleteWorkspaceFile({ params: { workspace }, query: { path } });
+      await expect(rollback(expectedRevision, original)).rejects.toMatchObject({ status: 409 });
+      await expect(orpc.projects.getFile({ params })).rejects.toMatchObject({ status: 404 });
+    }
+  }
+);
 
 test.describe('project routes', () => {
   test('GET /api/:workspace/projects lists created projects', async ({ orpc }) => {

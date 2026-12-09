@@ -4,6 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { DialogContextProvider } from '@diagram-craft/app-components/Dialog';
+import { DIAGRAM_REVISION_CONFLICT } from '@arch-register/api-types/projectContentContract';
 import { ApiError } from '../../lib/http';
 import { MarkdownCloseDialog } from './MarkdownCloseDialog';
 import {
@@ -25,6 +26,7 @@ const diagram = (id: string, name = id): DiagramSessionRecord => ({
 });
 const originalContent = { title: 'Original' };
 const editedContent = { title: 'Edited' };
+const editedRevision = 'edited-revision';
 
 const rememberDiagram = ({ id, path, name }: DiagramSessionRecord) => {
   rememberMarkdownDiagramOriginal(sessionId, {
@@ -38,7 +40,8 @@ const rememberDiagram = ({ id, path, name }: DiagramSessionRecord) => {
 const trackEditedDiagram = (record: DiagramSessionRecord) => {
   rememberDiagram(record);
   updateMarkdownDiagramSessionRecord(sessionId, record.id, {
-    lastSavedContentHash: hashDiagramContent(JSON.stringify(editedContent))
+    lastSavedContentHash: hashDiagramContent(JSON.stringify(editedContent)),
+    lastSavedRevision: editedRevision
   });
 };
 
@@ -70,8 +73,8 @@ const mountEditor = async (created: DiagramSessionRecord[], savedBody = '') => {
         created.filter(record => !savedBody.includes(record.id)).map(({ id, path }) => [id, path])
       )
   );
-  const saveDiagramContentByPath = vi
-    .fn<(path: string, content: Record<string, unknown>) => Promise<void>>()
+  const revertDiagram = vi
+    .fn<(id: string, content: Record<string, unknown>, expectedRevision: string) => Promise<void>>()
     .mockResolvedValue(undefined);
   const refreshDiagramPreviewCaches = vi
     .fn<(ids: string[]) => Promise<void>>()
@@ -87,7 +90,7 @@ const mountEditor = async (created: DiagramSessionRecord[], savedBody = '') => {
       savedBody,
       sessionId,
       loadDiagramContentByPath: async () => editedContent,
-      saveDiagramContentByPath,
+      revertDiagram,
       refreshDiagramPreviewCaches,
       deleteAttachment,
       loadUnreferencedDiagramAttachmentPaths,
@@ -124,7 +127,7 @@ const mountEditor = async (created: DiagramSessionRecord[], savedBody = '') => {
   return {
     deleteAttachment,
     loadUnreferencedDiagramAttachmentPaths,
-    saveDiagramContentByPath,
+    revertDiagram,
     refreshDiagramPreviewCaches,
     onFinalize
   };
@@ -168,7 +171,7 @@ test('keeps saved diagram edits on discard when storing the snapshot exceeds the
 
   await click('Close');
 
-  expect(editor.saveDiagramContentByPath).not.toHaveBeenCalled();
+  expect(editor.revertDiagram).not.toHaveBeenCalled();
   expect(editor.refreshDiagramPreviewCaches).toHaveBeenCalledWith([edited.id]);
   expect(editor.onFinalize).toHaveBeenCalledOnce();
   expect(dialog()).toBeNull();
@@ -237,7 +240,7 @@ test('retries only the unfinished rollback and preserves which diagrams to keep'
   const keep = diagram('keep', 'Keep this diagram');
   [attachment, first, second, keep].forEach(trackEditedDiagram);
   const editor = await mountEditor([attachment]);
-  editor.saveDiagramContentByPath
+  editor.revertDiagram
     .mockResolvedValueOnce(undefined)
     .mockRejectedValueOnce(new ApiError(409, 'Could not restore the second diagram'));
 
@@ -254,10 +257,10 @@ test('retries only the unfinished rollback and preserves which diagrams to keep'
   await click('Close');
 
   expect(editor.deleteAttachment.mock.calls).toEqual([[attachment.path]]);
-  expect(editor.saveDiagramContentByPath.mock.calls).toEqual([
-    [first.path, originalContent],
-    [second.path, originalContent],
-    [second.path, originalContent]
+  expect(editor.revertDiagram.mock.calls).toEqual([
+    [first.id, originalContent, editedRevision],
+    [second.id, originalContent, editedRevision],
+    [second.id, originalContent, editedRevision]
   ]);
   expect(editor.refreshDiagramPreviewCaches).toHaveBeenCalledWith(
     expect.arrayContaining([attachment.id, first.id, second.id, keep.id])
@@ -285,10 +288,56 @@ test('retains the pending preview refresh after canceling and reopening the dial
   await click('Close');
 
   expect(editor.deleteAttachment.mock.calls).toEqual([[attachment.path]]);
-  expect(editor.saveDiagramContentByPath.mock.calls).toEqual([[edited.path, originalContent]]);
+  expect(editor.revertDiagram.mock.calls).toEqual([[edited.id, originalContent, editedRevision]]);
   expect(editor.refreshDiagramPreviewCaches.mock.calls).toEqual([
     [[edited.id, attachment.id]],
     [[edited.id, attachment.id]]
   ]);
+  expect(editor.onFinalize).toHaveBeenCalledOnce();
+});
+
+test('keeps a diagram saved again after opening the dialog and lets the user finish closing', async () => {
+  const changed = diagram('changed', 'Changed diagram');
+  const remaining = diagram('remaining', 'Remaining diagram');
+  const keep = diagram('keep', 'Keep this diagram');
+  [changed, remaining, keep].forEach(trackEditedDiagram);
+  const editor = await mountEditor([]);
+  expect(checkbox('Changed diagram')?.checked).toBe(true);
+  act(() => checkbox('Keep this diagram')?.click());
+
+  const newerContent = { title: 'Another editor’s changes' };
+  const newerRevision = 'newer-revision';
+  const saved = new Map([
+    [changed.id, { content: newerContent, revision: newerRevision }],
+    [remaining.id, { content: editedContent, revision: editedRevision }],
+    [keep.id, { content: editedContent, revision: editedRevision }]
+  ]);
+  editor.revertDiagram.mockImplementation(async (id, content, expectedRevision) => {
+    if (expectedRevision !== saved.get(id)?.revision) {
+      throw new ApiError(409, 'The saved diagram revision has changed.', {
+        data: { reason: DIAGRAM_REVISION_CONFLICT, expected: true }
+      });
+    }
+    saved.set(id, { content: content as typeof originalContent, revision: 'restored-revision' });
+  });
+
+  await click('Close');
+
+  expect(errorMessage()).toContain('“Changed diagram” changed after you opened this dialog');
+  expect(checkbox('Changed diagram')?.checked).toBe(false);
+  expect(checkbox('Changed diagram')?.disabled).toBe(true);
+  expect(checkbox('Remaining diagram')?.checked).toBe(true);
+  expect(checkbox('Keep this diagram')?.checked).toBe(false);
+  expect(editor.onFinalize).not.toHaveBeenCalled();
+
+  await click('Close');
+
+  expect(editor.revertDiagram.mock.calls).toEqual([
+    [changed.id, originalContent, editedRevision],
+    [remaining.id, originalContent, editedRevision]
+  ]);
+  expect(saved.get(changed.id)).toEqual({ content: newerContent, revision: newerRevision });
+  expect(saved.get(remaining.id)?.content).toEqual(originalContent);
+  expect(saved.get(keep.id)?.content).toEqual(editedContent);
   expect(editor.onFinalize).toHaveBeenCalledOnce();
 });

@@ -90,7 +90,7 @@ export const useDiagramDocument = ({
 
     try {
       const serialized = await serializeDiagramDocument(docRef.current);
-      await saveDiagramContent(
+      const saved = await saveDiagramContent(
         scope,
         fileInfoRef.current.path,
         serialized as unknown as Record<string, unknown>
@@ -101,6 +101,7 @@ export const useDiagramDocument = ({
           path: fileInfoRef.current.path,
           name: fileInfoRef.current.name,
           lastSavedContentHash: hashDiagramContent(JSON.stringify(serialized)),
+          lastSavedRevision: saved.id === diagramId ? saved.content_revision : undefined,
           sawCollaborators: sawCollaboratorsRef.current
         });
       }

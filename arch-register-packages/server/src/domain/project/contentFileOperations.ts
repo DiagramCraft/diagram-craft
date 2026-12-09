@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { DatabaseAdapter } from '../../db/database';
 import type { StorageAdapter } from '../../storage/storage';
 import type { AuthenticatedEvent } from '../../middleware/auth';
@@ -27,10 +27,15 @@ import {
   ENTITY_SCOPE,
   PROJECT_SCOPE,
   resolveContentScopeForNode,
+  scopeResolverForContentNode,
   WORKSPACE_SCOPE
 } from './contentScope';
 import type { ContentScopeResolver } from './contentScope';
-import type { ProjectFile } from '@arch-register/api-types/projectContentContract';
+import {
+  DIAGRAM_REVISION_CONFLICT,
+  type DiagramSaveResponse,
+  type ProjectFile
+} from '@arch-register/api-types/projectContentContract';
 import { SerializedDiagramDocument } from '@diagram-craft/model/serialization/serializedTypes';
 import { coordinateContentWrite } from './contentWriteCoordinator';
 import {
@@ -73,6 +78,17 @@ const buildRelocatedAttachmentPath = (
   return `${nextRootPath}/${suffix}`;
 };
 
+const diagramRevision = (nodeId: string, compactContent: Buffer | string) =>
+  createHash('sha256').update(nodeId).update('\0').update(compactContent).digest('hex');
+
+const diagramRevisionConflict = () =>
+  new HTTPError({
+    status: 409,
+    statusText: 'Conflict',
+    message: 'The saved diagram revision has changed.',
+    data: { reason: DIAGRAM_REVISION_CONFLICT, expected: true }
+  });
+
 const writeScopedDiagram = async (
   scope: ContentScopeResolver,
   db: DatabaseAdapter,
@@ -81,18 +97,26 @@ const writeScopedDiagram = async (
   authCtx: WorkspaceOperationContext['authCtx'],
   identifier: string | undefined,
   filePath: string,
-  body: Record<string, unknown>
-): Promise<ProjectFile> => {
+  body: Record<string, unknown>,
+  rollback?: { fileId: string; expectedRevision: string }
+): Promise<DiagramSaveResponse> => {
   const resolved = await scope.resolve(db, ws, identifier, authCtx, 'edit');
   const nodes = await resolved.listNodes(db, ws);
   assertContentPathWritable(nodes, filePath);
-  const existing = nodes.find(node => node.path === filePath && node.type === 'diagram');
+  let existing = nodes.find(node => node.path === filePath && node.type === 'diagram');
   const content = Buffer.from(JSON.stringify(body));
   const doc = body as unknown as SerializedDiagramDocument;
   const timestamp = new Date();
   const counts = getDiagramCommentCounts(doc);
-  const nodeId = existing?.id ?? randomUUID();
+  const nodeId = rollback?.fileId ?? existing?.id ?? randomUUID();
   let saved!: ContentNodeDbResult;
+
+  const requireCurrentDiagram = async (target: DatabaseAdapter) => {
+    const node = await resolved.findNodeByPath(target, ws, filePath);
+    if (node?.id !== nodeId || node.type !== 'diagram') throw diagramRevisionConflict();
+    assertContentNodeWritable(node);
+    return node;
+  };
 
   await coordinateContentWrite({
     db,
@@ -109,8 +133,29 @@ const writeScopedDiagram = async (
         content
       }
     ],
+    beforeWrite: rollback
+      ? async () => {
+          existing = await requireCurrentDiagram(db);
+          const currentContent = await storage.read(ws, resolved.storageId, nodeId).catch(error => {
+            if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw diagramRevisionConflict();
+            throw error;
+          });
+          // Collaboration writes formatted JSON. Compare the compact saved content in both cases.
+          let compactContent: string;
+          try {
+            compactContent = JSON.stringify(JSON.parse(currentContent.toString('utf8')));
+          } catch {
+            throw diagramRevisionConflict();
+          }
+          if (diagramRevision(nodeId, compactContent) !== rollback.expectedRevision) {
+            throw diagramRevisionConflict();
+          }
+        }
+      : undefined,
     writeDatabase: async tx => {
-      await tx.project.contentNodes.upsertContentNode({
+      // Recheck identity if a metadata-only move changed the path during the storage write.
+      if (rollback) existing = await requireCurrentDiagram(tx);
+      const updated = await tx.project.contentNodes.upsertContentNode({
         id: nodeId,
         workspace: ws,
         ...contentNodeScopeFields(resolved),
@@ -125,6 +170,7 @@ const writeScopedDiagram = async (
         created_byIfNew: existing?.created_by ?? authCtx.userId,
         updated_by: authCtx.userId
       });
+      if (rollback && updated.id !== nodeId) throw diagramRevisionConflict();
       await syncDiagramContentMetadata(tx, ws, nodeId, doc, timestamp);
       saved = await reloadContentNode(tx, ws, nodeId);
     },
@@ -179,7 +225,7 @@ const writeScopedDiagram = async (
       }
     ]
   });
-  return toApiProjectFile(saved);
+  return { ...toApiProjectFile(saved), content_revision: diagramRevision(nodeId, content) };
 };
 
 export const createEntityFile = async (
@@ -296,7 +342,7 @@ export const saveFile = async (
   filePath: string,
   body: Record<string, unknown>,
   event: AuthenticatedEvent
-): Promise<ProjectFile> => {
+): Promise<DiagramSaveResponse> => {
   return runAuthorizedOperation({
     db: db,
     event: event,
@@ -309,6 +355,41 @@ export const saveFile = async (
     }
   });
 };
+
+export const revertDiagramFile = async (
+  db: DatabaseAdapter,
+  storage: StorageAdapter,
+  workspace: string,
+  fileId: string,
+  input: { expectedRevision: string; content: Record<string, unknown> },
+  event: AuthenticatedEvent
+): Promise<ProjectFile> =>
+  runAuthorizedOperation({
+    db,
+    event,
+    scope: { kind: 'workspace', workspace },
+    fallback: 'Failed to revert diagram',
+    dbErrorMessages: projectDbErrorMessages,
+    operation: async ({ ws, authCtx }) => {
+      const node = await db.project.contentNodes.getAnyContentNodeById(ws, fileId);
+      if (!node) throw diagramRevisionConflict();
+      const { scope, identifier } = scopeResolverForContentNode(node);
+      return writeScopedDiagram(
+        scope,
+        db,
+        storage,
+        ws,
+        authCtx,
+        identifier,
+        node.path,
+        input.content,
+        {
+          fileId: node.id,
+          expectedRevision: input.expectedRevision
+        }
+      );
+    }
+  });
 
 export const cloneContentFile = async (
   scope: ContentScopeResolver,
@@ -700,7 +781,7 @@ export const createWorkspaceFile = async (
   filePath: string,
   body: Record<string, unknown>,
   event: AuthenticatedEvent
-): Promise<ProjectFile> => {
+): Promise<DiagramSaveResponse> => {
   return runAuthorizedOperation({
     db,
     event,
@@ -738,7 +819,7 @@ export const saveWorkspaceFile = async (
   filePath: string,
   body: Record<string, unknown>,
   event: AuthenticatedEvent
-): Promise<ProjectFile> => {
+): Promise<DiagramSaveResponse> => {
   return createWorkspaceFile(db, storage, workspace, filePath, body, event);
 };
 

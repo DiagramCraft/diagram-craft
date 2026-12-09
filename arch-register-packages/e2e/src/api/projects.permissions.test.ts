@@ -123,6 +123,31 @@ test.describe('project permission routes', () => {
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 
+  test('authorization: rollback requires edit access to the diagram’s project', async ({
+    personas,
+    resources
+  }) => {
+    const workspace = 'default';
+    const content = { name: 'Restricted diagram', diagrams: [] };
+    const { projects } = personas.workspaceAdmin.orpc;
+    const saved = await projects.saveFile({
+      params: { workspace, id: resources.projectIds.portalRedesign },
+      query: { path: 'restricted-rollback.json' },
+      body: content
+    });
+    const params = { workspace, fileId: saved.id };
+    await expect(
+      personas.workspaceViewer.orpc.projects.revertDiagramFile({
+        params,
+        body: {
+          expectedRevision: saved.content_revision!,
+          content: { ...content, name: 'Unauthorized rollback' }
+        }
+      })
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(await projects.getDiagramContent({ params })).toEqual(content);
+  });
+
   test('authorization: create and edit are owner-sensitive for team-only users', async ({
     server,
     designOnlyAuth,

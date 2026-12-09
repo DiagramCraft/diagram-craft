@@ -4,6 +4,7 @@ import {
   getFileContent,
   getWorkspaceFileContent,
   relocateContentFile,
+  revertDiagramFile,
   saveFile,
   saveWorkspaceFile,
   cloneContentFile
@@ -96,6 +97,19 @@ export const projectContentHandlers = {
       context.event
     );
   }),
+  revertDiagramFile: projectRouter.projects.revertDiagramFile.handler(
+    async ({ input, context }) => {
+      if (!context.storage) throw new Error('Storage adapter not available');
+      return await revertDiagramFile(
+        context.db,
+        context.storage,
+        input.params.workspace,
+        input.params.fileId,
+        input.body,
+        context.event
+      );
+    }
+  ),
   deleteFile: projectRouter.projects.deleteFile.handler(async ({ input, context }) => {
     if (!context.storage) {
       throw new Error('Storage adapter not available');
