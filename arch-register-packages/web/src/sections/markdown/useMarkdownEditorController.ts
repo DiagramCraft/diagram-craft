@@ -1,4 +1,4 @@
-import { useEffect, useRef, type MutableRefObject } from 'react';
+import { useEffect, useRef } from 'react';
 import type { DocumentTemplate, DocumentType } from '@arch-register/api-types/documentContract';
 import type { GovernanceWorkflowConfigRow } from '@arch-register/api-types/governanceWorkflowConfigContract';
 import type { WorkspaceEnum } from '@arch-register/api-types/enumContract';
@@ -9,7 +9,6 @@ import type {
 import type { ProjectFile } from '@arch-register/api-types/projectContentContract';
 import type { ContentScope } from '../../hooks/useContentScope';
 import type { MarkdownSearchParams } from '../../routes/searchParams';
-import type { DiagramSessionRecord } from './markdownDiagramSession';
 import { useMarkdownCloseFlow } from './useMarkdownCloseFlow';
 import { useMarkdownEditorAi } from './useMarkdownEditorAi';
 import { useMarkdownEditorAttachments } from './useMarkdownEditorAttachments';
@@ -27,7 +26,6 @@ export type { MarkdownEditorSearchUpdate } from './useMarkdownEditorScreenNaviga
 
 export type MarkdownEditorDiagramLifecycle = {
   sessionId: string;
-  createdDiagramsRef: MutableRefObject<DiagramSessionRecord[]>;
   hasPendingDiagramChanges: boolean;
   clearDiagramSessionState: () => void;
   rotateDiagramSession: () => void;
@@ -139,11 +137,12 @@ export const useMarkdownEditorController = ({
     hasPendingDiagramChanges: diagram.hasPendingDiagramChanges,
     savedBody: context.data?.body ?? '',
     sessionId: diagram.sessionId,
-    createdDiagramsRef: diagram.createdDiagramsRef,
     loadDiagramContentByPath: diagram.loadDiagramContentByPath,
     saveDiagramContentByPath: diagram.saveDiagramContentByPath,
     refreshDiagramPreviewCaches: diagram.refreshDiagramPreviewCaches,
     deleteAttachment: editorAttachments.deleteAttachment,
+    loadUnreferencedDiagramAttachmentPaths:
+      editorAttachments.loadUnreferencedDiagramAttachmentPaths,
     documentId: context.nodeId,
     transitionKey,
     onFinalize: () => {
@@ -217,10 +216,13 @@ export const useMarkdownEditorController = ({
     onNavigateBack: transitions.finalizeBack
   });
 
-  const previousNodeIdRef = useRef(context.nodeId);
+  const previousNodeIdRef = useRef('');
   useEffect(() => {
-    if (previousNodeIdRef.current === context.nodeId) return;
+    // The node ID can be empty while a wiki route is resolving or leaving for a diagram.
+    if (!context.nodeId || previousNodeIdRef.current === context.nodeId) return;
+    const previousNodeId = previousNodeIdRef.current;
     previousNodeIdRef.current = context.nodeId;
+    if (!previousNodeId) return;
     diagram.resetForNewDocument();
   }, [context.nodeId, diagram.resetForNewDocument]);
 

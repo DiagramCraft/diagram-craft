@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   buildMarkdownCloseImpactSummary,
-  getMarkdownDiagramRollbackRecords,
+  getMarkdownDiagramSession,
   hashDiagramContent,
+  removeCreatedMarkdownDiagram,
   removeMarkdownDiagramRollbackRecord,
-  type DiagramSessionRecord,
   type MarkdownCloseImpactSummary
 } from './markdownDiagramSession';
 
@@ -15,11 +15,11 @@ export const useMarkdownCloseFlow = (params: {
   hasPendingDiagramChanges: boolean;
   savedBody: string;
   sessionId: string;
-  createdDiagramsRef: MutableRefObject<DiagramSessionRecord[]>;
   loadDiagramContentByPath: (path: string) => Promise<unknown>;
   saveDiagramContentByPath: (path: string, content: Record<string, unknown>) => Promise<void>;
   refreshDiagramPreviewCaches: (diagramIds: string[]) => Promise<void>;
   deleteAttachment: (path: string) => Promise<unknown>;
+  loadUnreferencedDiagramAttachmentPaths: () => Promise<Map<string, string>>;
   documentId: string;
   transitionKey: string;
   onFinalize: () => boolean | void;
@@ -29,11 +29,11 @@ export const useMarkdownCloseFlow = (params: {
     hasPendingDiagramChanges,
     savedBody,
     sessionId,
-    createdDiagramsRef,
     loadDiagramContentByPath,
     saveDiagramContentByPath,
     refreshDiagramPreviewCaches,
     deleteAttachment,
+    loadUnreferencedDiagramAttachmentPaths,
     documentId,
     transitionKey,
     onFinalize
@@ -83,10 +83,10 @@ export const useMarkdownCloseFlow = (params: {
   }, [onFinalize]);
 
   const buildCloseSummary = useCallback(async () => {
-    const records = getMarkdownDiagramRollbackRecords(sessionId);
+    const { createdDiagrams, rollbackRecords } = getMarkdownDiagramSession(sessionId);
     const currentContentHashes = Object.fromEntries(
       await Promise.all(
-        records
+        rollbackRecords
           .filter(record => !!record.lastSavedContentHash)
           .map(async record => {
             try {
@@ -100,12 +100,12 @@ export const useMarkdownCloseFlow = (params: {
     );
 
     return buildMarkdownCloseImpactSummary({
-      createdDiagrams: createdDiagramsRef.current,
-      records,
+      createdDiagrams,
+      records: rollbackRecords,
       savedBody,
       currentContentHashes
     });
-  }, [createdDiagramsRef, loadDiagramContentByPath, savedBody, sessionId]);
+  }, [loadDiagramContentByPath, savedBody, sessionId]);
 
   const handleClose = useCallback(async () => {
     const transition = transitionRef.current;
@@ -147,25 +147,31 @@ export const useMarkdownCloseFlow = (params: {
       setCloseError(null);
       try {
         const recordsById = new Map(
-          getMarkdownDiagramRollbackRecords(sessionId).map(record => [record.diagramId, record])
+          getMarkdownDiagramSession(sessionId).rollbackRecords.map(record => [
+            record.diagramId,
+            record
+          ])
         );
         for (const diagramId of recordsById.keys()) cleanup.previewIds.add(diagramId);
 
-        for (const diagram of closeSummary.createdDiagramsToDelete) {
-          await deleteAttachment(diagram.path);
+        const attachmentPaths = closeSummary.createdDiagramsToDelete.length
+          ? await loadUnreferencedDiagramAttachmentPaths()
+          : new Map<string, string>();
+        if (transitionRef.current !== transition) return;
+
+        for (const { id } of closeSummary.createdDiagramsToDelete) {
+          const path = attachmentPaths.get(id);
+          if (path !== undefined) await deleteAttachment(path);
           if (cleanupRef.current !== cleanup) return;
-          cleanup.previewIds.add(diagram.id);
-          createdDiagramsRef.current = createdDiagramsRef.current.filter(
-            item => item.id !== diagram.id
-          );
-          removeMarkdownDiagramRollbackRecord(sessionId, diagram.id);
+          cleanup.previewIds.add(id);
+          removeCreatedMarkdownDiagram(sessionId, id);
           if (transitionRef.current !== transition) return;
           setCloseSummary(
             current =>
               current && {
                 ...current,
                 createdDiagramsToDelete: current.createdDiagramsToDelete.filter(
-                  item => item.id !== diagram.id
+                  item => item.id !== id
                 )
               }
           );
@@ -211,9 +217,9 @@ export const useMarkdownCloseFlow = (params: {
     },
     [
       closeSummary,
-      createdDiagramsRef,
       deleteAttachment,
       finalizeClose,
+      loadUnreferencedDiagramAttachmentPaths,
       refreshDiagramPreviewCaches,
       saveDiagramContentByPath,
       sessionId

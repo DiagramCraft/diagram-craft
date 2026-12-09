@@ -7,8 +7,9 @@ import { DialogContextProvider } from '@diagram-craft/app-components/Dialog';
 import { ApiError } from '../../lib/http';
 import { MarkdownCloseDialog } from './MarkdownCloseDialog';
 import {
-  getMarkdownDiagramRollbackRecords,
+  getMarkdownDiagramSession,
   hashDiagramContent,
+  rememberCreatedMarkdownDiagram,
   rememberMarkdownDiagramOriginal,
   updateMarkdownDiagramSessionRecord,
   type DiagramSessionRecord
@@ -54,8 +55,14 @@ afterEach(() => {
 });
 
 const mountEditor = async (created: DiagramSessionRecord[], savedBody = '') => {
-  const createdDiagramsRef = { current: created };
+  created.forEach(record => rememberCreatedMarkdownDiagram(sessionId, record));
   const deleteAttachment = vi.fn<(path: string) => Promise<void>>().mockResolvedValue(undefined);
+  const loadUnreferencedDiagramAttachmentPaths = vi.fn(
+    async () =>
+      new Map(
+        created.filter(record => !savedBody.includes(record.id)).map(({ id, path }) => [id, path])
+      )
+  );
   const saveDiagramContentByPath = vi
     .fn<(path: string, content: Record<string, unknown>) => Promise<void>>()
     .mockResolvedValue(undefined);
@@ -65,18 +72,17 @@ const mountEditor = async (created: DiagramSessionRecord[], savedBody = '') => {
   const onFinalize = vi.fn();
 
   const Editor = () => {
+    const { createdDiagrams, rollbackRecords } = getMarkdownDiagramSession(sessionId);
     const flow = useMarkdownCloseFlow({
       dirty: false,
-      hasPendingDiagramChanges:
-        createdDiagramsRef.current.length > 0 ||
-        getMarkdownDiagramRollbackRecords(sessionId).length > 0,
+      hasPendingDiagramChanges: createdDiagrams.length > 0 || rollbackRecords.length > 0,
       savedBody,
       sessionId,
-      createdDiagramsRef,
       loadDiagramContentByPath: async () => editedContent,
       saveDiagramContentByPath,
       refreshDiagramPreviewCaches,
       deleteAttachment,
+      loadUnreferencedDiagramAttachmentPaths,
       documentId: 'document',
       transitionKey: 'document|edit',
       onFinalize
@@ -107,7 +113,13 @@ const mountEditor = async (created: DiagramSessionRecord[], savedBody = '') => {
     )
   );
   await click('Exit editor');
-  return { deleteAttachment, saveDiagramContentByPath, refreshDiagramPreviewCaches, onFinalize };
+  return {
+    deleteAttachment,
+    loadUnreferencedDiagramAttachmentPaths,
+    saveDiagramContentByPath,
+    refreshDiagramPreviewCaches,
+    onFinalize
+  };
 };
 
 const button = (label: string) => {
@@ -131,8 +143,19 @@ const checkbox = (name: string) => {
 test('resumes after one attachment is deleted and the next deletion fails', async () => {
   const first = diagram('first', 'First attachment');
   const second = diagram('second', 'Second attachment');
+  const absent = diagram('absent', 'Already removed attachment');
   const referenced = diagram('referenced', 'Referenced attachment');
-  const editor = await mountEditor([first, second, referenced], '<DiagramEmbed id="referenced" />');
+  const editor = await mountEditor(
+    [absent, first, second, referenced],
+    '<DiagramEmbed id="referenced" />'
+  );
+  const movedPath = 'attachments/moved.json';
+  editor.loadUnreferencedDiagramAttachmentPaths.mockResolvedValue(
+    new Map([
+      [first.id, movedPath],
+      [second.id, second.path]
+    ])
+  );
   const pending = Promise.withResolvers<void>();
   editor.deleteAttachment.mockResolvedValueOnce(undefined).mockReturnValueOnce(pending.promise);
 
@@ -148,12 +171,14 @@ test('resumes after one attachment is deleted and the next deletion fails', asyn
   await act(async () => pending.reject(new ApiError(503, 'Attachment storage is unavailable')));
 
   expect(errorMessage()).toBe('Attachment storage is unavailable');
+  expect(dialog()?.textContent).not.toContain('Already removed attachment');
   expect(dialog()?.textContent).not.toContain('First attachment');
   expect(dialog()?.textContent).toContain('Second attachment');
+  expect(getMarkdownDiagramSession(sessionId).createdDiagrams).toEqual([second, referenced]);
   expect(editor.onFinalize).not.toHaveBeenCalled();
 
   await click('Close');
-  expect(editor.deleteAttachment.mock.calls).toEqual([[first.path], [second.path], [second.path]]);
+  expect(editor.deleteAttachment.mock.calls).toEqual([[movedPath], [second.path], [second.path]]);
   expect(editor.onFinalize).toHaveBeenCalledOnce();
   expect(errorMessage()).toBeUndefined();
 });
