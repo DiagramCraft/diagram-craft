@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect } from '@playwright/test';
 import { SEED_SCHEMA_IDS } from '@arch-register/server/db/seedData/constants';
+import { randomBadge } from '../../helpers/isolatedWorkspace';
 import { test } from '../fixtures';
 import { DataModelPage } from '../pages/DataModelPage';
 import { HomePage } from '../pages/HomePage';
@@ -18,7 +19,7 @@ test.describe('settings section', () => {
   test('disables the public catalog with a stale selection', async ({ page }) => {
     const applicationApi = '/api/application/v1';
     const workspaceResponse = await page.request.post(`${applicationApi}/workspaces`, {
-      data: { name: `Public catalog settings ${randomUUID()}` }
+      data: { name: `Public catalog settings ${randomUUID()}`, badge: randomBadge() }
     });
     await expect(workspaceResponse).toBeOK();
     const { url_slug: workspace } = (await workspaceResponse.json()) as { url_slug: string };
