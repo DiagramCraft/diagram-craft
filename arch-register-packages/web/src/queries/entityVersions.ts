@@ -1,6 +1,7 @@
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { invalidateAuditQueries } from './audit';
 import { entityKeys } from './entities';
+import { invalidateEntityTimelineQueries } from './entityTimeline';
 import { orpcClient } from '../lib/orpcClient';
 
 export const entityVersionKeys = {
@@ -24,7 +25,8 @@ export const invalidateEntityVersionQueries = async (
 ) => {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: entityVersionKeys.list(workspaceId, entityId) }),
-    invalidateAuditQueries(queryClient, workspaceId)
+    invalidateAuditQueries(queryClient, workspaceId),
+    invalidateEntityTimelineQueries(queryClient, workspaceId)
   ]);
 };
 

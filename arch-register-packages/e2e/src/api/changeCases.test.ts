@@ -150,3 +150,67 @@ test.describe('planned new project entities', () => {
     expect(promotedEntity._projectId).toBeNull();
   });
 });
+
+test.describe('entity timeline project changes', () => {
+  test('excludes withdrawn changes even though their revision is retained', async ({ orpc }) => {
+    const entity = await orpc.entities.create({
+      params: { workspace: 'default' },
+      body: {
+        _schemaId: componentSchemaId,
+        _name: 'Timeline Component',
+        _owner: seedIds.teams.design,
+        system: [systemId]
+      } as never
+    });
+    const entityId = entity._uid;
+
+    const project = await orpc.projects.create({
+      params: { workspace: 'default' },
+      body: { name: 'Withdrawn Timeline Project', owner: seedIds.teams.design, status: 'active' }
+    });
+    await orpc.projects.addEntity({
+      params: { workspace: 'default', id: project.id },
+      body: { entity_id: entityId }
+    });
+
+    const changeCase = await orpc.changeCases.create({
+      params: { workspace: 'default', id: project.id },
+      body: {
+        name: 'Dated component change',
+        targetDate: '2027-03-01',
+        members: [
+          {
+            entityId,
+            proposedState: componentState('Timeline Component', { system: [systemId] })
+          }
+        ]
+      }
+    });
+
+    const timelineBefore = await orpc.entities.timelineView({
+      params: { workspace: 'default' },
+      body: { ids: [entityId] }
+    });
+    expect(timelineBefore[entityId]?.projectChanges).toEqual([
+      expect.objectContaining({
+        changeCase: expect.objectContaining({ id: changeCase.id, status: 'planned' })
+      })
+    ]);
+
+    await orpc.changeCases.withdraw({
+      params: { workspace: 'default', id: project.id, caseId: changeCase.id }
+    });
+
+    const withdrawn = await orpc.changeCases.get({
+      params: { workspace: 'default', id: project.id, caseId: changeCase.id }
+    });
+    expect(withdrawn.status).toBe('withdrawn');
+    expect(withdrawn.members.map(member => member.entity_id)).toEqual([entityId]);
+
+    const timelineAfter = await orpc.entities.timelineView({
+      params: { workspace: 'default' },
+      body: { ids: [entityId] }
+    });
+    expect(timelineAfter[entityId]?.projectChanges ?? []).toEqual([]);
+  });
+});

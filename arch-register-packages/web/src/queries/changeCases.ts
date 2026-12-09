@@ -1,5 +1,6 @@
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { invalidateAuditQueries } from './audit';
+import { invalidateEntityTimelineQueries } from './entityTimeline';
 import { orpcClient } from '../lib/orpcClient';
 
 export const changeCaseKeys = {
@@ -84,6 +85,7 @@ export const invalidateChangeCaseQueries = async (
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: changeCaseKeys.byProject(workspaceId, projectId) }),
     invalidateAuditQueries(queryClient, workspaceId),
+    invalidateEntityTimelineQueries(queryClient, workspaceId),
     ...(caseId
       ? [
           queryClient.invalidateQueries({ queryKey: changeCaseKeys.detail(workspaceId, caseId) }),
