@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Checkbox } from '@diagram-craft/app-components/Checkbox';
 import { Dialog, KbdHints } from '@diagram-craft/app-components/Dialog';
 import { FormCheckboxList } from '../../components/FormCheckboxList';
@@ -13,30 +13,29 @@ const reasonText = {
 export const MarkdownCloseDialog = ({
   open,
   summary,
+  error,
+  isClosing,
   onCancel,
   onCloseWithSelection
 }: {
   open: boolean;
   summary: MarkdownCloseImpactSummary | null;
+  error: string | null;
+  isClosing: boolean;
   onCancel: () => void;
   onCloseWithSelection: (diagramIds: string[]) => void;
 }) => {
   const hasCreatedDiagrams = (summary?.createdDiagramsToDelete.length ?? 0) > 0;
   const hasRevertableDiagrams = (summary?.revertableDiagrams.length ?? 0) > 0;
   const hasNonRevertableDiagrams = (summary?.nonRevertableDiagrams.length ?? 0) > 0;
-  const hasDiagramEffects = hasCreatedDiagrams || hasRevertableDiagrams || hasNonRevertableDiagrams;
-  const revertableIds = useMemo(
-    () => summary?.revertableDiagrams.map(diagram => diagram.diagramId) ?? [],
-    [summary]
-  );
-  const [selectedDiagramIds, setSelectedDiagramIds] = useState<string[]>(revertableIds);
+  const [keptDiagramIds, setKeptDiagramIds] = useState<string[]>([]);
 
   useEffect(() => {
-    setSelectedDiagramIds(revertableIds);
-  }, [revertableIds]);
+    if (!open) setKeptDiagramIds([]);
+  }, [open]);
 
   const toggleDiagram = (diagramId: string) => {
-    setSelectedDiagramIds(current =>
+    setKeptDiagramIds(current =>
       current.includes(diagramId)
         ? current.filter(currentId => currentId !== diagramId)
         : [...current, diagramId]
@@ -47,15 +46,22 @@ export const MarkdownCloseDialog = ({
     <Dialog
       open={open}
       onClose={onCancel}
+      dismissible={!isClosing}
       title="Discard markdown changes?"
       width={520}
-      footerLeft={<KbdHints hints={[['Esc', 'cancel']]} />}
+      footerLeft={isClosing ? undefined : <KbdHints hints={[['Esc', 'cancel']]} />}
       buttons={[
-        { label: 'Cancel', type: 'cancel', onClick: onCancel },
+        { label: 'Cancel', type: 'cancel', onClick: onCancel, disabled: isClosing },
         {
           label: 'Close',
           type: 'default',
-          onClick: () => onCloseWithSelection(hasDiagramEffects ? selectedDiagramIds : [])
+          disabled: isClosing,
+          onClick: () =>
+            onCloseWithSelection(
+              summary?.revertableDiagrams
+                .filter(diagram => !keptDiagramIds.includes(diagram.diagramId))
+                .map(diagram => diagram.diagramId) ?? []
+            )
         }
       ]}
     >
@@ -64,6 +70,12 @@ export const MarkdownCloseDialog = ({
           Your markdown edits will be discarded. Embedded diagram changes can be kept or reverted
           depending on how they were edited.
         </p>
+
+        {error && (
+          <p role="alert" className={styles.error}>
+            {error}
+          </p>
+        )}
 
         {hasCreatedDiagrams && summary && (
           <section className={styles.section}>
@@ -78,7 +90,7 @@ export const MarkdownCloseDialog = ({
           </section>
         )}
 
-        {hasDiagramEffects && summary && (
+        {(hasRevertableDiagrams || hasNonRevertableDiagrams) && summary && (
           <section className={styles.section}>
             <div className={styles.sectionTitle}>Embedded diagrams</div>
             <div className={styles.sectionHelp}>
@@ -97,7 +109,8 @@ export const MarkdownCloseDialog = ({
                   }
                 >
                   <Checkbox
-                    value={selectedDiagramIds.includes(diagram.diagramId)}
+                    value={!keptDiagramIds.includes(diagram.diagramId)}
+                    disabled={isClosing}
                     onChange={() => toggleDiagram(diagram.diagramId)}
                   />
                 </FormCheckboxList.Row>

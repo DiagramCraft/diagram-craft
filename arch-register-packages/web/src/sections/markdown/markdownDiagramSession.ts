@@ -120,6 +120,12 @@ export const updateMarkdownDiagramSessionRecord = (
   writeSessionRecords(sessionId, nextRecords);
 };
 
+export const removeMarkdownDiagramRollbackRecord = (sessionId: string, diagramId: string) => {
+  const records = getMarkdownDiagramRollbackRecords(sessionId);
+  const remaining = records.filter(record => record.diagramId !== diagramId);
+  if (remaining.length !== records.length) writeSessionRecords(sessionId, remaining);
+};
+
 export const clearMarkdownDiagramSession = (sessionId: string) => {
   const allSessions = readAllSessions();
   delete allSessions[sessionId];

@@ -144,6 +144,7 @@ export const useMarkdownEditorController = ({
     saveDiagramContentByPath: diagram.saveDiagramContentByPath,
     refreshDiagramPreviewCaches: diagram.refreshDiagramPreviewCaches,
     deleteAttachment: editorAttachments.deleteAttachment,
+    documentId: context.nodeId,
     transitionKey,
     onFinalize: () => {
       document.resetToSaved();
@@ -221,14 +222,7 @@ export const useMarkdownEditorController = ({
     if (previousNodeIdRef.current === context.nodeId) return;
     previousNodeIdRef.current = context.nodeId;
     diagram.resetForNewDocument();
-    closeFlow.handleCancelClose();
-    closeFlow.clearCloseSummary();
-  }, [
-    closeFlow.clearCloseSummary,
-    closeFlow.handleCancelClose,
-    context.nodeId,
-    diagram.resetForNewDocument
-  ]);
+  }, [context.nodeId, diagram.resetForNewDocument]);
 
   return {
     document,
@@ -237,11 +231,12 @@ export const useMarkdownEditorController = ({
     close: {
       closeDialogOpen: closeFlow.closeDialogOpen,
       closeSummary: closeFlow.closeSummary,
+      closeError: closeFlow.closeError,
+      isClosing: closeFlow.isClosing,
       onClose: closeFlow.handleClose,
       onDraftClose: save.onDraftClose,
       cancelClose: closeFlow.handleCancelClose,
-      keepDiagramChanges: closeFlow.handleKeepDiagramChanges,
-      revertEligibleDiagramChanges: closeFlow.handleRevertEligibleDiagramChanges
+      confirmClose: closeFlow.handleConfirmClose
     },
     attachments: editorAttachments,
     file,
