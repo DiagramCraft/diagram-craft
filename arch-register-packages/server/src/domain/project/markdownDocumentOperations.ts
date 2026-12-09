@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { HTTPError } from 'h3';
 import type { DatabaseAdapter } from '../../db/database';
 import type { StorageAdapter } from '../../storage/storage';
 import type { AuthenticatedEvent } from '../../middleware/auth';
@@ -18,10 +19,12 @@ import {
   PROJECT_SCOPE,
   WORKSPACE_SCOPE
 } from './contentScope';
-import type {
-  MarkdownContent,
-  MarkdownRevisionDetail,
-  MarkdownRevisionSummary
+import {
+  MARKDOWN_REVISION_CONFLICT,
+  type MarkdownContent,
+  type MarkdownRevisionDetail,
+  type MarkdownRevisionSummary,
+  type MarkdownSaveResponse
 } from '@arch-register/api-types/projectMarkdownContract';
 import type { ProjectFile } from '@arch-register/api-types/projectContentContract';
 
@@ -42,7 +45,11 @@ import {
   assertValidExternalUpdateTarget
 } from '../externalMetadata/externalMetadataHelpers';
 
-import { coordinateContentWrite } from './contentWriteCoordinator';
+import {
+  coordinateContentWrite,
+  withContentNodeReservation,
+  type ContentWriter
+} from './contentWriteCoordinator';
 import { scheduleMetadataGenerationForDocument } from '../document/documentMetadataGenerationJob';
 import { projectDbErrorMessages, assertContentPathWritable } from './projectOperationHelpers';
 
@@ -358,6 +365,91 @@ export const createWorkspaceMarkdownDoc = async (
   });
 };
 
+const markdownRevisionToken = (
+  node: Pick<ContentNodeDbResult, 'id' | 'name'>,
+  revisionNumber: number,
+  body: string,
+  documentTypeId: string | null,
+  metadata: DocumentMetadata
+) =>
+  createHash('sha256')
+    .update(
+      JSON.stringify([
+        node.id,
+        revisionNumber,
+        node.name,
+        body,
+        documentTypeId,
+        Object.keys(metadata)
+          .sort()
+          .map(key => [key, metadata[key]])
+      ])
+    )
+    .digest('hex');
+
+const currentMarkdownRevisionToken = async (
+  db: DatabaseAdapter,
+  ws: string,
+  node: ContentNodeDbResult,
+  body: string,
+  document: Awaited<ReturnType<typeof getDocumentState>>
+) =>
+  markdownRevisionToken(
+    node,
+    (await db.project.markdownRevisions.getNextMarkdownRevisionNumber(ws, node.id)) - 1,
+    body,
+    document.documentTypeId,
+    document.metadata
+  );
+
+const markdownRevisionConflict = () =>
+  new HTTPError({
+    status: 409,
+    message: 'The wiki page changed since it was loaded.',
+    data: { reason: MARKDOWN_REVISION_CONFLICT, expected: true }
+  });
+
+const assertMarkdownRevision = (actual: string, expected: string) => {
+  if (actual !== expected) throw markdownRevisionConflict();
+};
+
+const reserveMarkdownNode =
+  <T>(
+    nodeId: string,
+    operation: (context: WorkspaceOperationContext, write: ContentWriter) => Promise<T>
+  ) =>
+  (context: WorkspaceOperationContext) =>
+    withContentNodeReservation(context.ws, nodeId, write => operation(context, write));
+
+const checkMarkdownRevisionBeforePublish = async (
+  tx: DatabaseAdapter,
+  storage: StorageAdapter,
+  ws: string,
+  originalNode: ContentNodeDbResult,
+  storageId: string,
+  expected: string
+) => {
+  const node = await tx.project.contentNodes.getAnyContentNodeById(ws, originalNode.id, 'update');
+  if (
+    !node ||
+    !isMarkdownNode(node) ||
+    node.mount_id !== originalNode.mount_id ||
+    node.project_id !== originalNode.project_id ||
+    node.entity_id !== originalNode.entity_id ||
+    node.path !== originalNode.path ||
+    node.parent_id !== originalNode.parent_id
+  ) {
+    throw markdownRevisionConflict();
+  }
+  const body = readMarkdownBody(await storage.read(ws, storageId, node.id));
+  const document = await getDocumentState(tx, ws, node);
+  assertMarkdownRevision(
+    await currentMarkdownRevisionToken(tx, ws, node, body, document),
+    expected
+  );
+  return document;
+};
+
 export const getMarkdownContent = async (
   db: DatabaseAdapter,
   storage: StorageAdapter,
@@ -371,47 +463,59 @@ export const getMarkdownContent = async (
     scope: { kind: 'workspace', workspace: workspace },
     fallback: 'Failed to retrieve markdown content',
     dbErrorMessages: projectDbErrorMessages,
-    operation: async ({ ws, authCtx }) => {
-      const node = await db.project.contentNodes.getAnyContentNodeById(ws, nodeId);
-      httpAssert.present(node, { status: 404, message: `Markdown document '${nodeId}' not found` });
-      httpAssert.true(isMarkdownNode(node), {
-        status: 400,
-        message: 'Node is not a markdown document'
-      });
-      const resolved = await resolveMarkdownNodeScope(db, ws, authCtx, node, 'read');
-      const siblingNodes = await resolved.listNodes(db, ws);
-      const attachments = getMarkdownAttachmentNodes(siblingNodes, node.id).map(toApiProjectFile);
-      const content = await storage.read(ws, resolved.storageId, node.id);
-      const document = await getDocumentState(db, ws, node);
-      return {
-        body: readMarkdownBody(content),
-        attachments,
-        document_type: document.documentType
-          ? {
-              ...document.documentType,
-              version: document.documentType.version ?? 1,
-              created_at: document.documentType.created_at.toISOString(),
-              updated_at: document.documentType.updated_at.toISOString()
-            }
-          : null,
-        document_type_id: document.documentTypeId,
-        metadata: document.metadata,
-        generated_metadata: document.generatedMetadata,
-        available_fields: document.availableFields,
-        retired_fields: document.retiredFields,
-        ...(document.documentType
-          ? {
-              workflow: await getDocumentWorkflowStatuses(
-                db,
-                ws,
-                node.id,
-                document.documentType,
-                document.metadata
-              )
-            }
-          : {})
+    operation: reserveMarkdownNode(nodeId, async ({ ws, authCtx }) => {
+      const read = async (db: DatabaseAdapter): Promise<MarkdownContent> => {
+        const node = await db.project.contentNodes.getAnyContentNodeById(
+          ws,
+          nodeId,
+          db.core.isTransaction ? 'share' : undefined
+        );
+        httpAssert.present(node, {
+          status: 404,
+          message: `Markdown document '${nodeId}' not found`
+        });
+        httpAssert.true(isMarkdownNode(node), {
+          status: 400,
+          message: 'Node is not a markdown document'
+        });
+        const resolved = await resolveMarkdownNodeScope(db, ws, authCtx, node, 'read');
+        const siblingNodes = await resolved.listNodes(db, ws);
+        const attachments = getMarkdownAttachmentNodes(siblingNodes, node.id).map(toApiProjectFile);
+        const content = await storage.read(ws, resolved.storageId, node.id);
+        const document = await getDocumentState(db, ws, node);
+        const body = readMarkdownBody(content);
+        return {
+          revision: await currentMarkdownRevisionToken(db, ws, node, body, document),
+          body,
+          attachments,
+          document_type: document.documentType
+            ? {
+                ...document.documentType,
+                version: document.documentType.version ?? 1,
+                created_at: document.documentType.created_at.toISOString(),
+                updated_at: document.documentType.updated_at.toISOString()
+              }
+            : null,
+          document_type_id: document.documentTypeId,
+          metadata: document.metadata,
+          generated_metadata: document.generatedMetadata,
+          available_fields: document.availableFields,
+          retired_fields: document.retiredFields,
+          ...(document.documentType
+            ? {
+                workflow: await getDocumentWorkflowStatuses(
+                  db,
+                  ws,
+                  node.id,
+                  document.documentType,
+                  document.metadata
+                )
+              }
+            : {})
+        };
       };
-    }
+      return db.core.driver === 'postgres' ? db.core.transaction(read) : read(db);
+    })
   });
 };
 
@@ -420,6 +524,7 @@ export const saveMarkdownContent = async (
   storage: StorageAdapter,
   workspace: string,
   nodeId: string,
+  baseRevision: string,
   body: string,
   name: string | undefined,
   documentTypeId: string | null | undefined,
@@ -429,22 +534,30 @@ export const saveMarkdownContent = async (
   allowTypeMigration = false,
   changeKind: 'minor' | 'major' = 'minor',
   initiationFieldValues?: Record<string, unknown>
-): Promise<ProjectFile> => {
+): Promise<MarkdownSaveResponse> => {
   return runAuthorizedOperation({
     db: db,
     event: event,
     scope: { kind: 'workspace', workspace: workspace },
     fallback: 'Failed to save markdown content',
     dbErrorMessages: projectDbErrorMessages,
-    operation: async ({ ws, authCtx }) => {
+    operation: reserveMarkdownNode(nodeId, async ({ ws, authCtx }, write) => {
       const node = await db.project.contentNodes.getAnyContentNodeById(ws, nodeId);
-      httpAssert.present(node, { status: 404, message: `Markdown document '${nodeId}' not found` });
+      httpAssert.present(node, {
+        status: 404,
+        message: `Markdown document '${nodeId}' not found`
+      });
       httpAssert.true(isMarkdownNode(node), {
         status: 400,
         message: 'Node is not a markdown document'
       });
       const resolved = await resolveMarkdownNodeScope(db, ws, authCtx, node, 'edit');
       const currentDocument = await getDocumentState(db, ws, node);
+      const previousBody = readMarkdownBody(await storage.read(ws, resolved.storageId, node.id));
+      assertMarkdownRevision(
+        await currentMarkdownRevisionToken(db, ws, node, previousBody, currentDocument),
+        baseRevision
+      );
       const nextDocumentTypeId =
         documentTypeId === undefined ? currentDocument.documentTypeId : documentTypeId;
       const rawNextMetadata = metadata ?? currentDocument.metadata;
@@ -511,21 +624,22 @@ export const saveMarkdownContent = async (
       const content = Buffer.from(JSON.stringify({ body }), 'utf8');
       const timestamp = new Date();
       const nextName = name?.trim() ? name.trim() : node.name;
-      const previousContent = await storage.read(ws, resolved.storageId, node.id);
-      const bodyChanged = readMarkdownBody(previousContent) !== body;
+      const bodyChanged = previousBody !== body;
       const metadataChanged = !metadataEquals(currentDocument.metadata, nextMetadata);
       const effectiveChange = bodyChanged || metadataChanged;
-      const nextGeneratedMetadata = external
-        ? {
-            ...currentDocument.generatedMetadata,
-            [external.fieldId]: applyExternalFieldUpdate(external.fieldId, external, timestamp)
-          }
-        : effectiveChange
-          ? outdateGeneratedMetadata(currentDocument.generatedMetadata)
-          : currentDocument.generatedMetadata;
+      let currentGeneratedMetadata = currentDocument.generatedMetadata;
+      const nextGeneratedMetadata = () =>
+        external
+          ? {
+              ...currentGeneratedMetadata,
+              [external.fieldId]: applyExternalFieldUpdate(external.fieldId, external, timestamp)
+            }
+          : effectiveChange
+            ? outdateGeneratedMetadata(currentGeneratedMetadata)
+            : currentGeneratedMetadata;
       let row!: ContentNodeDbResult;
       let revision: MarkdownRevisionDbResult | undefined;
-      await coordinateContentWrite({
+      return write({
         db,
         storage,
         operation: 'update-markdown',
@@ -542,6 +656,17 @@ export const saveMarkdownContent = async (
               }
             ]
           : [],
+        beforePublish: async tx => {
+          const latestDocument = await checkMarkdownRevisionBeforePublish(
+            tx,
+            storage,
+            ws,
+            node,
+            resolved.storageId,
+            baseRevision
+          );
+          currentGeneratedMetadata = latestDocument.generatedMetadata;
+        },
         writeDatabase: async tx => {
           row = await tx.project.contentNodes.upsertContentNode({
             id: node.id,
@@ -590,7 +715,7 @@ export const saveMarkdownContent = async (
               node_id: node.id,
               document_type_id: nextDocumentTypeId ?? null,
               values: effectiveMetadata,
-              generated_metadata: nextGeneratedMetadata,
+              generated_metadata: nextGeneratedMetadata(),
               updated_at: timestamp
             });
             await tx.document.replaceDocumentLinks(ws, node.id, resolvedMetadata.links);
@@ -612,6 +737,17 @@ export const saveMarkdownContent = async (
               now: timestamp
             });
           }
+          return {
+            ...toApiProjectFile(row),
+            revision: markdownRevisionToken(
+              row,
+              revision.revision_number,
+              body,
+              nextDocumentTypeId,
+              effectiveMetadata
+            ),
+            metadata: effectiveMetadata
+          };
         },
         afterCommit: [
           {
@@ -646,8 +782,7 @@ export const saveMarkdownContent = async (
           }
         ]
       });
-      return toApiProjectFile(row);
-    }
+    })
   });
 };
 
@@ -656,6 +791,7 @@ export const migrateMarkdownContent = async (
   storage: StorageAdapter,
   workspace: string,
   nodeId: string,
+  baseRevision: string,
   body: string,
   name: string | undefined,
   documentTypeId: string | null,
@@ -663,12 +799,13 @@ export const migrateMarkdownContent = async (
   event: AuthenticatedEvent,
   changeKind: 'minor' | 'major' = 'major',
   initiationFieldValues?: Record<string, unknown>
-): Promise<ProjectFile> =>
+): Promise<MarkdownSaveResponse> =>
   saveMarkdownContent(
     db,
     storage,
     workspace,
     nodeId,
+    baseRevision,
     body,
     name,
     documentTypeId,
@@ -780,9 +917,12 @@ export const restoreMarkdownRevision = async (
     scope: { kind: 'workspace', workspace: workspace },
     fallback: 'Failed to restore markdown revision',
     dbErrorMessages: projectDbErrorMessages,
-    operation: async ({ ws, authCtx }) => {
+    operation: reserveMarkdownNode(nodeId, async ({ ws, authCtx }, write) => {
       const node = await db.project.contentNodes.getAnyContentNodeById(ws, nodeId);
-      httpAssert.present(node, { status: 404, message: `Markdown document '${nodeId}' not found` });
+      httpAssert.present(node, {
+        status: 404,
+        message: `Markdown document '${nodeId}' not found`
+      });
       httpAssert.true(isMarkdownNode(node), {
         status: 400,
         message: 'Node is not a markdown document'
@@ -793,7 +933,10 @@ export const restoreMarkdownRevision = async (
         node.id,
         revisionId
       );
-      httpAssert.present(revision, { status: 404, message: `Revision '${revisionId}' not found` });
+      httpAssert.present(revision, {
+        status: 404,
+        message: `Revision '${revisionId}' not found`
+      });
       const currentDocument = await getDocumentState(db, ws, node);
       const restoredType = revision.document_type_id
         ? await db.document.getDocumentType(ws, revision.document_type_id)
@@ -815,13 +958,20 @@ export const restoreMarkdownRevision = async (
       const content = Buffer.from(JSON.stringify({ body: revision.body }), 'utf8');
       const timestamp = new Date();
       const nextName = revision.title?.trim() ? revision.title.trim() : node.name;
-      const previousContent = await storage.read(ws, resolved.storageId, node.id);
+      const previousBody = readMarkdownBody(await storage.read(ws, resolved.storageId, node.id));
+      const baseRevision = await currentMarkdownRevisionToken(
+        db,
+        ws,
+        node,
+        previousBody,
+        currentDocument
+      );
       const effectiveChange =
-        readMarkdownBody(previousContent) !== revision.body ||
+        previousBody !== revision.body ||
         !metadataEquals(currentDocument.metadata, resolvedMetadata.values);
       let row!: ContentNodeDbResult;
       let restoredRevision: MarkdownRevisionDbResult | undefined;
-      await coordinateContentWrite({
+      await write({
         db,
         storage,
         operation: 'restore-markdown',
@@ -836,6 +986,16 @@ export const restoreMarkdownRevision = async (
             content
           }
         ],
+        beforePublish: async tx => {
+          await checkMarkdownRevisionBeforePublish(
+            tx,
+            storage,
+            ws,
+            node,
+            resolved.storageId,
+            baseRevision
+          );
+        },
         writeDatabase: async tx => {
           row = await tx.project.contentNodes.upsertContentNode({
             id: node.id,
@@ -936,6 +1096,6 @@ export const restoreMarkdownRevision = async (
         ]
       });
       return toApiProjectFile(row);
-    }
+    })
   });
 };

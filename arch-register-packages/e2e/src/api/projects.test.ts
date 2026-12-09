@@ -1,6 +1,7 @@
 import { test, expect, createTestORPCClient, createApiTest } from '../helpers/fixtures';
 import { seedCatalogEntities, seedIds } from '../helpers/seedHelper';
 import type { TestORPCClient } from '../helpers/orpcTestClient';
+import { MARKDOWN_REVISION_CONFLICT } from '@arch-register/api-types/projectMarkdownContract';
 import { DIAGRAM_REVISION_CONFLICT } from '@arch-register/api-types/projectContentContract';
 import { createAutoSaveWriter } from '@arch-register/server/domain/collaboration/autoSaveWriter';
 import { createStorage } from '@arch-register/server/storage/storage';
@@ -34,6 +35,11 @@ const createProject = async (
     body: body as Parameters<typeof orpc.projects.create>[0]['body']
   });
 
+const getMarkdownRevision = async (
+  orpc: TestORPCClient,
+  params: Parameters<TestORPCClient['projects']['getMarkdownContent']>[0]['params']
+) => (await orpc.projects.getMarkdownContent({ params })).revision;
+
 const uploadMarkdownAttachment = async (
   baseUrl: string,
   auth: string,
@@ -55,6 +61,96 @@ const uploadMarkdownAttachment = async (
   expect(response.ok).toBe(true);
   return response.json();
 };
+
+test('serializes competing wiki saves and type migrations based on the same revision', async ({
+  orpc,
+  server,
+  auth
+}) => {
+  const workspace = 'default';
+  const file = await orpc.projects.createWorkspaceMarkdown({
+    params: { workspace },
+    body: { name: 'Concurrent wiki saves' }
+  });
+  const params = { workspace, nodeId: file.id };
+  const read = () => orpc.projects.getMarkdownContent({ params });
+  const history = () => orpc.projects.listMarkdownRevisions({ params });
+  const conflict = { status: 409, data: { reason: MARKDOWN_REVISION_CONFLICT } };
+  const initial = await read();
+  expect(await history()).toEqual([]);
+  const url = `${server.baseUrl}/api/application/v1/${workspace}/markdown/${file.id}`;
+
+  for (const [method, suffix, body] of [
+    ['PUT', '', { body: 'Missing revision' }],
+    ['POST', '/migrate', { body: 'Missing revision', document_type_id: null, metadata: {} }]
+  ] as const) {
+    const response = await fetch(url + suffix, {
+      method,
+      headers: { Authorization: auth, 'content-type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    expect(response.status).toBe(400);
+  }
+
+  const save = (base_revision: string, body: string) =>
+    orpc.projects.saveMarkdownContent({ params, body: { base_revision, body } });
+  const competing = await Promise.allSettled([
+    save(initial.revision, 'First draft'),
+    save(initial.revision, 'Second draft')
+  ]);
+  expect(competing.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+  expect(competing.find(result => result.status === 'rejected')).toMatchObject({
+    reason: conflict
+  });
+  const first = await read();
+  expect(await history()).toMatchObject([{ revision_number: 1 }]);
+  expect(first.revision).not.toBe(initial.revision);
+  expect(competing.find(result => result.status === 'fulfilled')).toMatchObject({
+    value: { revision: first.revision }
+  });
+
+  const type = await orpc.documents.documentTypes.create({
+    params: { workspace },
+    body: {
+      name: 'Wiki concurrency type',
+      fields: [
+        { id: 'notes', name: 'Notes', type: 'text', requirement: 'optional', retired: false }
+      ]
+    }
+  });
+  const migrate = (base_revision: string) =>
+    orpc.projects.migrateMarkdownContent({
+      params,
+      body: {
+        base_revision,
+        body: first.body,
+        document_type_id: type.id,
+        metadata: { notes: 'Saved notes' }
+      }
+    });
+  await expect(migrate(initial.revision)).rejects.toMatchObject(conflict);
+  const migrated = await migrate(first.revision);
+  await expect(save(first.revision, 'Stale after migration')).rejects.toMatchObject(conflict);
+  const typed = await read();
+  expect(typed).toMatchObject({
+    revision: migrated.revision,
+    body: first.body,
+    metadata: { notes: 'Saved notes' }
+  });
+  expect(await history()).toHaveLength(2);
+
+  const metadataOnly = await orpc.projects.saveMarkdownContent({
+    params,
+    body: { base_revision: typed.revision, body: typed.body, metadata: { notes: 'New notes' } }
+  });
+  await expect(migrate(typed.revision)).rejects.toMatchObject(conflict);
+  expect(await read()).toMatchObject({
+    revision: metadataOnly.revision,
+    body: typed.body,
+    metadata: { notes: 'New notes' }
+  });
+  expect(await history()).toHaveLength(3);
+});
 
 entityTest.for(['workspace', 'project', 'entity'] as const)(
   'reverts %s diagrams only at the expected saved revision',
@@ -425,7 +521,14 @@ test.describe('project routes', () => {
 
     const saved = await orpc.projects.saveMarkdownContent({
       params: { workspace: 'default', nodeId: markdownResult.id },
-      body: { body: '# Architecture Decision\n\nDetails', name: 'Architecture Decision' }
+      body: {
+        base_revision: await getMarkdownRevision(orpc, {
+          workspace: 'default',
+          nodeId: markdownResult.id
+        }),
+        body: '# Architecture Decision\n\nDetails',
+        name: 'Architecture Decision'
+      }
     });
 
     expect(saved).toMatchObject({
@@ -437,7 +540,13 @@ test.describe('project routes', () => {
 
     const savedWithoutHeading = await orpc.projects.saveMarkdownContent({
       params: { workspace: 'default', nodeId: markdownResult.id },
-      body: { body: 'No heading anymore' }
+      body: {
+        base_revision: await getMarkdownRevision(orpc, {
+          workspace: 'default',
+          nodeId: markdownResult.id
+        }),
+        body: 'No heading anymore'
+      }
     });
 
     expect(savedWithoutHeading).toMatchObject({
@@ -494,13 +603,26 @@ test.describe('project routes', () => {
     await expect(
       orpc.projects.saveMarkdownContent({
         params: { workspace: 'default', nodeId: document.id },
-        body: { body: '# Draft', document_type_id: firstType.id, metadata: { status: 'proposed' } }
+        body: {
+          base_revision: await getMarkdownRevision(orpc, {
+            workspace: 'default',
+            nodeId: document.id
+          }),
+          body: '# Draft',
+          document_type_id: firstType.id,
+          metadata: { status: 'proposed' }
+        }
       })
     ).rejects.toThrow('explicit migration');
 
     await orpc.projects.migrateMarkdownContent({
       params: { workspace: 'default', nodeId: document.id },
       body: {
+        base_revision: await getMarkdownRevision(orpc, {
+          workspace: 'default',
+          nodeId: document.id
+        }),
+
         body: '# Draft',
         name: 'Draft',
         document_type_id: firstType.id,
@@ -512,6 +634,11 @@ test.describe('project routes', () => {
       orpc.projects.migrateMarkdownContent({
         params: { workspace: 'default', nodeId: document.id },
         body: {
+          base_revision: await getMarkdownRevision(orpc, {
+            workspace: 'default',
+            nodeId: document.id
+          }),
+
           body: '# Decision',
           document_type_id: secondType.id,
           metadata: { status: 'proposed' }
@@ -522,6 +649,11 @@ test.describe('project routes', () => {
     await orpc.projects.migrateMarkdownContent({
       params: { workspace: 'default', nodeId: document.id },
       body: {
+        base_revision: await getMarkdownRevision(orpc, {
+          workspace: 'default',
+          nodeId: document.id
+        }),
+
         body: '# Decision',
         name: 'Decision',
         document_type_id: secondType.id,
@@ -532,13 +664,30 @@ test.describe('project routes', () => {
     await expect(
       orpc.projects.migrateMarkdownContent({
         params: { workspace: 'default', nodeId: document.id },
-        body: { body: '# Untyped', document_type_id: null, metadata: { decision: 'Approved' } }
+        body: {
+          base_revision: await getMarkdownRevision(orpc, {
+            workspace: 'default',
+            nodeId: document.id
+          }),
+          body: '# Untyped',
+          document_type_id: null,
+          metadata: { decision: 'Approved' }
+        }
       })
     ).rejects.toThrow('Remove all metadata');
 
     await orpc.projects.migrateMarkdownContent({
       params: { workspace: 'default', nodeId: document.id },
-      body: { body: '# Untyped', name: 'Untyped', document_type_id: null, metadata: {} }
+      body: {
+        base_revision: await getMarkdownRevision(orpc, {
+          workspace: 'default',
+          nodeId: document.id
+        }),
+        body: '# Untyped',
+        name: 'Untyped',
+        document_type_id: null,
+        metadata: {}
+      }
     });
 
     const revisions = await orpc.projects.listMarkdownRevisions({
@@ -596,6 +745,11 @@ test.describe('project routes', () => {
     await orpc.projects.migrateMarkdownContent({
       params: { workspace: 'default', nodeId: document.id },
       body: {
+        base_revision: await getMarkdownRevision(orpc, {
+          workspace: 'default',
+          nodeId: document.id
+        }),
+
         body: '# Draft',
         document_type_id: type.id,
         metadata: { status: 'draft' }
@@ -606,6 +760,11 @@ test.describe('project routes', () => {
       orpc.projects.saveMarkdownContent({
         params: { workspace: 'default', nodeId: document.id },
         body: {
+          base_revision: await getMarkdownRevision(orpc, {
+            workspace: 'default',
+            nodeId: document.id
+          }),
+
           body: '# Draft',
           document_type_id: type.id,
           metadata: { status: 'draft', orphaned: 'value' }
@@ -615,7 +774,15 @@ test.describe('project routes', () => {
 
     await orpc.projects.saveMarkdownContent({
       params: { workspace: 'default', nodeId: document.id },
-      body: { body: '# Draft', document_type_id: type.id, metadata: { status: 'draft' } }
+      body: {
+        base_revision: await getMarkdownRevision(orpc, {
+          workspace: 'default',
+          nodeId: document.id
+        }),
+        body: '# Draft',
+        document_type_id: type.id,
+        metadata: { status: 'draft' }
+      }
     });
     const revisions = await orpc.projects.listMarkdownRevisions({
       params: { workspace: 'default', nodeId: document.id }
@@ -663,7 +830,15 @@ test.describe('project routes', () => {
     });
     await orpc.projects.migrateMarkdownContent({
       params: { workspace: 'default', nodeId: document.id },
-      body: { body: '# Old', document_type_id: type.id, metadata: {} }
+      body: {
+        base_revision: await getMarkdownRevision(orpc, {
+          workspace: 'default',
+          nodeId: document.id
+        }),
+        body: '# Old',
+        document_type_id: type.id,
+        metadata: {}
+      }
     });
     const revisions = await orpc.projects.listMarkdownRevisions({
       params: { workspace: 'default', nodeId: document.id }
@@ -698,11 +873,25 @@ test.describe('project routes', () => {
 
     await orpc.projects.saveMarkdownContent({
       params: { workspace: 'default', nodeId: markdownResult.id },
-      body: { body: '# First title\n\nFirst body', name: 'First title' }
+      body: {
+        base_revision: await getMarkdownRevision(orpc, {
+          workspace: 'default',
+          nodeId: markdownResult.id
+        }),
+        body: '# First title\n\nFirst body',
+        name: 'First title'
+      }
     });
     await orpc.projects.saveMarkdownContent({
       params: { workspace: 'default', nodeId: markdownResult.id },
-      body: { body: '# Second title\n\nSecond body', name: 'Second title' }
+      body: {
+        base_revision: await getMarkdownRevision(orpc, {
+          workspace: 'default',
+          nodeId: markdownResult.id
+        }),
+        body: '# Second title\n\nSecond body',
+        name: 'Second title'
+      }
     });
 
     const revisions = await orpc.projects.listMarkdownRevisions({
@@ -757,11 +946,25 @@ test.describe('project routes', () => {
 
     await orpc.projects.saveMarkdownContent({
       params: { workspace: 'default', nodeId: markdownResult.id },
-      body: { body: '# Workspace title\n\nAlpha', name: 'Workspace title' }
+      body: {
+        base_revision: await getMarkdownRevision(orpc, {
+          workspace: 'default',
+          nodeId: markdownResult.id
+        }),
+        body: '# Workspace title\n\nAlpha',
+        name: 'Workspace title'
+      }
     });
     await orpc.projects.saveMarkdownContent({
       params: { workspace: 'default', nodeId: markdownResult.id },
-      body: { body: '# Workspace title\n\nBeta', name: 'Workspace title' }
+      body: {
+        base_revision: await getMarkdownRevision(orpc, {
+          workspace: 'default',
+          nodeId: markdownResult.id
+        }),
+        body: '# Workspace title\n\nBeta',
+        name: 'Workspace title'
+      }
     });
 
     const revisions = await orpc.projects.listMarkdownRevisions({
@@ -900,11 +1103,25 @@ entityTest.describe('entity content routes', () => {
 
     await orpc.projects.saveMarkdownContent({
       params: { workspace: 'default', nodeId: markdownResult.id },
-      body: { body: '# Entity title\n\nOne', name: 'Entity title' }
+      body: {
+        base_revision: await getMarkdownRevision(orpc, {
+          workspace: 'default',
+          nodeId: markdownResult.id
+        }),
+        body: '# Entity title\n\nOne',
+        name: 'Entity title'
+      }
     });
     await orpc.projects.saveMarkdownContent({
       params: { workspace: 'default', nodeId: markdownResult.id },
-      body: { body: '# Entity title\n\nTwo', name: 'Entity title' }
+      body: {
+        base_revision: await getMarkdownRevision(orpc, {
+          workspace: 'default',
+          nodeId: markdownResult.id
+        }),
+        body: '# Entity title\n\nTwo',
+        name: 'Entity title'
+      }
     });
 
     const revisions = await orpc.projects.listMarkdownRevisions({

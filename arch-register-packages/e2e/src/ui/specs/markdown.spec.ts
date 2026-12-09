@@ -4,11 +4,18 @@ import type { DocumentType } from '@arch-register/api-types/documentContract';
 import type { MarkdownContent } from '@arch-register/api-types/projectMarkdownContract';
 import type { ProjectFile } from '@arch-register/api-types/projectContentContract';
 import { test } from '../fixtures';
+import { LoginPage } from '../pages/LoginPage';
 import { customerApiEntity } from '../support/entities';
 import { portalRedesignProject } from '../support/projects';
 import { defaultWorkspace } from '../support/workspaces';
 
 const WIKI_HOME_ID = '00000000-0000-0000-0031-000000000006';
+
+const readMarkdown = async (page: Page, url: string): Promise<MarkdownContent> => {
+  const response = await page.request.get(url);
+  await expect(response).toBeOK();
+  return await response.json();
+};
 
 const insertDiagram = async (page: Page, afterText: string, name: string, caption: string) => {
   const editor = page.locator('[data-slate-editor="true"]');
@@ -77,7 +84,11 @@ test.describe('markdown editor', () => {
       await expect(created).toBeOK();
       const { id } = (await created.json()) as ProjectFile;
       const markdownUrl = `${api}/markdown/${id}`;
-      await expect(await page.request.put(markdownUrl, { data: { body } })).toBeOK();
+      await expect(
+        await page.request.put(markdownUrl, {
+          data: { body, base_revision: (await readMarkdown(page, markdownUrl)).revision }
+        })
+      ).toBeOK();
 
       await page.goto(
         `/${workspace}${wikiPath}/${folder}/${encodeURIComponent(originalName)}?mode=preview#section`
@@ -158,7 +169,12 @@ test.describe('markdown editor', () => {
     const caption = 'Diagram to open';
     await expect(
       await page.request.post(`${api}/markdown/${nodeId}/migrate`, {
-        data: { body: savedBody, document_type_id: documentTypeId, metadata: { notes: savedNotes } }
+        data: {
+          base_revision: (await readMarkdown(page, `${api}/markdown/${nodeId}`)).revision,
+          body: savedBody,
+          document_type_id: documentTypeId,
+          metadata: { notes: savedNotes }
+        }
       })
     ).toBeOK();
 
@@ -228,7 +244,14 @@ test.describe('markdown editor', () => {
       const originalText = 'Original text.';
       const submittedText = `${originalText} First edit.`;
       const laterText = `${submittedText} Later edit.`;
-      await expect(await page.request.put(markdownUrl, { data: { body: originalText } })).toBeOK();
+      await expect(
+        await page.request.put(markdownUrl, {
+          data: {
+            body: originalText,
+            base_revision: (await readMarkdown(page, markdownUrl)).revision
+          }
+        })
+      ).toBeOK();
 
       const firstSave = Promise.withResolvers<{ body: string; ok: boolean }>();
       const releaseResponse = Promise.withResolvers<void>();
@@ -298,6 +321,86 @@ test.describe('markdown editor', () => {
     });
   }
 
+  test('preserves a conflicting wiki draft and saves it after review', async ({
+    page,
+    browser
+  }) => {
+    const workspace = defaultWorkspace.slug;
+    const api = `/api/application/v1/${workspace}`;
+    const type = await page.request.post(`${api}/document-types`, {
+      data: {
+        name: `Wiki conflict type ${randomUUID()}`,
+        fields: [{ id: 'notes', name: 'Notes', type: 'text', requirement: 'optional' }]
+      }
+    });
+    await expect(type).toBeOK();
+    const { id: documentTypeId } = (await type.json()) as DocumentType;
+    const created = await page.request.post(`${api}/markdown`, {
+      data: {
+        scope: 'workspace',
+        name: `Wiki conflict ${randomUUID()}`,
+        body: 'Original body',
+        document_type_id: documentTypeId,
+        metadata: { notes: 'Original notes' }
+      }
+    });
+    await expect(created).toBeOK();
+    const { id } = (await created.json()) as ProjectFile;
+    const url = new URL(`/${workspace}/content/wiki/${id}`, page.url()).href;
+    const markdownUrl = `${api}/markdown/${id}`;
+    const otherContext = await browser.newContext({ baseURL: new URL(url).origin });
+    try {
+      const other = await otherContext.newPage();
+      const login = new LoginPage(other);
+      await login.goto();
+      await login.signInAsSeededUser();
+      await expect(other.getByRole('button', { name: 'Account menu' })).toBeVisible();
+
+      const edit = async (target: Page, body: string, notes: string) => {
+        await target.goto(url);
+        await target.getByRole('button', { name: 'Edit', exact: true }).click();
+        await target.getByRole('button', { name: 'Raw', exact: true }).click();
+        const editor = target.getByPlaceholder('Start writing in Markdown…');
+        await editor.fill(body);
+        const properties = target.getByRole('button', { name: /^Properties/ });
+        const field = properties.locator('..').getByRole('textbox');
+        await expect(field).toHaveValue('Original notes');
+        await field.fill(notes);
+        return { editor, field };
+      };
+      await edit(page, 'First saved body', 'First saved notes');
+      const draft = await edit(other, 'Second draft body', 'Second draft notes');
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(page.getByText('All changes saved', { exact: true })).toBeVisible();
+
+      const save = other.getByRole('button', { name: 'Save & Close', exact: true });
+      await save.click();
+      const conflict = other.getByRole('region', { name: 'Save conflict' });
+      await expect(conflict).toBeVisible();
+      await expect(save).toBeDisabled();
+      await expect(draft.editor).toHaveValue('Second draft body');
+      await expect(draft.field).toHaveValue('Second draft notes');
+      expect(await readMarkdown(page, markdownUrl)).toMatchObject({
+        body: 'First saved body',
+        metadata: { notes: 'First saved notes' }
+      });
+
+      await conflict.getByRole('button', { name: 'Compare with latest' }).click();
+      await expect(conflict.getByText('First saved notes', { exact: true })).toBeVisible();
+      await expect(conflict.getByText('Second draft notes', { exact: true })).toBeVisible();
+      await draft.editor.fill('First saved body\n\nSecond draft body');
+      await conflict.getByRole('button', { name: 'Use reviewed draft' }).click();
+      await save.click();
+      await expect(other).toHaveURL(/mode=preview/);
+      expect(await readMarkdown(page, markdownUrl)).toMatchObject({
+        body: 'First saved body\n\nSecond draft body',
+        metadata: { notes: 'Second draft notes' }
+      });
+    } finally {
+      await otherContext.close();
+    }
+  });
+
   test('removes a discarded diagram attachment after returning from the diagram editor', async ({
     page
   }) => {
@@ -310,13 +413,15 @@ test.describe('markdown editor', () => {
     const { id: nodeId } = (await created.json()) as ProjectFile;
     const markdownUrl = `${api}/markdown/${nodeId}`;
     const originalText = 'Original wiki content.';
-    await expect(await page.request.put(markdownUrl, { data: { body: originalText } })).toBeOK();
-    const readMarkdown = async () => {
-      const response = await page.request.get(markdownUrl);
-      await expect(response).toBeOK();
-      return (await response.json()) as MarkdownContent;
-    };
-    const saved = await readMarkdown();
+    await expect(
+      await page.request.put(markdownUrl, {
+        data: {
+          body: originalText,
+          base_revision: (await readMarkdown(page, markdownUrl)).revision
+        }
+      })
+    ).toBeOK();
+    const saved = await readMarkdown(page, markdownUrl);
     const diagramName = 'Unsaved diagram';
     const caption = 'Diagram to discard';
 
@@ -325,7 +430,7 @@ test.describe('markdown editor', () => {
     await expect(page).toHaveURL(/diagramSessionId=/);
     const editorUrl = page.url();
     await insertDiagram(page, originalText, diagramName, caption);
-    const withAttachment = await readMarkdown();
+    const withAttachment = await readMarkdown(page, markdownUrl);
     expect(withAttachment.body).toBe(saved.body);
     expect(withAttachment.attachments).toEqual([
       expect.objectContaining({ name: diagramName, type: 'diagram' })
@@ -352,7 +457,7 @@ test.describe('markdown editor', () => {
     ).toBeVisible();
     await discard.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(page).toHaveURL(/mode=preview/);
-    const afterDiscard = await readMarkdown();
+    const afterDiscard = await readMarkdown(page, markdownUrl);
     expect(afterDiscard.body).toBe(saved.body);
     expect(afterDiscard.attachments).toEqual(saved.attachments);
     expect((await page.request.get(`${api}/files/${diagramId}`)).status()).toBe(404);

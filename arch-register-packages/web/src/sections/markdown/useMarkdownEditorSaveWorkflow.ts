@@ -1,5 +1,8 @@
 import { useCallback, useRef, useState } from 'react';
-import type { MarkdownContent } from '@arch-register/api-types/projectMarkdownContract';
+import {
+  MARKDOWN_REVISION_CONFLICT,
+  type MarkdownContent
+} from '@arch-register/api-types/projectMarkdownContract';
 import {
   useMigrateMarkdownContent,
   useSaveMarkdownContent,
@@ -11,7 +14,8 @@ import type { useMarkdownEditorDocumentState } from './useMarkdownEditorDocument
 import type { useMarkdownEditorTransitions } from './useMarkdownEditorTransitions';
 import type { useMarkdownCloseFlow } from './useMarkdownCloseFlow';
 import type { MarkdownSaveIntent } from './MarkdownChangeImpactDialog';
-import { getErrorMessage } from '../../lib/http';
+import { ApiError, getErrorMessage } from '../../lib/http';
+import { orpcClient } from '../../lib/orpcClient';
 
 type MarkdownEditorDocument = ReturnType<typeof useMarkdownEditorDocumentState>;
 type MarkdownEditorTransitions = ReturnType<typeof useMarkdownEditorTransitions>;
@@ -31,7 +35,6 @@ export type MarkdownEditorSaveWorkflowOptions = {
     contentScope: ContentScope;
     draftFolder?: string;
   };
-  data: MarkdownContent | undefined;
   document: MarkdownEditorDocument;
   diagram: MarkdownEditorDiagramSaveState;
   close: MarkdownEditorCloseFlow;
@@ -89,7 +92,6 @@ export const decideSaveAndCloseAction = (params: {
 
 export const useMarkdownEditorSaveWorkflow = ({
   context,
-  data,
   document,
   diagram,
   close,
@@ -107,10 +109,56 @@ export const useMarkdownEditorSaveWorkflow = ({
   const [isSavingExisting, setIsSavingExisting] = useState(false);
   const savingExistingRef = useRef(false);
 
-  const saveExistingDocument = useCallback(
-    async (kind: 'minor' | 'major') => {
-      const currentDocumentTypeId = data?.document_type_id ?? null;
+  const [existingSaveError, setExistingSaveError] = useState<{ key: string; message: string }>();
+  const [conflict, setConflict] = useState<{
+    key: string;
+    version: number;
+    latest?: MarkdownContent;
+    loading?: boolean;
+    error?: string;
+  }>();
+  const documentKey = `${context.workspaceSlug}/${context.nodeId}`;
+  const currentConflict =
+    conflict?.key === documentKey && document.isCurrentSubmission(conflict.version)
+      ? conflict
+      : undefined;
+
+  const compareWithLatest = useCallback(async () => {
+    if (!currentConflict || currentConflict.loading) return;
+    const version = document.version;
+    setConflict({ key: documentKey, version, loading: true });
+    try {
+      const latest = await orpcClient.projects.getMarkdownContent({
+        params: { workspace: context.workspaceSlug, nodeId: context.nodeId }
+      });
+      if (document.isCurrentSubmission(version)) setConflict({ key: documentKey, version, latest });
+    } catch (error) {
+      if (document.isCurrentSubmission(version)) {
+        setConflict({
+          key: documentKey,
+          version,
+          error: getErrorMessage(error, 'Unable to load the latest version')
+        });
+      }
+    }
+  }, [context.nodeId, context.workspaceSlug, currentConflict, document, documentKey]);
+
+  const acceptReviewedDraft = useCallback(() => {
+    const latest = currentConflict?.latest;
+    if (!latest) return;
+    document.adoptReviewedBase({
+      revision: latest.revision,
+      documentTypeId: latest.document_type_id
+    });
+    setConflict(undefined);
+  }, [currentConflict, document]);
+
+  const completeExistingSave = useCallback(
+    async (kind: 'minor' | 'major', closeAfterSave: boolean) => {
+      if (savingExistingRef.current || currentConflict || !document.base) return;
+      const submittedVersion = document.version;
       const input = {
+        base_revision: document.base.revision,
         body: document.body,
         name: document.headingTitle ?? undefined,
         document_type_id: document.documentTypeId,
@@ -118,25 +166,22 @@ export const useMarkdownEditorSaveWorkflow = ({
         change_kind: kind,
         initiation_fields: initiationFieldValues
       };
-
-      if (needsMigration(document.documentTypeId, currentDocumentTypeId)) {
-        await migrateMutation.mutateAsync(input);
-      } else {
-        await saveMutation.mutateAsync(input);
-      }
-    },
-    [data?.document_type_id, document, initiationFieldValues, migrateMutation, saveMutation]
-  );
-
-  const completeExistingSave = useCallback(
-    async (kind: 'minor' | 'major', closeAfterSave: boolean) => {
-      if (savingExistingRef.current) return;
-      const submittedVersion = document.version;
       savingExistingRef.current = true;
       setIsSavingExisting(true);
+      setExistingSaveError(undefined);
       try {
-        await saveExistingDocument(kind);
-        if (!document.acknowledgeSave(submittedVersion)) return;
+        const saved = needsMigration(document.documentTypeId, document.base.documentTypeId)
+          ? await migrateMutation.mutateAsync(input)
+          : await saveMutation.mutateAsync(input);
+        if (
+          !document.acknowledgeSave(
+            submittedVersion,
+            { revision: saved.revision, documentTypeId: input.document_type_id },
+            input.metadata,
+            saved.metadata
+          )
+        )
+          return;
         setAttemptedSave(false);
 
         close.clearCloseSummary();
@@ -145,12 +190,36 @@ export const useMarkdownEditorSaveWorkflow = ({
         } else {
           diagram.rotateDiagramSession();
         }
+      } catch (error) {
+        if (!document.isCurrentSubmission(submittedVersion)) return;
+        if (
+          error instanceof ApiError &&
+          error.status === 409 &&
+          (error.data as { reason?: unknown } | undefined)?.reason === MARKDOWN_REVISION_CONFLICT
+        ) {
+          setConflict({ key: documentKey, version: submittedVersion });
+        } else {
+          setExistingSaveError({
+            key: documentKey,
+            message: getErrorMessage(error, 'Unable to save document')
+          });
+        }
       } finally {
         savingExistingRef.current = false;
         setIsSavingExisting(false);
       }
     },
-    [close, diagram, document, saveExistingDocument, transitions]
+    [
+      close,
+      currentConflict,
+      diagram,
+      document,
+      documentKey,
+      initiationFieldValues,
+      migrateMutation,
+      saveMutation,
+      transitions
+    ]
   );
 
   const validateExistingSave = useCallback(() => {
@@ -290,6 +359,11 @@ export const useMarkdownEditorSaveWorkflow = ({
     hasUnsavedChanges: document.dirty || diagram.hasPendingDiagramChanges,
     attemptedSave,
     draftSaveError,
+    existingSaveError:
+      existingSaveError?.key === documentKey ? existingSaveError.message : undefined,
+    conflict: currentConflict,
+    compareWithLatest,
+    acceptReviewedDraft,
     onSave: handleSave,
     onSaveAndClose: handleSaveAndClose,
     onDraftClose: transitions.finalizeBack,

@@ -23,6 +23,7 @@ export const useSaveMarkdownContent = (scope: ContentScope, nodeId: string) => {
   const { workspaceId } = scope;
   return useMutation({
     mutationFn: ({
+      base_revision,
       body,
       name,
       document_type_id,
@@ -30,6 +31,7 @@ export const useSaveMarkdownContent = (scope: ContentScope, nodeId: string) => {
       change_kind,
       initiation_fields
     }: {
+      base_revision: string;
       body: string;
       name?: string;
       document_type_id?: string | null;
@@ -39,7 +41,15 @@ export const useSaveMarkdownContent = (scope: ContentScope, nodeId: string) => {
     }) =>
       orpcClient.projects.saveMarkdownContent({
         params: { workspace: workspaceId, nodeId },
-        body: { body, name, document_type_id, metadata, change_kind, initiation_fields }
+        body: {
+          base_revision,
+          body,
+          name,
+          document_type_id,
+          metadata,
+          change_kind,
+          initiation_fields
+        }
       }),
     onSuccess: () => invalidateMarkdownNode(queryClient, scope, nodeId)
   });
@@ -50,6 +60,7 @@ export const useMigrateMarkdownContent = (scope: ContentScope, nodeId: string) =
   const { workspaceId } = scope;
   return useMutation({
     mutationFn: (input: {
+      base_revision: string;
       body: string;
       name?: string;
       document_type_id: string | null;

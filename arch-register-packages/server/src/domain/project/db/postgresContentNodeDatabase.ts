@@ -88,11 +88,12 @@ export class PostgresContentNodeDatabase
     return row ? contentNodeMapper(row) : null;
   }
 
-  async getAnyContentNodeById(workspace: string, id: string) {
+  async getAnyContentNodeById(workspace: string, id: string, lock?: 'share' | 'update') {
     if (!isUuidLike(id)) return null;
     const [row] = await this.sql.unsafe<DatabaseRow[]>(
       `${CONTENT_NODE_SELECT_SQL}
-       WHERE cn.workspace = $1 AND cn.id = $2`,
+       WHERE cn.workspace = $1 AND cn.id = $2
+       ${lock === 'update' ? 'FOR UPDATE OF cn' : lock === 'share' ? 'FOR SHARE OF cn' : ''}`,
       [workspace, id]
     );
     return row ? contentNodeMapper(row) : null;

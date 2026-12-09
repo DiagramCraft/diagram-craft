@@ -158,7 +158,11 @@ export type ContentNodeDatabase = {
     projectId: string,
     id: string
   ): Promise<ContentNodeDbResult | null>;
-  getAnyContentNodeById(ws: string, id: string): Promise<ContentNodeDbResult | null>;
+  getAnyContentNodeById(
+    ws: string,
+    id: string,
+    lock?: 'share' | 'update'
+  ): Promise<ContentNodeDbResult | null>;
   updateContentNodeSizeById(
     ws: string,
     projectId: string,

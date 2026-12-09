@@ -21,8 +21,18 @@ describe('createInitialDocumentState', () => {
 });
 
 describe('reduceDocumentState', () => {
+  const base = { revision: 'first', documentTypeId: 'type-1' };
+  const savedBase = { ...base, revision: 'second' };
+  const acknowledge = (version: number) => ({
+    type: 'acknowledge-save' as const,
+    version,
+    base: savedBase,
+    submittedMetadata: { owner: 'Architecture' },
+    savedMetadata: { owner: 'Architecture' }
+  });
   const hydrated = reduceDocumentState(emptyDocumentState(), {
     type: 'hydrate',
+    base,
     body: 'Saved body',
     documentTypeId: 'type-1',
     metadata: { owner: 'Architecture' },
@@ -32,6 +42,7 @@ describe('reduceDocumentState', () => {
 
   it('hydrate replaces the whole state, including dirty', () => {
     expect(hydrated).toEqual({
+      base,
       body: 'Saved body',
       documentTypeId: 'type-1',
       metadata: { owner: 'Architecture' },
@@ -107,8 +118,9 @@ describe('reduceDocumentState', () => {
       body: 'Submitted body',
       version: 1
     });
-    expect(reduceDocumentState(dirty, { type: 'acknowledge-save', version: 1 })).toEqual({
+    expect(reduceDocumentState(dirty, acknowledge(1))).toEqual({
       ...dirty,
+      base: savedBase,
       dirty: false
     });
   });
@@ -125,12 +137,25 @@ describe('reduceDocumentState', () => {
     });
     const edited = reduceDocumentState(submitted, { ...action, version: 2 });
     expect(edited.dirty).toBe(true);
-    expect(reduceDocumentState(edited, { type: 'acknowledge-save', version: 1 })).toBe(edited);
+    expect(reduceDocumentState(edited, acknowledge(1))).toEqual({ ...edited, base: savedBase });
   });
 
-  it('ignores a save acknowledgement from before a reset', () => {
+  it('ignores a save acknowledgement after a reset', () => {
     const reset = reduceDocumentState(hydrated, { type: 'reset', version: 1 });
-    expect(reduceDocumentState(reset, { type: 'acknowledge-save', version: 0 })).toBe(reset);
+    expect(reduceDocumentState(reset, acknowledge(0))).toBe(reset);
+  });
+
+  it('adopts the reviewed base without replacing the draft', () => {
+    const draft = reduceDocumentState(hydrated, {
+      type: 'set-body',
+      body: 'Local body',
+      version: 1
+    });
+    const newBase = { revision: 'reviewed', documentTypeId: 'type-2' };
+    expect(reduceDocumentState(draft, { type: 'use-reviewed-draft', base: newBase })).toEqual({
+      ...draft,
+      base: newBase
+    });
   });
 
   it('ignores a background refresh queued after a local edit', () => {
