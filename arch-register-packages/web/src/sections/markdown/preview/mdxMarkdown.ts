@@ -117,25 +117,22 @@ class MdxComponentWrapperBlockHandler implements BlockParser {
     const spec = definition.mdx;
     if (spec.mode !== 'block' || (!spec.acceptsChildren && !spec.acceptsRichContent)) return false;
 
-    stream.consume();
-
     const closeRe = jsxCloseRe(name);
     const innerLines: string[] = [];
-    let foundClose = false;
-    while (!stream.peek().isEOS()) {
-      if (stream.peek().match(closeRe)) {
-        foundClose = true;
+    for (let offset = 1; ; offset++) {
+      const { text } = stream.peek(offset);
+      if (typeof text !== 'string') {
+        // Consume only the unfinished opening tag so the rest is parsed normally.
+        stream.consume();
+        ast.push({ type: 'literal', value: parser.unescape(openLine) });
+        return true;
+      }
+      if (closeRe.test(text)) {
+        stream.consume(offset);
         break;
       }
-      innerLines.push(stream.consume().text ?? '');
+      innerLines.push(text);
     }
-
-    if (!foundClose) {
-      // Unclosed tag: degrade to literal text rather than hanging or dropping content.
-      ast.push({ type: 'literal', value: parser.unescape(openLine) });
-      return true;
-    }
-    stream.consume(); // consume the closing tag line
 
     const innerAst = parseMarkdownWithComponents(dedent(innerLines).join('\n'));
 

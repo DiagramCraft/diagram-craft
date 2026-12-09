@@ -123,11 +123,21 @@ describe('parseMarkdownWithComponents', () => {
     expect(ast.every(n => n.type !== 'component')).toBe(true);
   });
 
-  it('terminates without hanging on an unclosed Caption tag', () => {
+  it('preserves the component and paragraph after an unclosed Caption tag', () => {
     const ast = parseMarkdownWithComponents(
       '<Caption caption="Never closed">\n<DiagramEmbed id="d1" />\nsome more text'
     );
-    expect(ast.every(n => n.type !== 'component')).toBe(true);
+    expect(ast).toEqual([
+      { type: 'literal', value: '<Caption caption="Never closed">' },
+      {
+        type: 'component',
+        subtype: 'block',
+        name: 'DiagramEmbed',
+        props: { id: 'd1' },
+        source: '<DiagramEmbed id="d1" />'
+      },
+      { type: 'paragraph', children: [{ type: 'literal', value: 'some more text' }] }
+    ]);
   });
 
   it('still parses self-closing components correctly with the wrapper handler registered first', () => {
@@ -153,6 +163,23 @@ describe('parseMarkdownWithComponents', () => {
     expect(node.name).toBe('Callout');
     expect(node.props).toEqual({ variant: 'warning' });
     expect(node.children?.map(child => child.type)).toEqual(['paragraph', 'list']);
+  });
+
+  it('preserves Markdown after an unclosed Callout tag', () => {
+    const ast = parseMarkdownWithComponents(
+      '<Callout variant="warning">\nFirst paragraph\n\nSecond **paragraph**\n'
+    );
+    expect(ast).toEqual([
+      { type: 'literal', value: '<Callout variant="warning">' },
+      { type: 'paragraph', children: [{ type: 'literal', value: 'First paragraph' }] },
+      {
+        type: 'paragraph',
+        children: [
+          { type: 'literal', value: 'Second ' },
+          { type: 'strong', children: [{ type: 'literal', value: 'paragraph' }] }
+        ]
+      }
+    ]);
   });
 
   it('parses headings inside a Callout even when the serializer indents them', () => {
