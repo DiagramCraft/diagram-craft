@@ -31,7 +31,11 @@ export type MarkdownEditorDiagramLifecycle = {
   rotateDiagramSession: () => void;
   resetForNewDocument: () => void;
   loadDiagramContentByPath: (path: string) => Promise<unknown>;
-  saveDiagramContentByPath: (path: string, content: Record<string, unknown>) => Promise<void>;
+  revertDiagram: (
+    fileId: string,
+    content: Record<string, unknown>,
+    expectedRevision: string
+  ) => Promise<void>;
   refreshDiagramPreviewCaches: (diagramIds: string[]) => Promise<void>;
 };
 
@@ -138,7 +142,7 @@ export const useMarkdownEditorController = ({
     savedBody: context.data?.body ?? '',
     sessionId: diagram.sessionId,
     loadDiagramContentByPath: diagram.loadDiagramContentByPath,
-    saveDiagramContentByPath: diagram.saveDiagramContentByPath,
+    revertDiagram: diagram.revertDiagram,
     refreshDiagramPreviewCaches: diagram.refreshDiagramPreviewCaches,
     deleteAttachment: editorAttachments.deleteAttachment,
     loadUnreferencedDiagramAttachmentPaths:

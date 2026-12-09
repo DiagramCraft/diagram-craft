@@ -61,24 +61,14 @@ export const useMarkdownDiagramSessionTracking = (params: {
     [entityId, projectId, workspaceSlug]
   );
 
-  const saveDiagramContentByPath = useCallback(
-    async (path: string, content: Record<string, unknown>) => {
-      if (!projectId && !entityId) {
-        await orpcClient.projects.saveWorkspaceFile({
-          params: { workspace: workspaceSlug },
-          query: { path },
-          body: content
-        });
-        return;
-      }
-
-      await orpcClient.projects.saveFile({
-        params: { workspace: workspaceSlug, id: projectId ?? entityId ?? '' },
-        query: { path },
-        body: content
+  const revertDiagram = useCallback(
+    async (fileId: string, content: Record<string, unknown>, expectedRevision: string) => {
+      await orpcClient.projects.revertDiagramFile({
+        params: { workspace: workspaceSlug, fileId },
+        body: { expectedRevision, content }
       });
     },
-    [entityId, projectId, workspaceSlug]
+    [workspaceSlug]
   );
 
   const refreshDiagramPreviewCaches = useCallback(
@@ -100,7 +90,7 @@ export const useMarkdownDiagramSessionTracking = (params: {
     rotateDiagramSession,
     resetForNewDocument,
     loadDiagramContentByPath,
-    saveDiagramContentByPath,
+    revertDiagram,
     refreshDiagramPreviewCaches
   };
 };

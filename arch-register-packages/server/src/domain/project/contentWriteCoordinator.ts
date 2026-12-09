@@ -39,6 +39,7 @@ type ContentWriteOptions<T> = {
   scope: string;
   nodeIds: readonly string[];
   storageChanges?: readonly ContentStorageChange[];
+  beforeWrite?(): Promise<void>;
   writeDatabase(db: DatabaseAdapter): Promise<T>;
   afterCommit?: readonly ContentWriteStage[];
 };
@@ -132,7 +133,34 @@ const releaseLedger = async (
 
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+// Reserve all affected storage nodes before waiting so overlapping writes run in submission order.
+// The API and collaboration autosave share this coordinator in the application process.
+const pendingWrites = new Map<string, Promise<void>>();
+
 export const coordinateContentWrite = async <T>(options: ContentWriteOptions<T>): Promise<T> => {
+  // Database-only calls can run inside a parent write, such as a workspace import.
+  const keys = new Set(
+    options.storageChanges?.map(change => JSON.stringify([change.workspace, change.nodeId]))
+  );
+  if (keys.size === 0) return performContentWrite(options);
+
+  const predecessors = [...keys].map(key => pendingWrites.get(key));
+  const completion = Promise.withResolvers<void>();
+  for (const key of keys) pendingWrites.set(key, completion.promise);
+
+  try {
+    await Promise.all(predecessors);
+    return await performContentWrite(options);
+  } finally {
+    completion.resolve();
+    for (const key of keys) {
+      if (pendingWrites.get(key) === completion.promise) pendingWrites.delete(key);
+    }
+  }
+};
+
+const performContentWrite = async <T>(options: ContentWriteOptions<T>): Promise<T> => {
+  await options.beforeWrite?.();
   const operationId = randomUUID();
   const context = {
     operationId,

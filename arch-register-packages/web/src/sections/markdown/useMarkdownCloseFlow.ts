@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { DIAGRAM_REVISION_CONFLICT } from '@arch-register/api-types/projectContentContract';
+import { ApiError } from '../../lib/http';
 import {
   buildMarkdownCloseImpactSummary,
   getMarkdownDiagramSession,
@@ -16,7 +18,11 @@ export const useMarkdownCloseFlow = (params: {
   savedBody: string;
   sessionId: string;
   loadDiagramContentByPath: (path: string) => Promise<unknown>;
-  saveDiagramContentByPath: (path: string, content: Record<string, unknown>) => Promise<void>;
+  revertDiagram: (
+    fileId: string,
+    content: Record<string, unknown>,
+    expectedRevision: string
+  ) => Promise<void>;
   refreshDiagramPreviewCaches: (diagramIds: string[]) => Promise<void>;
   deleteAttachment: (path: string) => Promise<unknown>;
   loadUnreferencedDiagramAttachmentPaths: () => Promise<Map<string, string>>;
@@ -30,7 +36,7 @@ export const useMarkdownCloseFlow = (params: {
     savedBody,
     sessionId,
     loadDiagramContentByPath,
-    saveDiagramContentByPath,
+    revertDiagram,
     refreshDiagramPreviewCaches,
     deleteAttachment,
     loadUnreferencedDiagramAttachmentPaths,
@@ -87,7 +93,7 @@ export const useMarkdownCloseFlow = (params: {
     const currentContentHashes = Object.fromEntries(
       await Promise.all(
         rollbackRecords
-          .filter(record => !!record.lastSavedContentHash)
+          .filter(record => record.lastSavedRevision && !record.sawCollaborators)
           .map(async record => {
             try {
               const content = await loadDiagramContentByPath(record.path);
@@ -182,10 +188,43 @@ export const useMarkdownCloseFlow = (params: {
         )) {
           const record = recordsById.get(diagram.diagramId);
           if (!record) continue;
-          await saveDiagramContentByPath(
-            record.path,
-            JSON.parse(record.originalContent) as Record<string, unknown>
-          );
+          try {
+            await revertDiagram(
+              diagram.diagramId,
+              JSON.parse(record.originalContent) as Record<string, unknown>,
+              diagram.expectedRevision
+            );
+          } catch (cause) {
+            if (
+              !(cause instanceof ApiError) ||
+              cause.status !== 409 ||
+              typeof cause.data !== 'object' ||
+              cause.data === null ||
+              !('reason' in cause.data) ||
+              cause.data.reason !== DIAGRAM_REVISION_CONFLICT
+            ) {
+              throw cause;
+            }
+            if (transitionRef.current !== transition) return;
+            const { diagramId, name, path } = diagram;
+            setCloseSummary(
+              current =>
+                current && {
+                  ...current,
+                  revertableDiagrams: current.revertableDiagrams.filter(
+                    item => item.diagramId !== diagramId
+                  ),
+                  nonRevertableDiagrams: [
+                    ...current.nonRevertableDiagrams,
+                    { diagramId, name, path, reason: 'changed' }
+                  ]
+                }
+            );
+            setCloseError(
+              `“${name}” changed after you opened this dialog. Close again to keep its latest saved state.`
+            );
+            return;
+          }
           if (cleanupRef.current !== cleanup) return;
           removeMarkdownDiagramRollbackRecord(sessionId, diagram.diagramId);
           if (transitionRef.current !== transition) return;
@@ -221,7 +260,7 @@ export const useMarkdownCloseFlow = (params: {
       finalizeClose,
       loadUnreferencedDiagramAttachmentPaths,
       refreshDiagramPreviewCaches,
-      saveDiagramContentByPath,
+      revertDiagram,
       sessionId
     ]
   );

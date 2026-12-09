@@ -62,6 +62,15 @@ export const projectFileSchema = z.object({
   content_metadata: contentMetadataSchema.nullable().describe('Content metadata (for diagrams)')
 });
 
+const diagramRevisionSchema = z.string().regex(/^[a-f0-9]{64}$/);
+const diagramSaveResponseSchema = projectFileSchema.extend({
+  content_revision: diagramRevisionSchema
+    .optional()
+    .describe('Revision of the saved diagram content')
+});
+
+export const DIAGRAM_REVISION_CONFLICT = 'diagram_revision_conflict';
+
 const fileFolderSchema = z.object({
   path: z.string().describe('Folder path'),
   name: z.string().describe('Folder name'),
@@ -193,7 +202,7 @@ const projectContentProjectContract = {
         body: z.record(z.string(), z.unknown()).describe('File content')
       })
     )
-    .output(projectFileSchema),
+    .output(diagramSaveResponseSchema),
   deleteFile: oc
     .route({
       method: 'DELETE',
@@ -289,6 +298,31 @@ const projectContentProjectContract = {
 };
 
 const projectContentScopedContract = {
+  revertDiagramFile: oc
+    .route({
+      method: 'PUT',
+      path: '/{workspace}/files/{fileId}/content/rollback',
+      inputStructure: 'detailed',
+      summary: 'Revert saved diagram content',
+      description: 'Restores a diagram snapshot if the expected revision still matches.',
+      tags: ['Projects']
+    })
+    .errors({
+      CONFLICT: {
+        message: 'The saved diagram revision has changed.',
+        data: z.object({ reason: z.literal(DIAGRAM_REVISION_CONFLICT), expected: z.literal(true) })
+      }
+    })
+    .input(
+      z.object({
+        params: ws.extend({ fileId: z.string().describe('Diagram file identifier') }),
+        body: z.object({
+          expectedRevision: diagramRevisionSchema.describe('Revision to replace'),
+          content: z.record(z.string(), z.unknown()).describe('Diagram snapshot to restore')
+        })
+      })
+    )
+    .output(projectFileSchema),
   listEntityFiles: oc
     .route({
       method: 'GET',
@@ -579,7 +613,7 @@ const projectContentScopedContract = {
         body: z.record(z.string(), z.unknown()).describe('File content')
       })
     )
-    .output(projectFileSchema)
+    .output(diagramSaveResponseSchema)
 };
 
 export const projectContentContract = {
@@ -591,4 +625,5 @@ export { projectContentProjectContract, projectContentScopedContract };
 
 export type ContentMetadata = z.infer<typeof contentMetadataSchema>;
 export type ProjectFile = z.infer<typeof projectFileSchema>;
+export type DiagramSaveResponse = z.infer<typeof diagramSaveResponseSchema>;
 export type FileTree = z.infer<typeof fileTreeSchema>;

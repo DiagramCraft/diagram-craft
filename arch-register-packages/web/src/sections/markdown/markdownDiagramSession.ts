@@ -7,22 +7,22 @@ export type MarkdownDiagramRollbackRecord = {
   originalContent: string;
   originalContentHash: string;
   lastSavedContentHash?: string;
+  lastSavedRevision?: string;
   sawCollaborators: boolean;
 };
 
-export type MarkdownCloseDiagramReason = 'collaborative' | 'changed';
+export type MarkdownCloseDiagramReason = 'collaborative' | 'changed' | 'unverified';
 
 export type MarkdownCloseDiagramImpact = {
   diagramId: string;
   path: string;
   name: string;
-  reason?: MarkdownCloseDiagramReason;
 };
 
 export type MarkdownCloseImpactSummary = {
   createdDiagramsToDelete: DiagramSessionRecord[];
-  revertableDiagrams: MarkdownCloseDiagramImpact[];
-  nonRevertableDiagrams: MarkdownCloseDiagramImpact[];
+  revertableDiagrams: (MarkdownCloseDiagramImpact & { expectedRevision: string })[];
+  nonRevertableDiagrams: (MarkdownCloseDiagramImpact & { reason: MarkdownCloseDiagramReason })[];
 };
 
 type MarkdownDiagramSession = {
@@ -184,8 +184,8 @@ export const buildMarkdownCloseImpactSummary = ({
     createdDiagrams.filter(record => !savedBody.includes(record.id)).map(record => record.id)
   );
 
-  const revertableDiagrams: MarkdownCloseDiagramImpact[] = [];
-  const nonRevertableDiagrams: MarkdownCloseDiagramImpact[] = [];
+  const revertableDiagrams: MarkdownCloseImpactSummary['revertableDiagrams'] = [];
+  const nonRevertableDiagrams: MarkdownCloseImpactSummary['nonRevertableDiagrams'] = [];
 
   for (const record of records) {
     if (!record.lastSavedContentHash) continue;
@@ -202,13 +202,18 @@ export const buildMarkdownCloseImpactSummary = ({
       continue;
     }
 
+    if (!record.lastSavedRevision) {
+      nonRevertableDiagrams.push({ ...baseImpact, reason: 'unverified' });
+      continue;
+    }
+
     const currentHash = currentContentHashes[record.diagramId];
     if (currentHash !== record.lastSavedContentHash) {
       nonRevertableDiagrams.push({ ...baseImpact, reason: 'changed' });
       continue;
     }
 
-    revertableDiagrams.push(baseImpact);
+    revertableDiagrams.push({ ...baseImpact, expectedRevision: record.lastSavedRevision });
   }
 
   return {

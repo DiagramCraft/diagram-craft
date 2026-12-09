@@ -1442,7 +1442,8 @@
 
         - @id:ar.content.attachments Users can add and manage supported attachments associated with Markdown and
           document content. If diagram cleanup fails while discarding Markdown edits, the dialog reports the error and
-          lets users retry the remaining cleanup.
+          lets users retry the remaining cleanup. If someone saves a newer diagram revision while the discard dialog
+          is open, the dialog identifies the conflict and lets users finish closing with the newer revision preserved.
 
         - @id:ar.content.inline-comments Users can discuss supported wiki or document content through inline comments
           and discussion threads.

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { DatabaseAdapter } from '../../db/database';
 import type { StagedStorageMutation, StorageAdapter } from '../../storage/storage.types';
+import { MemoryStorage } from '../../storage/memory';
 import { coordinateContentWrite } from './contentWriteCoordinator';
 
 vi.mock('../../utils/logger', () => ({
@@ -35,6 +36,53 @@ const mutation = (): StagedStorageMutation => ({
 });
 
 describe('coordinateContentWrite', () => {
+  it('checks a rollback precondition after an in-flight save of the same node commits', async () => {
+    const db = database(async callback => callback(db));
+    const storage = new MemoryStorage();
+    const newSaveStarted = Promise.withResolvers<void>();
+    const commitNewSave = Promise.withResolvers<void>();
+    const failure = new Error('Saved revision changed');
+    const workspace = 'ws';
+    const storageId = 'project';
+    const nodeId = 'diagram';
+    const base = { db, storage, scope: 'project', nodeIds: [nodeId] };
+    const change = { type: 'write' as const, workspace, storageId, nodeId };
+    await storage.write(workspace, storageId, nodeId, Buffer.from('edited'));
+
+    const saving = coordinateContentWrite({
+      ...base,
+      operation: 'update',
+      storageChanges: [{ ...change, content: Buffer.from('newer') }],
+      beforeWrite: async () => {
+        newSaveStarted.resolve();
+        await commitNewSave.promise;
+      },
+      writeDatabase: async () => undefined
+    });
+    await newSaveStarted.promise;
+
+    const checkRevision = vi.fn(async () => {
+      const content = await storage.read(workspace, storageId, nodeId);
+      if (content.toString() !== 'edited') throw failure;
+    });
+    const writeDatabase = vi.fn(async () => undefined);
+    const reverting = coordinateContentWrite({
+      ...base,
+      operation: 'rollback',
+      storageChanges: [{ ...change, content: Buffer.from('original') }],
+      beforeWrite: checkRevision,
+      writeDatabase
+    });
+    const rejected = expect(reverting).rejects.toBe(failure);
+    commitNewSave.resolve();
+    await saving;
+    await rejected;
+
+    expect(checkRevision).toHaveBeenCalledOnce();
+    expect(writeDatabase).not.toHaveBeenCalled();
+    expect((await storage.read(workspace, storageId, nodeId)).toString()).toBe('newer');
+  });
+
   it('commits storage before the database and finalizes afterward', async () => {
     const calls: string[] = [];
     const staged = mutation();

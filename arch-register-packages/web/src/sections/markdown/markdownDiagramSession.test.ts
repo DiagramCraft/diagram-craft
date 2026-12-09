@@ -161,6 +161,7 @@ describe('markdownDiagramSession', () => {
           originalContent: '{}',
           originalContentHash: 'orig',
           lastSavedContentHash: 'same',
+          lastSavedRevision: 'expected-revision',
           sawCollaborators: false
         },
         {
@@ -179,6 +180,16 @@ describe('markdownDiagramSession', () => {
           originalContent: '{}',
           originalContentHash: 'orig',
           lastSavedContentHash: 'old',
+          lastSavedRevision: 'older-revision',
+          sawCollaborators: false
+        },
+        {
+          diagramId: 'legacy',
+          path: 'attachments/legacy.json',
+          name: 'Legacy',
+          originalContent: '{}',
+          originalContentHash: 'orig',
+          lastSavedContentHash: 'same',
           sawCollaborators: false
         },
         {
@@ -195,6 +206,7 @@ describe('markdownDiagramSession', () => {
         revertable: 'same',
         collaborative: 'same',
         changed: 'new',
+        legacy: 'same',
         'created-delete': 'same'
       }
     });
@@ -204,7 +216,12 @@ describe('markdownDiagramSession', () => {
         { id: 'created-delete', path: 'attachments/created-delete.json', name: 'Created delete' }
       ],
       revertableDiagrams: [
-        { diagramId: 'revertable', path: 'attachments/revertable.json', name: 'Revertable' }
+        {
+          diagramId: 'revertable',
+          path: 'attachments/revertable.json',
+          name: 'Revertable',
+          expectedRevision: 'expected-revision'
+        }
       ],
       nonRevertableDiagrams: [
         {
@@ -218,6 +235,12 @@ describe('markdownDiagramSession', () => {
           path: 'attachments/changed.json',
           name: 'Changed',
           reason: 'changed'
+        },
+        {
+          diagramId: 'legacy',
+          path: 'attachments/legacy.json',
+          name: 'Legacy',
+          reason: 'unverified'
         }
       ]
     });

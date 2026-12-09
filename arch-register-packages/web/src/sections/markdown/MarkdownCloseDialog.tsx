@@ -7,7 +7,8 @@ import styles from './MarkdownCloseDialog.module.css';
 
 const reasonText = {
   collaborative: 'Edited collaboratively while the diagram was open.',
-  changed: 'Changed again after your diagram editing session ended.'
+  changed: 'Changed again after your diagram editing session ended.',
+  unverified: 'The last saved revision could not be verified.'
 } as const;
 
 export const MarkdownCloseDialog = ({
@@ -122,9 +123,7 @@ export const MarkdownCloseDialog = ({
                   label={
                     <span className={styles.checkboxText}>
                       <span>{diagram.name}</span>
-                      <span className={styles.reason}>
-                        {diagram.reason ? reasonText[diagram.reason] : ''}
-                      </span>
+                      <span className={styles.reason}>{reasonText[diagram.reason]}</span>
                     </span>
                   }
                 >
