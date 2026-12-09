@@ -7,6 +7,7 @@ export const MarkdownEditorToolbar = (props: {
   paneMode: MarkdownPaneMode;
   hasUnsavedChanges: boolean;
   saveDisabled: boolean;
+  saveError: string | undefined;
   onSelectPane: (paneMode: MarkdownPaneMode) => void;
   onSave: () => void;
   onSaveAndClose: () => void;
@@ -16,6 +17,7 @@ export const MarkdownEditorToolbar = (props: {
     paneMode,
     hasUnsavedChanges,
     saveDisabled,
+    saveError,
     onSelectPane,
     onSave,
     onSaveAndClose,
@@ -23,7 +25,7 @@ export const MarkdownEditorToolbar = (props: {
   } = props;
 
   return (
-    <div className={styles.toolbar}>
+    <div className={saveError ? `${styles.toolbar} ${styles.toolbarWithError}` : styles.toolbar}>
       <div className={styles.paneToggle}>
         <button
           type="button"
@@ -79,6 +81,12 @@ export const MarkdownEditorToolbar = (props: {
           Close
         </Button>
       </div>
+
+      {saveError && (
+        <p role="alert" className={styles.saveError}>
+          {saveError}
+        </p>
+      )}
     </div>
   );
 };

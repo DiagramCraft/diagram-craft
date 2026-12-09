@@ -487,6 +487,20 @@
   gap: 6px;
 }
 
+.toolbarWithError {
+  flex-wrap: wrap;
+}
+
+.saveError {
+  flex-basis: 100%;
+  min-width: 0;
+  margin: 0;
+  color: var(--error-fg);
+  font-size: 12px;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
 .paneToggle {
   display: flex;
   gap: 2px;

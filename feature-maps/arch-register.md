@@ -1409,9 +1409,10 @@
           documents.
 
         - @id:ar.content.markdown-save Users can keep editing existing Markdown pages during a save. Later edits
-          remain unsaved, and Save & Close keeps the editor open while those edits are pending. If someone else saves
-          first, the editor keeps the local draft and lets users compare its text, properties, and document type with
-          the latest saved version before saving again.
+          remain unsaved, and Save & Close keeps the editor open while those edits are pending.
+          If a save or document type change fails, the editor shows the error by the save controls and keeps the
+          unsaved edits available for retry. If someone else saves first, the editor lets users compare the draft's
+          text, properties, and document type with the latest saved version before saving again.
 
         - @id:ar.content.document-browser Users can embed a document browser widget at workspace, project, or entity
           scope that lists documents with their configured metadata columns in the query's sort order. Readers can

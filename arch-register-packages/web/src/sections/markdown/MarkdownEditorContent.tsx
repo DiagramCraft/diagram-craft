@@ -144,6 +144,7 @@ export const MarkdownEditorContent = ({
           paneMode={screen.screenState.paneMode}
           hasUnsavedChanges={save.hasUnsavedChanges}
           saveDisabled={save.isSavingExisting || !!save.conflict}
+          saveError={save.existingSaveError}
           onSelectPane={screen.onSelectPane}
           onSave={save.onSave}
           onSaveAndClose={save.onSaveAndClose}
@@ -254,9 +255,9 @@ export const MarkdownEditorContent = ({
         />
       )}
 
-      {(save.draftSaveError || save.existingSaveError) && (
+      {save.draftSaveError && (
         <div role="alert" className={styles.loading}>
-          {save.draftSaveError ?? save.existingSaveError}
+          {save.draftSaveError}
         </div>
       )}
 

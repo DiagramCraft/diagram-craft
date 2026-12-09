@@ -1,7 +1,8 @@
 import { useCallback, useRef, useState } from 'react';
 import {
   MARKDOWN_REVISION_CONFLICT,
-  type MarkdownContent
+  type MarkdownContent,
+  type MarkdownSaveResponse
 } from '@arch-register/api-types/projectMarkdownContract';
 import {
   useMigrateMarkdownContent,
@@ -109,7 +110,11 @@ export const useMarkdownEditorSaveWorkflow = ({
   const [isSavingExisting, setIsSavingExisting] = useState(false);
   const savingExistingRef = useRef(false);
 
-  const [existingSaveError, setExistingSaveError] = useState<{ key: string; message: string }>();
+  const [existingSaveError, setExistingSaveError] = useState<{
+    key: string;
+    version: number;
+    message: string;
+  }>();
   const [conflict, setConflict] = useState<{
     key: string;
     version: number;
@@ -170,9 +175,28 @@ export const useMarkdownEditorSaveWorkflow = ({
       setIsSavingExisting(true);
       setExistingSaveError(undefined);
       try {
-        const saved = needsMigration(document.documentTypeId, document.base.documentTypeId)
-          ? await migrateMutation.mutateAsync(input)
-          : await saveMutation.mutateAsync(input);
+        let saved: MarkdownSaveResponse;
+        try {
+          saved = needsMigration(document.documentTypeId, document.base.documentTypeId)
+            ? await migrateMutation.mutateAsync(input)
+            : await saveMutation.mutateAsync(input);
+        } catch (error) {
+          if (!document.isCurrentSubmission(submittedVersion)) return;
+          if (
+            error instanceof ApiError &&
+            error.status === 409 &&
+            (error.data as { reason?: unknown } | undefined)?.reason === MARKDOWN_REVISION_CONFLICT
+          ) {
+            setConflict({ key: documentKey, version: submittedVersion });
+          } else {
+            setExistingSaveError({
+              key: documentKey,
+              version: submittedVersion,
+              message: getErrorMessage(error, 'Unable to save document')
+            });
+          }
+          return;
+        }
         if (
           !document.acknowledgeSave(
             submittedVersion,
@@ -180,8 +204,9 @@ export const useMarkdownEditorSaveWorkflow = ({
             input.metadata,
             saved.metadata
           )
-        )
+        ) {
           return;
+        }
         setAttemptedSave(false);
 
         close.clearCloseSummary();
@@ -189,20 +214,6 @@ export const useMarkdownEditorSaveWorkflow = ({
           transitions.finalizeExit();
         } else {
           diagram.rotateDiagramSession();
-        }
-      } catch (error) {
-        if (!document.isCurrentSubmission(submittedVersion)) return;
-        if (
-          error instanceof ApiError &&
-          error.status === 409 &&
-          (error.data as { reason?: unknown } | undefined)?.reason === MARKDOWN_REVISION_CONFLICT
-        ) {
-          setConflict({ key: documentKey, version: submittedVersion });
-        } else {
-          setExistingSaveError({
-            key: documentKey,
-            message: getErrorMessage(error, 'Unable to save document')
-          });
         }
       } finally {
         savingExistingRef.current = false;
@@ -360,7 +371,11 @@ export const useMarkdownEditorSaveWorkflow = ({
     attemptedSave,
     draftSaveError,
     existingSaveError:
-      existingSaveError?.key === documentKey ? existingSaveError.message : undefined,
+      existingSaveError?.key === documentKey &&
+      document.dirty &&
+      document.isCurrentSubmission(existingSaveError.version)
+        ? existingSaveError.message
+        : undefined,
     conflict: currentConflict,
     compareWithLatest,
     acceptReviewedDraft,
