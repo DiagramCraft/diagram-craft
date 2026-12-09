@@ -5,7 +5,8 @@ import { orpcClient } from '../../lib/orpcClient';
 import { invalidateContentFileQueries } from '../../queries/content';
 import {
   clearMarkdownDiagramSession,
-  getMarkdownDiagramSessionRecords,
+  getMarkdownDiagramSession,
+  rememberCreatedMarkdownDiagram,
   type DiagramSessionRecord
 } from './markdownDiagramSession';
 
@@ -19,26 +20,21 @@ export const useMarkdownDiagramSessionTracking = (params: {
   const { workspaceSlug, projectId, entityId, initialSessionId, onSessionIdChange } = params;
   const queryClient = useQueryClient();
   const sessionIdRef = useRef(initialSessionId);
-  const createdDiagramsRef = useRef<DiagramSessionRecord[]>([]);
 
   const trackCreatedDiagram = useCallback((record: DiagramSessionRecord) => {
-    createdDiagramsRef.current.push(record);
+    rememberCreatedMarkdownDiagram(sessionIdRef.current, record);
   }, []);
 
+  const { createdDiagrams, records } = getMarkdownDiagramSession(sessionIdRef.current);
   const hasPendingDiagramChanges =
-    createdDiagramsRef.current.length > 0 ||
-    getMarkdownDiagramSessionRecords(sessionIdRef.current).some(
-      record => !!record.lastSavedContentHash
-    );
+    createdDiagrams.length > 0 || records.some(record => !!record.lastSavedContentHash);
 
   const clearDiagramSessionState = useCallback(() => {
     clearMarkdownDiagramSession(sessionIdRef.current);
-    createdDiagramsRef.current = [];
   }, []);
 
   const rotateDiagramSession = useCallback(() => {
     clearMarkdownDiagramSession(sessionIdRef.current);
-    createdDiagramsRef.current = [];
     sessionIdRef.current = newid();
     onSessionIdChange(sessionIdRef.current);
   }, [onSessionIdChange]);
@@ -46,7 +42,6 @@ export const useMarkdownDiagramSessionTracking = (params: {
   const resetForNewDocument = useCallback(() => {
     clearMarkdownDiagramSession(sessionIdRef.current);
     sessionIdRef.current = newid();
-    createdDiagramsRef.current = [];
   }, []);
 
   const loadDiagramContentByPath = useCallback(
@@ -99,7 +94,6 @@ export const useMarkdownDiagramSessionTracking = (params: {
 
   return {
     sessionId: sessionIdRef.current,
-    createdDiagramsRef,
     trackCreatedDiagram,
     hasPendingDiagramChanges,
     clearDiagramSessionState,

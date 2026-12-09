@@ -11,6 +11,12 @@ import { createDatabase } from '@arch-register/server/db/factory';
 import { recreatePostgresSchema } from '@arch-register/server/db/maintenance/recreateDatabase';
 import { createApp } from '@arch-register/server/app';
 import { createStorage } from '@arch-register/server/storage/storage';
+import { createAutoSaveWriter } from '@arch-register/server/domain/collaboration/autoSaveWriter';
+import { createRoomAuthorizer } from '@arch-register/server/domain/collaboration/roomAuthorizer';
+import {
+  YJS_WEBSOCKET_PATH,
+  YjsCollaborationServer
+} from '@arch-register/server/domain/collaboration/yjsCollaborationServer';
 
 const PORT = Number(process.env['PORT'] ?? 3011);
 const driver = process.env['DB_DRIVER'] ?? 'sqlite';
@@ -35,14 +41,23 @@ const db = await createDatabase({
 const storage = createStorage();
 await seedBootstrapData(db, storage);
 
-const { app } = createApp(db, storage);
+const { app, dispose } = createApp(db, storage);
 
 const server = createServer(toNodeHandler(app));
+const collaborationServer = new YjsCollaborationServer(
+  YJS_WEBSOCKET_PATH,
+  createAutoSaveWriter(db, storage),
+  name => name,
+  createRoomAuthorizer(db)
+);
+collaborationServer.bind(server);
 server.listen(PORT, () => {
   console.log(`E2E server running on http://localhost:${PORT}`);
 });
 
 const shutdown = async () => {
+  dispose();
+  await collaborationServer.close();
   await db.core.close();
   if (driver === 'postgres' && postgresSchema) {
     const connectionString = process.env['DATABASE_URL'];

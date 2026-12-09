@@ -6,6 +6,7 @@ import {
   useUploadMarkdownAttachment
 } from '../../hooks/useAttachments';
 import type { ContentScope } from '../../hooks/useContentScope';
+import { orpcClient } from '../../lib/orpcClient';
 
 export type MarkdownEditorAttachmentsOptions = {
   contentScope: ContentScope;
@@ -25,14 +26,25 @@ export const useMarkdownEditorAttachments = ({
   onDownloadAttachment
 }: MarkdownEditorAttachmentsOptions) => {
   const uploadAttachmentMutation = useUploadMarkdownAttachment(contentScope, nodeId);
-  const deleteAttachmentMutation = useDeleteMarkdownAttachment(contentScope, nodeId);
+  const { mutateAsync: deleteAttachment, isPending: isDeleting } = useDeleteMarkdownAttachment(
+    contentScope,
+    nodeId
+  );
   const [attachmentDeleteTarget, setAttachmentDeleteTarget] = useState<ProjectFile | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const deleteAttachment = useCallback(
-    (path: string) => deleteAttachmentMutation.mutateAsync(path),
-    [deleteAttachmentMutation]
-  );
+  const workspace = contentScope.workspaceId;
+  const loadUnreferencedDiagramAttachmentPaths = useCallback(async () => {
+    // Resolve IDs against the saved document in case an attachment was moved or removed.
+    const { attachments, body } = await orpcClient.projects.getMarkdownContent({
+      params: { workspace, nodeId }
+    });
+    return new Map(
+      attachments
+        .filter(attachment => attachment.type === 'diagram' && !body.includes(attachment.id))
+        .map(attachment => [attachment.id, attachment.path])
+    );
+  }, [nodeId, workspace]);
 
   const onOpen = useCallback(
     (attachment: ProjectFile) => {
@@ -72,13 +84,14 @@ export const useMarkdownEditorAttachments = ({
     items: data?.attachments ?? [],
     fileInputRef,
     isUploading: uploadAttachmentMutation.isPending,
-    isDeleting: deleteAttachmentMutation.isPending,
+    isDeleting,
     onOpen,
     onInputChange,
     onRequestDelete,
     attachmentDeleteTarget,
     onDeleteConfirm,
     cancelDelete,
-    deleteAttachment
+    deleteAttachment,
+    loadUnreferencedDiagramAttachmentPaths
   };
 };
