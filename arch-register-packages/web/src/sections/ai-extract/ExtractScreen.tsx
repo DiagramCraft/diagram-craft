@@ -15,6 +15,7 @@ import { useExtractController } from './useExtractController';
 import { useDiagramExtractController } from './useDiagramExtractController';
 import { DiagramExtractPhases } from './DiagramExtractScreen';
 import styles2 from './DiagramExtractScreen.module.css';
+import { isSpreadsheetFile } from './useDiagramExtractController';
 import type { ExtractedEntity, ExtractPhase } from './extractReviewState';
 
 const STEPS = [
@@ -92,7 +93,7 @@ export const ExtractScreen = () => {
   const imageMode = tab === 'upload' && diagram.file !== null;
   const activePhase = imageMode && diagram.phase !== 'input' ? diagram.phase : phase;
   const handleFile = (next: File) => {
-    if (next.type.startsWith('image/')) {
+    if (next.type.startsWith('image/') || isSpreadsheetFile(next)) {
       clearFile();
       diagram.selectFile(next);
     } else {
@@ -110,9 +111,9 @@ export const ExtractScreen = () => {
           </div>
           <div className={styles.title}>Find entities in content</div>
           <div className={styles.desc}>
-            Paste a doc, or drop a text file or an image of a diagram. The assistant detects
-            components, APIs and services, maps them to your schema, and lets you review before
-            anything is saved.
+            Paste a doc, or drop a text file, an Excel workbook or an image of a diagram. The
+            assistant detects components, APIs and services, maps them to your schema, and lets you
+            review before anything is saved.
           </div>
         </div>
         <Stepper phase={activePhase} />
@@ -159,7 +160,7 @@ export const ExtractScreen = () => {
               <input
                 ref={fileRef}
                 type="file"
-                accept=".txt,.md,.markdown,image/png,image/jpeg,image/webp"
+                accept=".txt,.md,.markdown,.xlsx,image/png,image/jpeg,image/webp"
                 style={{ display: 'none' }}
                 onChange={e => e.target.files?.[0] && handleFile(e.target.files[0])}
               />
@@ -180,7 +181,7 @@ export const ExtractScreen = () => {
                 <>
                   <div className={styles.dropFileName}>Drop a file or click to browse</div>
                   <div className={styles.dropSub}>
-                    .txt, .md, .markdown, or a PNG/JPEG/WebP diagram
+                    .txt, .md, .markdown, an .xlsx workbook, or a PNG/JPEG/WebP diagram
                   </div>
                 </>
               )}
@@ -189,6 +190,28 @@ export const ExtractScreen = () => {
 
           {imageMode && diagram.previewUrl && (
             <img className={styles2.preview} src={diagram.previewUrl} alt="Selected diagram" />
+          )}
+          {imageMode && diagram.kind === 'spreadsheet' && diagram.sheets.length > 0 && (
+            <div className={styles2.sheetList}>
+              <div className={styles2.sectionTitle}>Sheets to import</div>
+              {diagram.sheets.map(sheet => (
+                <label key={sheet.name} className={styles2.sheetItem}>
+                  <input
+                    type="checkbox"
+                    checked={diagram.selectedSheets.includes(sheet.name)}
+                    onChange={() => diagram.toggleSheet(sheet.name)}
+                  />
+                  <b>{sheet.name}</b>
+                  <span className={styles2.hint}>
+                    {sheet.rowCount} rows &middot; {sheet.columns.slice(0, 6).join(', ')}
+                    {sheet.truncated ? ' · truncated to the import limits' : ''}
+                  </span>
+                </label>
+              ))}
+            </div>
+          )}
+          {tab === 'upload' && diagram.inspecting && (
+            <div className={styles2.hint}>Reading workbook…</div>
           )}
           {tab === 'upload' && diagram.error && (
             <div className={styles2.inputError}>{diagram.error}</div>
@@ -199,7 +222,9 @@ export const ExtractScreen = () => {
               {tab === 'paste'
                 ? `${text.length} chars`
                 : imageMode
-                  ? '1 image ready'
+                  ? diagram.kind === 'spreadsheet'
+                    ? `${diagram.selectedSheets.length} sheets selected`
+                    : '1 image ready'
                   : file
                     ? '1 file ready'
                     : 'no file'}
@@ -208,9 +233,21 @@ export const ExtractScreen = () => {
               type="button"
               className={styles.primaryBtn}
               onClick={imageMode ? diagram.runExtract : runExtract}
-              disabled={tab === 'paste' ? text.trim().length < 1 : !file && !diagram.file}
+              disabled={
+                tab === 'paste'
+                  ? text.trim().length < 1
+                  : imageMode
+                    ? diagram.inspecting ||
+                      (diagram.kind === 'spreadsheet' && diagram.selectedSheets.length === 0)
+                    : !file
+              }
             >
-              <TbWand size={12} /> {imageMode ? 'Analyse diagram' : 'Extract entities'}
+              <TbWand size={12} />{' '}
+              {imageMode
+                ? diagram.kind === 'spreadsheet'
+                  ? 'Analyse workbook'
+                  : 'Analyse diagram'
+                : 'Extract entities'}
             </button>
           </div>
         </div>

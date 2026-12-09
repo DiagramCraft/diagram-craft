@@ -1753,6 +1753,11 @@
           edit names and types, optionally link a component to a suggested existing entity, and choose which to add;
           nothing is saved until they confirm. Created entities record the import in the audit log.
 
+        - @id:ar.ai.spreadsheet-extraction @status:experimental Users can upload an Excel (.xlsx) workbook, choose which
+          sheets to import, and have AI propose entities and relations from the rows. They review the proposals,
+          edit names and types, optionally link a row to a suggested existing entity, and choose which to add;
+          nothing is saved until they confirm. Created entities record the import in the audit log.
+
         - @id:ar.ai.document-actions @status:experimental Users who can view a document can launch document type-defined
           interactive AI actions from the document sidebar, running a predefined prompt read-only against the document's
           body, metadata, type, and location, and can continue the temporary result in an AI conversation.

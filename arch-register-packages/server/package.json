@@ -48,6 +48,7 @@
     "better-sqlite3": "^13.0.2",
     "bonsai-js": "^1.0.0",
     "dotenv": "^18.0.8",
+    "exceljs": "^4.4.0",
     "h3": "2.0.8",
     "jsonwebtoken": "^9.0.2",
     "lib0": "^0.2.117",

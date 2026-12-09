@@ -7,7 +7,8 @@ import {
   parseAiChatMessagesFromUnknown,
   parseExtractResponse,
   parseDiagramExtractResponse,
-  findBestEntityMatch
+  findBestEntityMatch,
+  mergeChunkExtractions
 } from './aiHelpers';
 import { AiConfigDbResult } from './db/aiDatabase';
 
@@ -232,5 +233,51 @@ describe('findBestEntityMatch', () => {
     expect(findBestEntityMatch('payment-service', es)?.entityId).toBe('1');
     expect(findBestEntityMatch('Payment Servce', es)?.entityId).toBe('1');
     expect(findBestEntityMatch('Inventory', es)).toBeNull();
+  });
+});
+
+describe('mergeChunkExtractions', () => {
+  const node = (tempId: string, label: string) => ({
+    tempId,
+    label,
+    schemaId: null,
+    group: null,
+    technology: null,
+    confidence: 0.9,
+    evidence: '',
+    typeName: null
+  });
+  const edge = (s: string, t: string) => ({
+    sourceTempId: s,
+    targetTempId: t,
+    label: null,
+    direction: 'forward' as const,
+    relationSchemaId: null,
+    confidence: 0.9,
+    evidence: ''
+  });
+
+  it('collapses nodes with the same label and remaps edges', () => {
+    const merged = mergeChunkExtractions([
+      { nodes: [node('n1', 'CRM'), node('n2', 'ERP')], edges: [edge('n1', 'n2')] },
+      {
+        nodes: [node('n1', 'crm'), node('n2', 'Billing')],
+        edges: [edge('n1', 'n2'), edge('n2', 'n1')]
+      }
+    ]);
+    expect(merged.nodes.map(n => n.label)).toEqual(['CRM', 'ERP', 'Billing']);
+    expect(merged.edges.map(e => [e.sourceTempId, e.targetTempId])).toEqual([
+      ['c0-n1', 'c0-n2'],
+      ['c0-n1', 'c1-n2'],
+      ['c1-n2', 'c0-n1']
+    ]);
+  });
+
+  it('drops edges that collapse into self-loops and duplicates', () => {
+    const merged = mergeChunkExtractions([
+      { nodes: [node('a', 'X'), node('b', 'X')], edges: [edge('a', 'b')] }
+    ]);
+    expect(merged.nodes).toHaveLength(1);
+    expect(merged.edges).toHaveLength(0);
   });
 });
