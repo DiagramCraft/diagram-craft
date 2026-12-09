@@ -5,7 +5,7 @@ import { orpcClient } from '../../lib/orpcClient';
 import { invalidateContentFileQueries } from '../../queries/content';
 import {
   clearMarkdownDiagramSession,
-  getMarkdownDiagramRollbackRecords,
+  getMarkdownDiagramSessionRecords,
   type DiagramSessionRecord
 } from './markdownDiagramSession';
 
@@ -27,7 +27,7 @@ export const useMarkdownDiagramSessionTracking = (params: {
 
   const hasPendingDiagramChanges =
     createdDiagramsRef.current.length > 0 ||
-    getMarkdownDiagramRollbackRecords(sessionIdRef.current).some(
+    getMarkdownDiagramSessionRecords(sessionIdRef.current).some(
       record => !!record.lastSavedContentHash
     );
 

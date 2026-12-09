@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import {
   buildMarkdownCloseImpactSummary,
-  getMarkdownDiagramRollbackRecords,
+  getMarkdownDiagramSessionRecords,
   hashDiagramContent,
-  removeMarkdownDiagramRollbackRecord,
+  removeMarkdownDiagramSessionRecord,
   type DiagramSessionRecord,
   type MarkdownCloseImpactSummary
 } from './markdownDiagramSession';
@@ -83,11 +83,11 @@ export const useMarkdownCloseFlow = (params: {
   }, [onFinalize]);
 
   const buildCloseSummary = useCallback(async () => {
-    const records = getMarkdownDiagramRollbackRecords(sessionId);
+    const records = getMarkdownDiagramSessionRecords(sessionId);
     const currentContentHashes = Object.fromEntries(
       await Promise.all(
         records
-          .filter(record => !!record.lastSavedContentHash)
+          .filter(record => 'originalContent' in record && !!record.lastSavedContentHash)
           .map(async record => {
             try {
               const content = await loadDiagramContentByPath(record.path);
@@ -147,7 +147,7 @@ export const useMarkdownCloseFlow = (params: {
       setCloseError(null);
       try {
         const recordsById = new Map(
-          getMarkdownDiagramRollbackRecords(sessionId).map(record => [record.diagramId, record])
+          getMarkdownDiagramSessionRecords(sessionId).map(record => [record.diagramId, record])
         );
         for (const diagramId of recordsById.keys()) cleanup.previewIds.add(diagramId);
 
@@ -158,7 +158,7 @@ export const useMarkdownCloseFlow = (params: {
           createdDiagramsRef.current = createdDiagramsRef.current.filter(
             item => item.id !== diagram.id
           );
-          removeMarkdownDiagramRollbackRecord(sessionId, diagram.id);
+          removeMarkdownDiagramSessionRecord(sessionId, diagram.id);
           if (transitionRef.current !== transition) return;
           setCloseSummary(
             current =>
@@ -175,13 +175,13 @@ export const useMarkdownCloseFlow = (params: {
           diagramIds.includes(diagram.diagramId)
         )) {
           const record = recordsById.get(diagram.diagramId);
-          if (!record) continue;
+          if (!record || !('originalContent' in record)) continue;
           await saveDiagramContentByPath(
             record.path,
             JSON.parse(record.originalContent) as Record<string, unknown>
           );
           if (cleanupRef.current !== cleanup) return;
-          removeMarkdownDiagramRollbackRecord(sessionId, diagram.diagramId);
+          removeMarkdownDiagramSessionRecord(sessionId, diagram.diagramId);
           if (transitionRef.current !== transition) return;
           setCloseSummary(
             current =>
