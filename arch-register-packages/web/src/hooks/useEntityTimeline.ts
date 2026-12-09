@@ -24,10 +24,18 @@ export const useEntityTimeline = (workspaceId: string, entityIds: string[], enab
     Object.assign(data, query.data ?? {});
   }
 
+  const activeQueries = enabled && workspaceId ? queries : [];
+  const failedBatches = activeQueries.filter(
+    query => query.isError && query.fetchStatus === 'idle'
+  );
+
   return {
     data,
-    isLoading: queries.some(query => query.isLoading),
-    isFetching: queries.some(query => query.isFetching),
-    isError: queries.some(query => query.isError)
+    isLoading: activeQueries.some(
+      query => query.fetchStatus !== 'idle' && (query.data === undefined || query.isError)
+    ),
+    hasFailedBatches: failedBatches.length > 0,
+    retryFailedBatches: () =>
+      Promise.all(failedBatches.map(query => query.refetch({ cancelRefetch: false })))
   };
 };

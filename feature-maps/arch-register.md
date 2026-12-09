@@ -1077,7 +1077,8 @@
           are listed among the dated ones (without a bar) in every grouping, and a toggle next to the date mapping
           hides them.
           When grouped by Project + Entity, a project with both a start and target date set shows a gantt bar spanning
-          that range in its group header.
+          that range in its group header. Event groupings show loading and failures alongside the events already
+          available, and users can retry failed batches.
 
         - @id:ar.entity-views.entity-detail Entity detail screens present metadata, project membership, and diagram
           membership in an accordion, with metadata open initially and project/diagram counts visible while their
