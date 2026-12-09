@@ -1,4 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { expect } from '@playwright/test';
+import type { MarkdownContent } from '@arch-register/api-types/projectMarkdownContract';
+import type { ProjectFile } from '@arch-register/api-types/projectContentContract';
 import { test } from '../fixtures';
 import { defaultWorkspace } from '../support/workspaces';
 
@@ -40,6 +43,73 @@ test.describe('markdown editor', () => {
     await page.goBack();
     await expect(page).not.toHaveURL(/mode=edit/);
     await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeEnabled();
+  });
+
+  test('removes a discarded diagram attachment after returning from the diagram editor', async ({
+    page
+  }) => {
+    const workspace = defaultWorkspace.slug;
+    const api = `/api/application/v1/${workspace}`;
+    const created = await page.request.post(`${api}/content/markdown`, {
+      data: { name: `Diagram discard ${randomUUID()}` }
+    });
+    await expect(created).toBeOK();
+    const { id: nodeId } = (await created.json()) as ProjectFile;
+    const markdownUrl = `${api}/markdown/${nodeId}`;
+    const originalText = 'Original wiki content.';
+    await expect(await page.request.put(markdownUrl, { data: { body: originalText } })).toBeOK();
+    const readMarkdown = async () => {
+      const response = await page.request.get(markdownUrl);
+      await expect(response).toBeOK();
+      return (await response.json()) as MarkdownContent;
+    };
+    const saved = await readMarkdown();
+    const diagramName = 'Unsaved diagram';
+    const caption = 'Diagram to discard';
+
+    await page.goto(`/${workspace}/content/wiki/${nodeId}`);
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await expect(page).toHaveURL(/diagramSessionId=/);
+    const editorUrl = page.url();
+    const editor = page.locator('[data-slate-editor="true"]');
+    await editor.getByText(originalText, { exact: true }).click();
+    await editor.press('End');
+    await editor.press('Enter');
+    await editor.pressSequentially('/diagram');
+    await page.getByRole('button', { name: /^Diagram A read-only preview/ }).click();
+
+    const config = page.getByRole('alertdialog', { name: 'Diagram', exact: true });
+    await config.getByPlaceholder('Diagram name…').fill(diagramName);
+    await config.getByPlaceholder('Add a caption…').fill(caption);
+    await config.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(config).toBeHidden();
+    const withAttachment = await readMarkdown();
+    expect(withAttachment.body).toBe(saved.body);
+    expect(withAttachment.attachments).toEqual([
+      expect.objectContaining({ name: diagramName, type: 'diagram' })
+    ]);
+    const diagramId = withAttachment.attachments[0]!.id;
+
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
+    await page.getByText(caption, { exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/content/diagrams/${diagramId}\\?`));
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(page).toHaveURL(editorUrl);
+
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    const discard = page.getByRole('alertdialog', { name: 'Discard markdown changes?' });
+    await expect(
+      discard.getByText('New embedded diagrams that will be removed', { exact: true })
+    ).toBeVisible();
+    await expect(
+      discard.getByRole('listitem').getByText(diagramName, { exact: true })
+    ).toBeVisible();
+    await discard.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(page).toHaveURL(/mode=preview/);
+    const afterDiscard = await readMarkdown();
+    expect(afterDiscard.body).toBe(saved.body);
+    expect(afterDiscard.attachments).toEqual(saved.attachments);
+    expect((await page.request.get(`${api}/files/${diagramId}`)).status()).toBe(404);
   });
 
   test('opens an externally mounted MDX document in read-only wiki mode', async ({ page }) => {

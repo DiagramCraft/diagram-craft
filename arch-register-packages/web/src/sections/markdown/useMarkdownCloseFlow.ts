@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   buildMarkdownCloseImpactSummary,
-  getMarkdownDiagramRollbackRecords,
+  getMarkdownDiagramSession,
   hashDiagramContent,
-  type DiagramSessionRecord,
   type MarkdownCloseImpactSummary
 } from './markdownDiagramSession';
 
@@ -14,11 +13,10 @@ export const useMarkdownCloseFlow = (params: {
   hasPendingDiagramChanges: boolean;
   savedBody: string;
   sessionId: string;
-  createdDiagramsRef: MutableRefObject<DiagramSessionRecord[]>;
   loadDiagramContentByPath: (path: string) => Promise<unknown>;
   saveDiagramContentByPath: (path: string, content: Record<string, unknown>) => Promise<void>;
   refreshDiagramPreviewCaches: (diagramIds: string[]) => Promise<void>;
-  deleteAttachment: (path: string) => Promise<unknown>;
+  deleteCreatedDiagramAttachments: (diagramIds: string[]) => Promise<string[]>;
   transitionKey: string;
   onFinalize: () => boolean | void;
 }) => {
@@ -27,11 +25,10 @@ export const useMarkdownCloseFlow = (params: {
     hasPendingDiagramChanges,
     savedBody,
     sessionId,
-    createdDiagramsRef,
     loadDiagramContentByPath,
     saveDiagramContentByPath,
     refreshDiagramPreviewCaches,
-    deleteAttachment,
+    deleteCreatedDiagramAttachments,
     transitionKey,
     onFinalize
   } = params;
@@ -68,10 +65,10 @@ export const useMarkdownCloseFlow = (params: {
   }, [onFinalize]);
 
   const buildCloseSummary = useCallback(async () => {
-    const records = getMarkdownDiagramRollbackRecords(sessionId);
+    const { createdDiagrams, rollbackRecords } = getMarkdownDiagramSession(sessionId);
     const currentContentHashes = Object.fromEntries(
       await Promise.all(
-        records
+        rollbackRecords
           .filter(record => !!record.lastSavedContentHash)
           .map(async record => {
             try {
@@ -85,12 +82,12 @@ export const useMarkdownCloseFlow = (params: {
     );
 
     return buildMarkdownCloseImpactSummary({
-      createdDiagrams: createdDiagramsRef.current,
-      records,
+      createdDiagrams,
+      records: rollbackRecords,
       savedBody,
       currentContentHashes
     });
-  }, [createdDiagramsRef, loadDiagramContentByPath, savedBody, sessionId]);
+  }, [loadDiagramContentByPath, savedBody, sessionId]);
 
   const handleClose = useCallback(async () => {
     if (finalizingRef.current || summaryBuildInFlightRef.current || closeDialogOpen) return;
@@ -129,24 +126,22 @@ export const useMarkdownCloseFlow = (params: {
 
   const handleKeepDiagramChanges = useCallback(async () => {
     await runCloseOperation(async () => {
-      const touchedDiagramIds = getMarkdownDiagramRollbackRecords(sessionId).map(
-        record => record.diagramId
+      const { createdDiagrams, rollbackRecords } = getMarkdownDiagramSession(sessionId);
+      const candidates = closeSummary?.createdDiagramsToDelete ?? createdDiagrams;
+      const deletedDiagramIds = await deleteCreatedDiagramAttachments(
+        candidates.map(diagram => diagram.id)
       );
-
-      for (const { id, path } of createdDiagramsRef.current) {
-        if (!savedBody.includes(id)) {
-          await deleteAttachment(path);
-        }
-      }
-
-      await refreshDiagramPreviewCaches(touchedDiagramIds);
+      await refreshDiagramPreviewCaches(
+        Array.from(
+          new Set([...deletedDiagramIds, ...rollbackRecords.map(record => record.diagramId)])
+        )
+      );
     });
   }, [
-    createdDiagramsRef,
-    deleteAttachment,
+    closeSummary,
+    deleteCreatedDiagramAttachments,
     refreshDiagramPreviewCaches,
     runCloseOperation,
-    savedBody,
     sessionId
   ]);
 
@@ -161,16 +156,14 @@ export const useMarkdownCloseFlow = (params: {
 
       await runCloseOperation(async () => {
         const recordsById = new Map(
-          getMarkdownDiagramRollbackRecords(sessionId).map(record => [record.diagramId, record])
+          getMarkdownDiagramSession(sessionId).rollbackRecords.map(record => [
+            record.diagramId,
+            record
+          ])
         );
-
-        for (const diagram of summary.createdDiagramsToDelete) {
-          await deleteAttachment(diagram.path);
-        }
-
-        const revertedDiagramIds = summary.revertableDiagrams
-          .filter(diagram => diagramIds.includes(diagram.diagramId))
-          .map(diagram => diagram.diagramId);
+        const deletedDiagramIds = await deleteCreatedDiagramAttachments(
+          summary.createdDiagramsToDelete.map(diagram => diagram.id)
+        );
 
         for (const diagram of summary.revertableDiagrams.filter(diagram =>
           diagramIds.includes(diagram.diagramId)
@@ -186,10 +179,9 @@ export const useMarkdownCloseFlow = (params: {
         await refreshDiagramPreviewCaches(
           Array.from(
             new Set([
-              ...summary.createdDiagramsToDelete.map(diagram => diagram.id),
+              ...deletedDiagramIds,
               ...summary.revertableDiagrams.map(diagram => diagram.diagramId),
-              ...summary.nonRevertableDiagrams.map(diagram => diagram.diagramId),
-              ...revertedDiagramIds
+              ...summary.nonRevertableDiagrams.map(diagram => diagram.diagramId)
             ])
           )
         );
@@ -197,7 +189,7 @@ export const useMarkdownCloseFlow = (params: {
     },
     [
       closeSummary,
-      deleteAttachment,
+      deleteCreatedDiagramAttachments,
       handleKeepDiagramChanges,
       refreshDiagramPreviewCaches,
       runCloseOperation,

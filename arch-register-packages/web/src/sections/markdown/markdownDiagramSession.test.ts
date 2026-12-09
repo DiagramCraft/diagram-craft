@@ -4,8 +4,9 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   buildMarkdownCloseImpactSummary,
   clearMarkdownDiagramSession,
-  getMarkdownDiagramRollbackRecords,
+  getMarkdownDiagramSession,
   hashDiagramContent,
+  rememberCreatedMarkdownDiagram,
   rememberMarkdownDiagramOriginal,
   updateMarkdownDiagramSessionRecord
 } from './markdownDiagramSession';
@@ -29,7 +30,7 @@ describe('markdownDiagramSession', () => {
       originalContent: '{"a":2}'
     });
 
-    expect(getMarkdownDiagramRollbackRecords('session-1')).toEqual([
+    expect(getMarkdownDiagramSession('session-1').rollbackRecords).toEqual([
       {
         diagramId: 'diagram-1',
         path: 'a/diagram.json',
@@ -54,7 +55,7 @@ describe('markdownDiagramSession', () => {
       name: 'Renamed'
     });
 
-    expect(getMarkdownDiagramRollbackRecords('session-1')[0]).toEqual({
+    expect(getMarkdownDiagramSession('session-1').rollbackRecords[0]).toEqual({
       diagramId: 'diagram-1',
       path: 'a/diagram.json',
       name: 'Renamed',
@@ -76,7 +77,46 @@ describe('markdownDiagramSession', () => {
     updateMarkdownDiagramSessionRecord('session-1', 'diagram-1', { sawCollaborators: true });
     updateMarkdownDiagramSessionRecord('session-1', 'diagram-1', { sawCollaborators: false });
 
-    expect(getMarkdownDiagramRollbackRecords('session-1')[0]?.sawCollaborators).toBe(true);
+    expect(getMarkdownDiagramSession('session-1').rollbackRecords[0]?.sawCollaborators).toBe(true);
+  });
+
+  it('reads legacy rollback records and preserves both lists on subsequent writes', () => {
+    const original = {
+      diagramId: 'diagram-1',
+      path: 'a/diagram.json',
+      name: 'Diagram 1',
+      originalContent: '{}',
+      originalContentHash: hashDiagramContent('{}'),
+      sawCollaborators: false
+    };
+    window.sessionStorage.setItem(
+      'markdown-diagram-session-v1',
+      JSON.stringify({ 'session-1': [original] })
+    );
+    expect(getMarkdownDiagramSession('session-1')).toEqual({
+      createdDiagrams: [],
+      rollbackRecords: [original]
+    });
+
+    const created = { id: 'new', path: 'a/new.json', name: 'New diagram' };
+    rememberCreatedMarkdownDiagram('session-1', created);
+    rememberMarkdownDiagramOriginal('session-1', {
+      diagramId: created.id,
+      path: created.path,
+      name: created.name,
+      originalContent: '{}'
+    });
+    updateMarkdownDiagramSessionRecord('session-1', original.diagramId, {
+      lastSavedContentHash: 'saved-hash'
+    });
+
+    expect(getMarkdownDiagramSession('session-1')).toEqual({
+      createdDiagrams: [created],
+      rollbackRecords: [
+        { ...original, lastSavedContentHash: 'saved-hash' },
+        { ...original, diagramId: created.id, path: created.path, name: created.name }
+      ]
+    });
   });
 
   it('clears only the requested session', () => {
@@ -92,11 +132,18 @@ describe('markdownDiagramSession', () => {
       name: 'Diagram 2',
       originalContent: '{"a":2}'
     });
+    const created = { id: 'new-2', path: 'b/new.json' };
+    rememberCreatedMarkdownDiagram('session-1', { id: 'new-1', path: 'a/new.json' });
+    rememberCreatedMarkdownDiagram('session-2', created);
 
     clearMarkdownDiagramSession('session-1');
 
-    expect(getMarkdownDiagramRollbackRecords('session-1')).toEqual([]);
-    expect(getMarkdownDiagramRollbackRecords('session-2')).toHaveLength(1);
+    expect(getMarkdownDiagramSession('session-1')).toEqual({
+      createdDiagrams: [],
+      rollbackRecords: []
+    });
+    expect(getMarkdownDiagramSession('session-2').createdDiagrams).toEqual([created]);
+    expect(getMarkdownDiagramSession('session-2').rollbackRecords).toHaveLength(1);
   });
 
   it('builds the close impact summary', () => {

@@ -6,6 +6,7 @@ import {
   useUploadMarkdownAttachment
 } from '../../hooks/useAttachments';
 import type { ContentScope } from '../../hooks/useContentScope';
+import { orpcClient } from '../../lib/orpcClient';
 
 export type MarkdownEditorAttachmentsOptions = {
   contentScope: ContentScope;
@@ -25,13 +26,32 @@ export const useMarkdownEditorAttachments = ({
   onDownloadAttachment
 }: MarkdownEditorAttachmentsOptions) => {
   const uploadAttachmentMutation = useUploadMarkdownAttachment(contentScope, nodeId);
-  const deleteAttachmentMutation = useDeleteMarkdownAttachment(contentScope, nodeId);
+  const { mutateAsync: deleteAttachment, isPending: isDeleting } = useDeleteMarkdownAttachment(
+    contentScope,
+    nodeId
+  );
   const [attachmentDeleteTarget, setAttachmentDeleteTarget] = useState<ProjectFile | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const deleteAttachment = useCallback(
-    (path: string) => deleteAttachmentMutation.mutateAsync(path),
-    [deleteAttachmentMutation]
+  const workspace = contentScope.workspaceId;
+  const deleteCreatedDiagramAttachments = useCallback(
+    async (diagramIds: string[]) => {
+      if (diagramIds.length === 0) return [];
+
+      // Resolve IDs against the saved document in case an attachment was moved or removed.
+      const { attachments, body } = await orpcClient.projects.getMarkdownContent({
+        params: { workspace, nodeId }
+      });
+      const ids = new Set(diagramIds);
+      const deletedIds: string[] = [];
+      for (const { id, path, type } of attachments) {
+        if (type !== 'diagram' || !ids.has(id) || body.includes(id)) continue;
+        await deleteAttachment(path);
+        deletedIds.push(id);
+      }
+      return deletedIds;
+    },
+    [deleteAttachment, nodeId, workspace]
   );
 
   const onOpen = useCallback(
@@ -72,13 +92,13 @@ export const useMarkdownEditorAttachments = ({
     items: data?.attachments ?? [],
     fileInputRef,
     isUploading: uploadAttachmentMutation.isPending,
-    isDeleting: deleteAttachmentMutation.isPending,
+    isDeleting,
     onOpen,
     onInputChange,
     onRequestDelete,
     attachmentDeleteTarget,
     onDeleteConfirm,
     cancelDelete,
-    deleteAttachment
+    deleteCreatedDiagramAttachments
   };
 };

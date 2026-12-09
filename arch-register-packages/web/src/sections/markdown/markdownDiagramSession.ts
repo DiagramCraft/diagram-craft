@@ -25,6 +25,14 @@ export type MarkdownCloseImpactSummary = {
   nonRevertableDiagrams: MarkdownCloseDiagramImpact[];
 };
 
+type MarkdownDiagramSession = {
+  createdDiagrams: DiagramSessionRecord[];
+  rollbackRecords: MarkdownDiagramRollbackRecord[];
+};
+
+// Earlier sessions stored only the rollback record array.
+type StoredSessions = Record<string, MarkdownDiagramSession | MarkdownDiagramRollbackRecord[]>;
+
 const STORAGE_KEY = 'markdown-diagram-session-v1';
 
 const getStorage = () => {
@@ -32,29 +40,42 @@ const getStorage = () => {
   return window.sessionStorage;
 };
 
-const readAllSessions = (): Record<string, MarkdownDiagramRollbackRecord[]> => {
+const readAllSessions = (): StoredSessions => {
   const storage = getStorage();
   if (!storage) return {};
 
   try {
     const raw = storage.getItem(STORAGE_KEY);
     if (!raw) return {};
-    const parsed = JSON.parse(raw) as Record<string, MarkdownDiagramRollbackRecord[]>;
-    return parsed;
+    return (JSON.parse(raw) as StoredSessions | null) ?? {};
   } catch {
     return {};
   }
 };
 
-const writeAllSessions = (allSessions: Record<string, MarkdownDiagramRollbackRecord[]>) => {
+const writeAllSessions = (allSessions: StoredSessions) => {
   const storage = getStorage();
   if (!storage) return;
   storage.setItem(STORAGE_KEY, JSON.stringify(allSessions));
 };
 
-const writeSessionRecords = (sessionId: string, records: MarkdownDiagramRollbackRecord[]) => {
+const readSession = (entry: StoredSessions[string] | undefined): MarkdownDiagramSession =>
+  Array.isArray(entry)
+    ? { createdDiagrams: [], rollbackRecords: entry }
+    : (entry ?? { createdDiagrams: [], rollbackRecords: [] });
+
+export const getMarkdownDiagramSession = (sessionId: string) =>
+  readSession(readAllSessions()[sessionId]);
+
+const updateSession = (
+  sessionId: string,
+  update: (session: MarkdownDiagramSession) => MarkdownDiagramSession
+) => {
   const allSessions = readAllSessions();
-  allSessions[sessionId] = records;
+  const session = readSession(allSessions[sessionId]);
+  const updated = update(session);
+  if (updated === session) return;
+  allSessions[sessionId] = updated;
   writeAllSessions(allSessions);
 };
 
@@ -69,11 +90,11 @@ export const hashDiagramContent = (content: string): string => {
   return (hash >>> 0).toString(16);
 };
 
-export const getMarkdownDiagramRollbackRecords = (
-  sessionId: string
-): MarkdownDiagramRollbackRecord[] => {
-  const allSessions = readAllSessions();
-  return allSessions[sessionId] ?? [];
+export const rememberCreatedMarkdownDiagram = (sessionId: string, record: DiagramSessionRecord) => {
+  updateSession(sessionId, session => {
+    if (session.createdDiagrams.some(existing => existing.id === record.id)) return session;
+    return { ...session, createdDiagrams: [...session.createdDiagrams, record] };
+  });
 };
 
 export const rememberMarkdownDiagramOriginal = (
@@ -85,20 +106,23 @@ export const rememberMarkdownDiagramOriginal = (
     originalContent: string;
   }
 ) => {
-  const records = getMarkdownDiagramRollbackRecords(sessionId);
-  if (records.some(existing => existing.diagramId === record.diagramId)) return;
-
-  writeSessionRecords(sessionId, [
-    ...records,
-    {
-      diagramId: record.diagramId,
-      path: record.path,
-      name: record.name,
-      originalContent: record.originalContent,
-      originalContentHash: hashDiagramContent(record.originalContent),
-      sawCollaborators: false
+  updateSession(sessionId, session => {
+    if (session.rollbackRecords.some(existing => existing.diagramId === record.diagramId)) {
+      return session;
     }
-  ]);
+
+    return {
+      ...session,
+      rollbackRecords: [
+        ...session.rollbackRecords,
+        {
+          ...record,
+          originalContentHash: hashDiagramContent(record.originalContent),
+          sawCollaborators: false
+        }
+      ]
+    };
+  });
 };
 
 export const updateMarkdownDiagramSessionRecord = (
@@ -106,18 +130,19 @@ export const updateMarkdownDiagramSessionRecord = (
   diagramId: string,
   update: Partial<MarkdownDiagramRollbackRecord>
 ) => {
-  const records = getMarkdownDiagramRollbackRecords(sessionId);
-  const nextRecords = records.map(record =>
-    record.diagramId === diagramId
-      ? {
-          ...record,
-          ...update,
-          sawCollaborators: record.sawCollaborators || (update.sawCollaborators ?? false)
-        }
-      : record
-  );
+  updateSession(sessionId, session => {
+    const index = session.rollbackRecords.findIndex(record => record.diagramId === diagramId);
+    if (index === -1) return session;
 
-  writeSessionRecords(sessionId, nextRecords);
+    const record = session.rollbackRecords[index]!;
+    const rollbackRecords = [...session.rollbackRecords];
+    rollbackRecords[index] = {
+      ...record,
+      ...update,
+      sawCollaborators: record.sawCollaborators || (update.sawCollaborators ?? false)
+    };
+    return { ...session, rollbackRecords };
+  });
 };
 
 export const clearMarkdownDiagramSession = (sessionId: string) => {
