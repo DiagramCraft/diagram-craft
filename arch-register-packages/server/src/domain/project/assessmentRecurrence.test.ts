@@ -35,4 +35,32 @@ describe('computeNextOccurrenceAt', () => {
     const next = computeNextOccurrenceAt({ type: 'monthly', intervalMonths: 3 }, from);
     expect(next.toISOString()).toBe('2026-04-01T00:00:00.000Z');
   });
+
+  const monthly = (iso: string, intervalMonths = 1) =>
+    computeNextOccurrenceAt({ type: 'monthly', intervalMonths }, new Date(iso)).toISOString();
+
+  it('clamps Jan 31 to Feb 28 in a non-leap year', () => {
+    expect(monthly('2026-01-31T00:00:00.000Z')).toBe('2026-02-28T00:00:00.000Z');
+  });
+
+  it('clamps Jan 31 to Feb 29 in a leap year', () => {
+    expect(monthly('2028-01-31T00:00:00.000Z')).toBe('2028-02-29T00:00:00.000Z');
+  });
+
+  it('continues from the clamped date on the following cycle', () => {
+    expect(monthly('2026-02-28T00:00:00.000Z')).toBe('2026-03-28T00:00:00.000Z');
+  });
+
+  it('preserves time of day when clamping', () => {
+    expect(monthly('2026-01-31T13:45:10.123Z')).toBe('2026-02-28T13:45:10.123Z');
+  });
+
+  it('handles year rollover with clamping', () => {
+    expect(monthly('2025-11-30T00:00:00.000Z', 3)).toBe('2026-02-28T00:00:00.000Z');
+    expect(monthly('2025-12-31T00:00:00.000Z', 2)).toBe('2026-02-28T00:00:00.000Z');
+  });
+
+  it('handles intervals longer than a year', () => {
+    expect(monthly('2026-01-31T00:00:00.000Z', 13)).toBe('2027-02-28T00:00:00.000Z');
+  });
 });
