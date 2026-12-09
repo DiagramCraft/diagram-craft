@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Dialog } from '@diagram-craft/app-components/Dialog';
 import { useOpenDiagram } from '../diagram/useOpenDiagram';
-import { useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router';
+import { useLocation, useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router';
 import type { MarkdownSearchParams } from '../../routes/searchParams';
 import type { ProjectFile } from '@arch-register/api-types/projectContentContract';
 import type { ContentScope } from '../../hooks/useContentScope';
@@ -42,6 +42,11 @@ import {
 } from './useMarkdownEditorController';
 import { newid } from '@diagram-craft/utils/id';
 
+type WikiRenameTransition = {
+  source: { pathname: string; nodeId: string };
+  destinationPathname?: string;
+};
+
 const relativeDate = (iso: string): string => {
   const ms = Date.now() - new Date(iso).getTime();
   const days = Math.floor(ms / 86400000);
@@ -59,10 +64,27 @@ const relativeDate = (iso: string): string => {
 export const MarkdownEditorScreen = () => {
   const params = useParams({ strict: false });
   const search = useSearch({ strict: false });
+  const pathname = useLocation({ select: location => location.pathname });
+  const router = useRouter();
+  const [renameTransition, setRenameTransition] = useState<WikiRenameTransition>();
+  // The tree can drop the old path before the router has switched to the new one.
+  const renamingNodeId =
+    renameTransition &&
+    (pathname === renameTransition.source.pathname ||
+      pathname === renameTransition.destinationPathname)
+      ? renameTransition.source.nodeId
+      : undefined;
   // workspaceSlug is always present: this screen only mounts under the entity/project/content
   // wiki routes. nodeId is omitted by the new-document routes, which signals draft mode.
   const workspaceSlug = params.workspaceSlug!;
-  const { nodeId, isDraft, resolving } = useWikiNodeId({ redirect: true });
+  const {
+    nodeId: resolvedNodeId,
+    isDraft,
+    resolving
+  } = useWikiNodeId({
+    redirect: !renamingNodeId
+  });
+  const nodeId = renamingNodeId ?? resolvedNodeId;
   const { projectId, entityId } = params;
   const navigate = useNavigate();
   const href = useLocation({ select: location => location.href });
@@ -119,6 +141,49 @@ export const MarkdownEditorScreen = () => {
   );
   const isReadOnly = !!file?.read_only;
   const updatedLabel = file?.updated_at ? relativeDate(file.updated_at) : null;
+
+  useEffect(() => {
+    if (
+      renameTransition &&
+      (!renamingNodeId ||
+        (pathname === renameTransition.destinationPathname && resolvedNodeId === renamingNodeId))
+    ) {
+      setRenameTransition(current => (current === renameTransition ? undefined : current));
+    }
+  }, [pathname, renameTransition, renamingNodeId, resolvedNodeId]);
+
+  const handleRenameFile = useCallback(
+    async (newName: string) => {
+      const source = { pathname, nodeId };
+      setRenameTransition({ source });
+      const clearTransition = () =>
+        setRenameTransition(current => (current?.source === source ? undefined : current));
+
+      try {
+        const renamed = await renameFile(newName);
+        if (!renamed || router.latestLocation.pathname !== source.pathname) {
+          clearTransition();
+          return;
+        }
+
+        const ref = markdownPageRef(renamed);
+        const route = projectId
+          ? projectMarkdownRoute(workspaceSlug, asProjectPublicId(projectId), ref)
+          : entityId
+            ? entityMarkdownRoute(workspaceSlug, asEntityPublicId(entityId), ref)
+            : workspaceMarkdownRoute(workspaceSlug, ref);
+        const destinationPathname = router.buildLocation(route).pathname;
+        setRenameTransition(current =>
+          current?.source === source ? { source, destinationPathname } : current
+        );
+        await navigate({ ...route, search: true, hash: true, replace: true });
+      } catch (error) {
+        clearTransition();
+        throw error;
+      }
+    },
+    [entityId, navigate, nodeId, pathname, projectId, renameFile, router, workspaceSlug]
+  );
 
   const updateSearch = useCallback<MarkdownEditorSearchUpdate>(
     (next, replace = false) => {
@@ -314,7 +379,7 @@ export const MarkdownEditorScreen = () => {
       onDownloadAttachment: downloadAttachment
     },
     file: {
-      renameFile,
+      renameFile: handleRenameFile,
       deleteFile
     },
     diagram
@@ -338,7 +403,7 @@ export const MarkdownEditorScreen = () => {
     setPendingDiagram(current => (current?.href === href ? current : null));
   }, [href]);
 
-  if (!isDraft && (resolving || isLoading)) {
+  if (!isDraft && ((!renamingNodeId && resolving) || isLoading)) {
     return (
       <div className={styles.screen}>
         <LoadingState text="Loading…" />

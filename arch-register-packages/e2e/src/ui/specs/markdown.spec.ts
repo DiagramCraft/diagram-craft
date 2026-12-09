@@ -4,6 +4,8 @@ import type { DocumentType } from '@arch-register/api-types/documentContract';
 import type { MarkdownContent } from '@arch-register/api-types/projectMarkdownContract';
 import type { ProjectFile } from '@arch-register/api-types/projectContentContract';
 import { test } from '../fixtures';
+import { customerApiEntity } from '../support/entities';
+import { portalRedesignProject } from '../support/projects';
 import { defaultWorkspace } from '../support/workspaces';
 
 const WIKI_HOME_ID = '00000000-0000-0000-0031-000000000006';
@@ -47,6 +49,76 @@ test.describe('markdown editor', () => {
       page.getByRole('heading', { name: 'Example Corp Wiki', exact: true })
     ).toBeVisible();
   });
+
+  for (const { scope, apiPath, wikiPath } of [
+    { scope: 'workspace', apiPath: '/content', wikiPath: '/content/wiki' },
+    {
+      scope: 'project',
+      apiPath: `/projects/${portalRedesignProject.id}`,
+      wikiPath: `/projects/${portalRedesignProject.id}/wiki`
+    },
+    {
+      scope: 'entity',
+      apiPath: `/entities/${customerApiEntity.publicId}`,
+      wikiPath: `/entities/${customerApiEntity.publicId}/wiki`
+    }
+  ]) {
+    test(`replaces the URL after renaming an open ${scope} wiki page`, async ({ page }) => {
+      const workspace = defaultWorkspace.slug;
+      const api = `/api/application/v1/${workspace}`;
+      const filesApi = `${api}${apiPath}${scope === 'entity' ? '/content' : ''}/files`;
+      const folder = `rename-${randomUUID()}`;
+      const originalName = 'Original wiki page';
+      const newName = 'Renamed wiki page';
+      const body = 'This content stays visible after the rename.';
+      const created = await page.request.post(`${api}${apiPath}/markdown`, {
+        data: { name: originalName, folder }
+      });
+      await expect(created).toBeOK();
+      const { id } = (await created.json()) as ProjectFile;
+      const markdownUrl = `${api}/markdown/${id}`;
+      await expect(await page.request.put(markdownUrl, { data: { body } })).toBeOK();
+
+      await page.goto(
+        `/${workspace}${wikiPath}/${folder}/${encodeURIComponent(originalName)}?mode=preview#section`
+      );
+      await expect(page.getByText(body, { exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Document actions' }).click();
+      await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+      const dialog = page.getByRole('alertdialog', { name: 'Rename document' });
+      await dialog.getByRole('textbox').fill(newName);
+
+      const relocated = page.waitForResponse(
+        response =>
+          response.request().method() === 'PUT' &&
+          new URL(response.url()).pathname === `${filesApi}/relocate`
+      );
+      await dialog.getByRole('button', { name: 'Rename', exact: true }).click();
+      const response = await relocated;
+      expect(response.status()).toBe(200);
+      expect(await response.json()).toMatchObject({ id, path: `${folder}/${newName}.md` });
+
+      await expect(page).toHaveURL(
+        url =>
+          decodeURIComponent(url.pathname) === `/${workspace}${wikiPath}/${folder}/${newName}` &&
+          url.searchParams.get('mode') === 'preview' &&
+          url.hash === '#section'
+      );
+      await expect(dialog).toBeHidden();
+      await expect(page.getByRole('heading', { name: newName, exact: true })).toBeVisible();
+      await expect(page.getByText(body, { exact: true })).toBeVisible();
+
+      const reloaded = page.waitForResponse(
+        response => new URL(response.url()).pathname === markdownUrl
+      );
+      await page.reload();
+      expect((await reloaded).status()).toBe(200);
+      await expect(page.getByText(body, { exact: true })).toBeVisible();
+
+      await page.goBack();
+      await expect(page).toHaveURL(url => url.pathname === `/${workspace}`);
+    });
+  }
 
   test('restores editor mode through reload and browser history', async ({ page }) => {
     await page.goto(`/${defaultWorkspace.slug}/content/wiki/${WIKI_HOME_ID}`);
