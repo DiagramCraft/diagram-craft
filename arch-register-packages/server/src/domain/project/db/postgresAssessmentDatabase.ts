@@ -22,10 +22,15 @@ export class PostgresAssessmentDatabase extends PostgresDatabaseBase implements 
     return row ? assessmentMapper(row) : null;
   }
 
-  async getAssessmentById(workspace: string, id: string) {
-    const [row] = await this.sql<DatabaseRow[]>`
-      SELECT * FROM assessment WHERE workspace = ${workspace} AND id = ${id}
-    `;
+  async getAssessmentById(workspace: string, id: string, options?: { forUpdate?: boolean }) {
+    const [row] = options?.forUpdate
+      ? await this.sql<DatabaseRow[]>`
+          SELECT * FROM assessment WHERE workspace = ${workspace} AND id = ${id}
+          FOR NO KEY UPDATE
+        `
+      : await this.sql<DatabaseRow[]>`
+          SELECT * FROM assessment WHERE workspace = ${workspace} AND id = ${id}
+        `;
     return row ? assessmentMapper(row) : null;
   }
 

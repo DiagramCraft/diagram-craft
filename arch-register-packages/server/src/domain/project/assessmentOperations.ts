@@ -313,20 +313,26 @@ export const updateAssessment = async (
         : undefined;
 
       const row = await db.core.transaction(async tx => {
+        // Re-read under lock so lifecycle fields reflect any recurrence rollover that committed
+        // after the authorization read above
+        const current = await tx.project.assessments.getAssessmentById(ws, id, {
+          forUpdate: true
+        });
+        if (!current) return null;
         const updated = await tx.project.assessments.updateAssessment(
           ws,
           project.id,
           id,
           buildUpdateAssessmentInput(
             scopeConditions === undefined ? body : { ...body, scope_conditions: scopeConditions },
-            existing,
+            current,
             new Date()
           )
         );
         if (updated) {
           const responses = await tx.project.assessmentResponses.listAllAssessmentResponses(ws, id);
           const previousDerivedIds = new Set(
-            existing.fields.filter(field => field.type === 'derived').map(field => field.id)
+            current.fields.filter(field => field.type === 'derived').map(field => field.id)
           );
           for (const response of responses) {
             const responseValues = { ...response.values };
@@ -398,30 +404,35 @@ export const updateAssessmentStatus = async (
       const schemas = await db.catalog.listSchemas(ws);
 
       const row = await db.core.transaction(async tx => {
+        // Re-read under lock so a recurrence rollover committed since the read above is kept
+        const current = await tx.project.assessments.getAssessmentById(ws, id, {
+          forUpdate: true
+        });
+        if (!current) return null;
         const now = new Date();
         let updated = await tx.project.assessments.updateAssessment(ws, project.id, id, {
-          name: oldRow.name,
-          description: oldRow.description,
+          name: current.name,
+          description: current.description,
           status: body.status,
-          mode: oldRow.mode,
-          scope: oldRow.scope,
-          scope_conditions: oldRow.scope_conditions,
-          fields: oldRow.fields,
-          groups: oldRow.groups,
-          assigned_team_ids: oldRow.assigned_team_ids,
-          due_at: oldRow.due_at,
-          recurrence: oldRow.recurrence,
-          response_window_days: oldRow.response_window_days,
-          current_occurrence: oldRow.current_occurrence,
-          pending_occurrence_job_run_id: oldRow.pending_occurrence_job_run_id,
-          next_occurrence_at: oldRow.next_occurrence_at,
+          mode: current.mode,
+          scope: current.scope,
+          scope_conditions: current.scope_conditions,
+          fields: current.fields,
+          groups: current.groups,
+          assigned_team_ids: current.assigned_team_ids,
+          due_at: current.due_at,
+          recurrence: current.recurrence,
+          response_window_days: current.response_window_days,
+          current_occurrence: current.current_occurrence,
+          pending_occurrence_job_run_id: current.pending_occurrence_job_run_id,
+          next_occurrence_at: current.next_occurrence_at,
           updated_at: now
         });
         if (updated) {
-          if (oldRow.status !== 'open' && body.status === 'open') {
+          if (current.status !== 'open' && body.status === 'open') {
             await openAssessmentGovernanceCase(tx, ws, authCtx.userId, updated);
             updated = await scheduleNextAssessmentOccurrence(tx, ws, updated, now);
-          } else if (oldRow.status === 'open' && body.status !== 'open') {
+          } else if (current.status === 'open' && body.status !== 'open') {
             await closeAssessmentGovernanceCase(tx, ws, updated.id);
             updated = await cancelPendingAssessmentOccurrence(tx, ws, updated, now);
           }
