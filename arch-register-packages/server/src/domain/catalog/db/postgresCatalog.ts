@@ -20,7 +20,8 @@ import type {
   PinnedEntityDbCreate,
   EntityVersionDbCreate,
   EntityVersionKind,
-  TimelineMarkerDbResult
+  TimelineMarkerDbResult,
+  TimelineMarkerScope
 } from './catalogDatabase';
 import { ENTITY_SELECT_SQL, catalogMappers, resolveEntityListPagination } from './catalogDatabase';
 import { compileEntityViewPermissionScope } from './entityPermissionScope';
@@ -1224,13 +1225,39 @@ export class PostgresCatalogDatabase extends PostgresDatabaseBase implements Cat
     return rows.map(row => row.record_id);
   }
 
-  async listTimelineMarkers(workspace: string) {
+  async listTimelineMarkers(workspace: string, scope: TimelineMarkerScope) {
     return this.sql<TimelineMarkerDbResult[]>`
+      WITH visible_entities AS (SELECT unnest(${scope.entityIds}::uuid[]) AS id),
+           visible_records AS (
+             SELECT id FROM visible_entities
+             UNION ALL SELECT unnest(${scope.relationIds}::uuid[])
+           )
       SELECT date, type, COUNT(*)::int AS count FROM (
-        SELECT COALESCE(c.effective_date, m.target_date)::text AS date, 'future_update' AS type FROM entity_change_case c LEFT JOIN project_milestone m ON m.id = c.milestone_id WHERE c.workspace = ${workspace} AND c.status = 'planned' AND COALESCE(c.effective_date, m.target_date) IS NOT NULL
-        UNION ALL SELECT created_at::date::text AS date, 'saved_version' AS type FROM record_version WHERE workspace = ${workspace} AND kind = 'saved_version'
-        UNION ALL SELECT COALESCE(c.effective_date, m.target_date)::text AS date, 'applied' AS type FROM entity_change_case c LEFT JOIN project_milestone m ON m.id = c.milestone_id WHERE c.workspace = ${workspace} AND c.status = 'applied' AND COALESCE(c.effective_date, m.target_date) IS NOT NULL
-      ) markers GROUP BY date, type ORDER BY date ASC
+        SELECT v.created_at::date::text AS date, 'saved_version' AS type
+        FROM record_version v
+        WHERE v.workspace = ${workspace} AND v.kind = 'saved_version'
+          AND v.record_id IN (SELECT id FROM visible_entities)
+        UNION ALL
+        SELECT COALESCE(c.effective_date, m.target_date)::text AS date,
+               CASE c.status WHEN 'planned' THEN 'future_update' ELSE 'applied' END AS type
+        FROM entity_change_case c
+        LEFT JOIN project_milestone m ON m.id = c.milestone_id AND m.workspace = c.workspace
+        WHERE c.workspace = ${workspace} AND c.purpose = 'planned_change'
+          AND c.status IN ('planned', 'applied')
+          AND COALESCE(c.effective_date, m.target_date) IS NOT NULL
+          AND (c.project_id IS NULL OR c.project_id = ANY(${scope.projectIds}::uuid[]))
+          AND EXISTS (
+            SELECT 1 FROM entity_change_case_revision r
+            JOIN record_change_case_record_version member
+              ON member.revision_id = r.id AND member.workspace = r.workspace
+            WHERE r.workspace = c.workspace AND r.case_id = c.id
+              AND r.revision_number = (
+                SELECT MAX(latest.revision_number) FROM entity_change_case_revision latest
+                WHERE latest.workspace = c.workspace AND latest.case_id = c.id
+              )
+              AND member.record_id IN (SELECT id FROM visible_records)
+          )
+      ) markers GROUP BY date, type ORDER BY date, type
     `;
   }
 

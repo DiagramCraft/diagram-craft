@@ -20,7 +20,8 @@ import type {
   PinnedEntityDbCreate,
   EntityVersionDbCreate,
   EntityVersionKind,
-  TimelineMarkerDbResult
+  TimelineMarkerDbResult,
+  TimelineMarkerScope
 } from './catalogDatabase';
 import { ENTITY_SELECT_SQL, catalogMappers, resolveEntityListPagination } from './catalogDatabase';
 import { compileEntityViewPermissionScope } from './entityPermissionScope';
@@ -1202,26 +1203,48 @@ export class SqliteCatalogDatabase extends SqliteDatabaseBase implements Catalog
     );
   }
 
-  async listTimelineMarkers(workspace: string) {
+  async listTimelineMarkers(workspace: string, scope: TimelineMarkerScope) {
     return this.all(
-      `SELECT date, type, COUNT(*) AS count FROM (
-         SELECT COALESCE(c.effective_date, m.target_date) AS date, 'future_update' AS type
-         FROM entity_change_case c
-         LEFT JOIN project_milestone m ON m.id = c.milestone_id
-         WHERE c.workspace = ? AND c.status = 'planned' AND COALESCE(c.effective_date, m.target_date) IS NOT NULL
+      `WITH visible_entities AS (SELECT value AS id FROM json_each(?)),
+            visible_records AS (
+              SELECT id FROM visible_entities
+              UNION ALL SELECT value FROM json_each(?)
+            )
+       SELECT date, type, COUNT(*) AS count FROM (
+         SELECT substr(v.created_at, 1, 10) AS date, 'saved_version' AS type
+         FROM record_version v
+         WHERE v.workspace = ? AND v.kind = 'saved_version'
+           AND v.record_id IN (SELECT id FROM visible_entities)
          UNION ALL
-         SELECT substr(created_at, 1, 10) AS date, 'saved_version' AS type
-         FROM record_version
-         WHERE workspace = ? AND kind = 'saved_version'
-         UNION ALL
-         SELECT COALESCE(c.effective_date, m.target_date) AS date, 'applied' AS type
+         SELECT COALESCE(c.effective_date, m.target_date) AS date,
+                CASE c.status WHEN 'planned' THEN 'future_update' ELSE 'applied' END AS type
          FROM entity_change_case c
-         LEFT JOIN project_milestone m ON m.id = c.milestone_id
-         WHERE c.workspace = ? AND c.status = 'applied' AND COALESCE(c.effective_date, m.target_date) IS NOT NULL
+         LEFT JOIN project_milestone m ON m.id = c.milestone_id AND m.workspace = c.workspace
+         WHERE c.workspace = ? AND c.purpose = 'planned_change'
+           AND c.status IN ('planned', 'applied')
+           AND COALESCE(c.effective_date, m.target_date) IS NOT NULL
+           AND (c.project_id IS NULL OR c.project_id IN (SELECT value FROM json_each(?)))
+           AND EXISTS (
+             SELECT 1 FROM entity_change_case_revision r
+             JOIN record_change_case_record_version member
+               ON member.revision_id = r.id AND member.workspace = r.workspace
+             WHERE r.workspace = c.workspace AND r.case_id = c.id
+               AND r.revision_number = (
+                 SELECT MAX(latest.revision_number) FROM entity_change_case_revision latest
+                 WHERE latest.workspace = c.workspace AND latest.case_id = c.id
+               )
+               AND member.record_id IN (SELECT id FROM visible_records)
+           )
        ) markers
        GROUP BY date, type
-       ORDER BY date ASC`,
-      [workspace, workspace, workspace],
+       ORDER BY date, type`,
+      [
+        JSON.stringify(scope.entityIds),
+        JSON.stringify(scope.relationIds),
+        workspace,
+        workspace,
+        JSON.stringify(scope.projectIds)
+      ],
       (row: Record<string, unknown>): TimelineMarkerDbResult => ({
         date: String(row['date']),
         type: row['type'] as TimelineMarkerDbResult['type'],

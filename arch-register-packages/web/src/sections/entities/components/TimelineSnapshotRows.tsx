@@ -2,9 +2,9 @@ import { useMemo } from 'react';
 import styles from './TimelineView.module.css';
 import { TypeBadge } from '../../../components/TypeBadge';
 import {
-  dateToTimelinePx,
   formatTimelineDate,
-  parseTimelineDate
+  parseTimelineDate,
+  type TimelineRange
 } from '../../../components/timeline/timelineUtils';
 import { resolveSchemaColor } from '../../../lib/schemaPresentation';
 import type {
@@ -63,9 +63,7 @@ type SnapBlockProps = {
   projectFilterId?: string;
   milestonesById: Map<string, Milestone>;
   schemaMap: Map<string, { schema: EntitySchema; index: number }>;
-  rangeStart: Date;
-  rangeEnd: Date;
-  totalWidth: number;
+  range: TimelineRange;
   startFieldId: string | null;
   endFieldId: string | null;
   TODAY: Date;
@@ -87,9 +85,7 @@ export const SnapBlock = ({
   milestonesById,
   projectFilterId,
   schemaMap,
-  rangeStart,
-  rangeEnd,
-  totalWidth,
+  range,
   startFieldId,
   endFieldId,
   TODAY,
@@ -102,6 +98,7 @@ export const SnapBlock = ({
   onEntityClick,
   onBarClick
 }: SnapBlockProps) => {
+  const { totalWidth, dateToPx: toPx } = range;
   const versions = timelineData?.versions ?? [];
   const changeCaseEntries = useMemo(() => toChangeCaseEntries(timelineData), [timelineData]);
 
@@ -138,10 +135,6 @@ export const SnapBlock = ({
   const projectColor = projectFilterId
     ? (projects.find(project => project.id === projectFilterId)?.color ?? 'var(--accent-fg)')
     : undefined;
-
-  const toPx = (d: Date | null): number => {
-    return dateToTimelinePx(d, rangeStart, rangeEnd, totalWidth);
-  };
 
   const s = schemaMap.get(entity._schema.id);
   const barColor =

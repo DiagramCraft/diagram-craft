@@ -2,7 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { createTestORPCClient } from '../helpers/fixtures';
 import { createPermissionApiTest, expect } from '../helpers/permissionFixtures';
 import { PERMISSIONS_DESIGN_ONLY_ID } from '../helpers/testIds';
-import { createFixtureUser } from '@arch-register/server/db/testSupport/fixtures';
+import {
+  createFixtureEntity,
+  createFixtureUser
+} from '@arch-register/server/db/testSupport/fixtures';
+import { seededSchemas } from '@arch-register/server/db/seedFixtures';
 
 const teamOnlyUserId = PERMISSIONS_DESIGN_ONLY_ID;
 const now = new Date('2026-02-03T00:00:00.000Z');
@@ -110,6 +114,90 @@ test.describe('project permission routes', () => {
         change => change.changeCase.project_id
       )
     ).toEqual([resources.projectIds.portalRedesign]);
+  });
+
+  test('filtering: point-in-time markers count only visible records and projects', async ({
+    server,
+    personas,
+    designOnlyAuth,
+    resources
+  }) => {
+    const workspace = resources.workspaceId;
+    const schema = seededSchemas.default.system.id;
+    const visibleEntity = await createFixtureEntity(server.db, workspace, schema, {
+      owner: resources.teamIds.design
+    });
+    const hiddenEntity = await createFixtureEntity(server.db, workspace, schema, {
+      owner: resources.teamIds.platform
+    });
+    const sharedDate = '2037-01-05';
+    const hiddenDate = '2037-01-06';
+    const saveVersion = (recordId: string, version: number, date: string) =>
+      server.db.catalog.createEntityVersion({
+        id: randomUUID(),
+        workspace,
+        record_id: recordId,
+        version_number: version,
+        kind: 'saved_version',
+        commit_message: null,
+        created_at: new Date(`${date}T12:00:00.000Z`),
+        created_by: null,
+        state: {},
+        applied_case_revision_id: null
+      });
+    const createCase = (projectId: string, date: string, entityIds: string[]) =>
+      server.db.changeCase.createCase({
+        id: randomUUID(),
+        workspace,
+        project_id: projectId,
+        name: null,
+        description: null,
+        effective_date: date,
+        milestone_id: null,
+        message: null,
+        created_by: null,
+        created_at: now,
+        members: entityIds.map(entityId => ({
+          entity_id: entityId,
+          base_version: 1,
+          base_state: {},
+          proposed_state: {},
+          diff: {}
+        }))
+      });
+
+    await saveVersion(visibleEntity.id, 1, sharedDate);
+    await saveVersion(hiddenEntity.id, 1, sharedDate);
+    await saveVersion(hiddenEntity.id, 2, hiddenDate);
+
+    const { portalRedesign, authMigration } = resources.projectIds;
+    await createCase(portalRedesign, sharedDate, [visibleEntity.id, hiddenEntity.id]);
+    await createCase(portalRedesign, sharedDate, [hiddenEntity.id]);
+    await createCase(authMigration, sharedDate, [visibleEntity.id]);
+    const visibleApplied = await createCase(portalRedesign, sharedDate, [visibleEntity.id]);
+    const hiddenApplied = await createCase(authMigration, hiddenDate, [visibleEntity.id]);
+    await server.db.changeCase.markCaseApplied(workspace, visibleApplied.id, now);
+    await server.db.changeCase.markCaseApplied(workspace, hiddenApplied.id, now);
+
+    const params = { workspace: 'default' };
+    const designOnlyOrpc = createTestORPCClient(server.baseUrl, designOnlyAuth);
+    const [admin, scoped] = await Promise.all([
+      personas.workspaceAdmin.orpc.entities.timelineMarkers({ params }),
+      designOnlyOrpc.entities.timelineMarkers({ params })
+    ]);
+    const testDates = ({ date }: { date: string }) => date === sharedDate || date === hiddenDate;
+    expect(admin.filter(testDates)).toEqual([
+      { date: sharedDate, type: 'applied', count: 1 },
+      { date: sharedDate, type: 'future_update', count: 3 },
+      { date: sharedDate, type: 'saved_version', count: 2 },
+      { date: hiddenDate, type: 'applied', count: 1 },
+      { date: hiddenDate, type: 'saved_version', count: 1 }
+    ]);
+    expect(scoped.filter(testDates)).toEqual([
+      { date: sharedDate, type: 'applied', count: 1 },
+      { date: sharedDate, type: 'future_update', count: 1 },
+      { date: sharedDate, type: 'saved_version', count: 1 }
+    ]);
   });
 
   test('authorization: direct reads reject users without project access', async ({

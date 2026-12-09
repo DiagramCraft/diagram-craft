@@ -47,6 +47,28 @@ export const getTimelineConfigDefaults = (dateFields: FieldOption[]): TimelineCo
   includeUndated: true
 });
 
+/**
+ * Resolves the date mapping to render without touching the saved config. A saved field that is
+ * not among the current date field options (e.g. its schema is filtered out of the results) is
+ * temporarily replaced by a fallback, and used again as soon as it becomes available.
+ */
+export const resolveTimelineDateMapping = (
+  saved: TimelineConfig,
+  dateFields: FieldOption[],
+  schemasLoaded: boolean
+): TimelineConfig => {
+  if (!schemasLoaded) return saved;
+  const ids = new Set(dateFields.map(f => f.id));
+  const startValid = saved.startFieldId == null || ids.has(saved.startFieldId);
+  const endValid = saved.endFieldId == null || ids.has(saved.endFieldId);
+  if (startValid && endValid) return saved;
+  return {
+    ...saved,
+    startFieldId: startValid ? saved.startFieldId : (dateFields[0]?.id ?? null),
+    endFieldId: endValid ? saved.endFieldId : (dateFields[1]?.id ?? dateFields[0]?.id ?? null)
+  };
+};
+
 export const getDateValue = (entity: EntityRecord, fieldId: string | null): Date | null =>
   fieldId ? sharedGetDateValue(entity, fieldId) : null;
 

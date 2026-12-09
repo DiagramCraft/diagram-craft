@@ -41,10 +41,12 @@ describe('SnapshotTimeline', () => {
   });
 
   it('positions dated milestones and ignores invalid target dates', () => {
+    const boundary = new Date(2026, 6, 1);
     const context = buildSnapshotTimelineContext(
       args({
+        today: boundary,
         milestones: new Map([
-          ['m1', milestone({})],
+          ['m1', milestone({ target_date: '2026-07-01' })],
           ['m2', milestone({ id: 'm2', target_date: 'not-a-date' })]
         ])
       })
@@ -52,7 +54,11 @@ describe('SnapshotTimeline', () => {
 
     expect(context.milestoneMarkers).toHaveLength(1);
     expect(context.milestoneMarkers[0]?.milestone.id).toBe('m1');
-    expect(context.milestoneMarkers[0]?.px).toBeGreaterThan(0);
+    const boundaryIndex = context.columns.findIndex(column => +column.date === +boundary);
+    const headerOffset = boundaryIndex * columnWidths.quarter;
+    expect(boundaryIndex).toBeGreaterThan(0);
+    expect(context.milestoneMarkers[0]?.px).toBe(headerOffset);
+    expect(context.todayPx).toBe(headerOffset);
   });
 
   it('uses the timeline fallback range when no snapshot dates exist', () => {

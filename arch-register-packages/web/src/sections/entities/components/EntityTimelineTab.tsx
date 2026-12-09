@@ -15,6 +15,7 @@ import {
   formatTimelineDate,
   stringDateToTimelinePx,
   type TimelineColumnWidths,
+  type TimelineRange,
   type TimelineZoom
 } from '../../../components/timeline/timelineUtils';
 import { SnapshotChangeList } from './SnapshotChangeList';
@@ -236,9 +237,7 @@ export const EntityTimelineTab = ({
           {ownSnaps.length > 0 && (
             <OwnHistoryLane
               snaps={ownSnaps}
-              rangeStart={timeline.rangeStart}
-              rangeEnd={timeline.rangeEnd}
-              totalWidth={timeline.totalWidth}
+              range={timeline}
               selectedId={selectedSnap?.id}
               onSelect={handleSelect}
             />
@@ -252,9 +251,7 @@ export const EntityTimelineTab = ({
               isConflicted={conflictedProjectIds.has(projectId)}
               conflictedSnapIds={conflictedSnapIds}
               milestonesById={timelineMilestonesById}
-              rangeStart={timeline.rangeStart}
-              rangeEnd={timeline.rangeEnd}
-              totalWidth={timeline.totalWidth}
+              range={timeline}
               selectedId={selectedSnap?.id}
               onSelect={handleSelect}
             />
@@ -280,16 +277,12 @@ export const EntityTimelineTab = ({
 // ── Own history lane ───────────────────────────────────────────────────────────
 const OwnHistoryLane = ({
   snaps,
-  rangeStart,
-  rangeEnd,
-  totalWidth,
+  range,
   selectedId,
   onSelect
 }: {
   snaps: SnapEntry[];
-  rangeStart: Date;
-  rangeEnd: Date;
-  totalWidth: number;
+  range: TimelineRange;
   selectedId: string | undefined;
   onSelect: (snap: SnapEntry | null) => void;
 }) => (
@@ -298,11 +291,11 @@ const OwnHistoryLane = ({
       <span className={styles.etlLaneName}>Own history</span>
       <span className={styles.etlLaneDim}>({snaps.length})</span>
     </div>
-    <div className={`${styles.etlTrack} ${styles.etlTrackOwn}`} style={{ width: totalWidth }}>
+    <div className={`${styles.etlTrack} ${styles.etlTrackOwn}`} style={{ width: range.totalWidth }}>
       <div className={styles.etlBaseline} />
       {snaps.map(snap => {
         const createdAt = entryCreatedAt(snap);
-        const px = stringDateToTimelinePx(createdAt, rangeStart, rangeEnd, totalWidth);
+        const px = stringDateToTimelinePx(createdAt, range);
         if (px === null) return null;
         const status = entryStatus(snap);
         const isSaved = status === 'saved_version';
@@ -335,9 +328,7 @@ const ProjectLane = ({
   isConflicted,
   conflictedSnapIds,
   milestonesById,
-  rangeStart,
-  rangeEnd,
-  totalWidth,
+  range,
   selectedId,
   onSelect
 }: {
@@ -346,9 +337,7 @@ const ProjectLane = ({
   isConflicted: boolean;
   conflictedSnapIds: Set<string>;
   milestonesById: Map<string, Milestone>;
-  rangeStart: Date;
-  rangeEnd: Date;
-  totalWidth: number;
+  range: TimelineRange;
   selectedId: string | undefined;
   onSelect: (snap: SnapEntry | null) => void;
 }) => {
@@ -383,7 +372,7 @@ const ProjectLane = ({
       </button>
 
       {!collapsed && (
-        <div className={styles.etlTrack} style={{ width: totalWidth }}>
+        <div className={styles.etlTrack} style={{ width: range.totalWidth }}>
           <div className={styles.etlBaseline} />
           {snaps.map(snap => {
             if (snap.source !== 'project') return null;
@@ -391,7 +380,7 @@ const ProjectLane = ({
             const dateStr =
               getSnapshotEffectiveDate(snap.entry.changeCase, milestonesById) ??
               entryCreatedAt(snap);
-            const px = stringDateToTimelinePx(dateStr, rangeStart, rangeEnd, totalWidth);
+            const px = stringDateToTimelinePx(dateStr, range);
             if (px === null) return null;
             const isSelected = selectedId === snap.id;
             const isSnapConflict = conflictedSnapIds.has(snap.id);

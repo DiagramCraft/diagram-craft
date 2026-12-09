@@ -13,11 +13,10 @@ import {
   countEntities,
   countRelations,
   getEntityFacets,
-  getTimelineMarkers,
   getEntityTree,
   getEntity
 } from './entityQueryOperations';
-import { getTimelineViewData } from './entityTimelineOperations';
+import { getTimelineMarkers, getTimelineViewData } from './entityTimelineOperations';
 import {
   getEntityRelations,
   getBatchEntityRelations,
@@ -92,8 +91,8 @@ const entityHandlers = {
   }),
 
   timelineMarkers: entityRouter.entities.timelineMarkers.handler(async ({ context }) => {
-    const { workspace } = context;
-    return await getTimelineMarkers(context.db, workspace);
+    const { workspace, authCtx } = context;
+    return await getTimelineMarkers(context.db, workspace, authCtx);
   }),
 
   timelineView: entityRouter.entities.timelineView.handler(async ({ input, context }) => {

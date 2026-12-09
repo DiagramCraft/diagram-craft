@@ -2,9 +2,9 @@ import type { UIEvent } from 'react';
 import styles from './TimelineView.module.css';
 import { TimelineScaffold } from '../../../components/timeline/TimelineScaffold';
 import {
-  dateToTimelinePx,
   formatTimelineDate,
-  stringDateToTimelinePx
+  stringDateToTimelinePx,
+  type TimelineRange
 } from '../../../components/timeline/timelineUtils';
 import { resolveSchemaColor } from '../../../lib/schemaPresentation';
 import { TypeBadge } from '../../../components/TypeBadge';
@@ -37,10 +37,7 @@ type TimelineContentProps = {
   milestonesById: Map<string, Milestone>;
   schemaMap: Map<string, { schema: EntitySchema; index: number }>;
   lifecycleStates: WorkspaceLifecycleState[];
-  rangeStart: Date;
-  rangeEnd: Date;
-  totalWidth: number;
-  columns: Array<{ label: string; width: number; isCurrent: boolean }>;
+  range: TimelineRange;
   todayPx: number | null;
   visibleTodayPx: number | null;
   visibleMilestoneMarkers: Array<{ milestone: Milestone; px: number }>;
@@ -68,10 +65,7 @@ export const TimelineContent = ({
   milestonesById,
   schemaMap,
   lifecycleStates,
-  rangeStart,
-  rangeEnd,
-  totalWidth,
-  columns,
+  range,
   todayPx,
   visibleTodayPx,
   visibleMilestoneMarkers,
@@ -88,6 +82,7 @@ export const TimelineContent = ({
   onBarClick,
   onEntityPanelToggle
 }: TimelineContentProps) => {
+  const { columns, totalWidth, dateToPx } = range;
   const isEventMode =
     cfg.groupBy === 'snapshot' || cfg.groupBy === 'project' || cfg.groupBy === 'capability';
   const isCapabilityMode = cfg.groupBy === 'capability';
@@ -100,9 +95,7 @@ export const TimelineContent = ({
       projectFilterId={projectFilterId}
       milestonesById={milestonesById}
       schemaMap={schemaMap}
-      rangeStart={rangeStart}
-      rangeEnd={rangeEnd}
-      totalWidth={totalWidth}
+      range={range}
       startFieldId={cfg.startFieldId}
       endFieldId={cfg.endFieldId}
       TODAY={today}
@@ -199,7 +192,11 @@ export const TimelineContent = ({
       }
       todayLine={
         visibleTodayPx === null ? null : (
-          <div className={styles.todayLine} style={{ left: TL_LABEL_W + visibleTodayPx }}>
+          <div
+            className={styles.todayLine}
+            data-testid="entity-timeline-today"
+            style={{ left: TL_LABEL_W + visibleTodayPx }}
+          >
             <span className={styles.todayPip}>▾</span>
           </div>
         )
@@ -274,13 +271,11 @@ export const TimelineContent = ({
               let barLeft = 0;
               let barWidth = 0;
               if (!isMilestone && startD) {
-                barLeft = dateToTimelinePx(startD, rangeStart, rangeEnd, totalWidth);
-                const endX = dateToTimelinePx(endD ?? today, rangeStart, rangeEnd, totalWidth);
+                barLeft = dateToPx(startD);
+                const endX = dateToPx(endD ?? today);
                 barWidth = Math.max(6, endX - barLeft);
               }
-              const milestoneX = isMilestone
-                ? dateToTimelinePx(endD, rangeStart, rangeEnd, totalWidth)
-                : 0;
+              const milestoneX = isMilestone ? dateToPx(endD) : 0;
 
               const togglePanel = (ev: React.MouseEvent) => {
                 ev.stopPropagation();
@@ -385,18 +380,8 @@ export const TimelineContent = ({
                   {renderHorizonFills()}
                   {project.start_date && project.target_date
                     ? (() => {
-                        const barLeft = stringDateToTimelinePx(
-                          project.start_date,
-                          rangeStart,
-                          rangeEnd,
-                          totalWidth
-                        );
-                        const barRight = stringDateToTimelinePx(
-                          project.target_date,
-                          rangeStart,
-                          rangeEnd,
-                          totalWidth
-                        );
+                        const barLeft = stringDateToTimelinePx(project.start_date, range);
+                        const barRight = stringDateToTimelinePx(project.target_date, range);
                         if (barLeft == null || barRight == null) return null;
                         return (
                           <div
