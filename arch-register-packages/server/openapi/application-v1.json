@@ -94981,6 +94981,336 @@
         }
       }
     },
+    "/{workspace}/ai/inspect-spreadsheet": {
+      "post": {
+        "operationId": "ai.inspectSpreadsheet",
+        "summary": "List the sheets of an Excel workbook",
+        "description": "Parses an uploaded .xlsx workbook and returns its sheets with a short preview, so the caller can choose which sheets to extract from.",
+        "tags": [
+          "AI",
+          "AI"
+        ],
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "maxLength": 14000000,
+                    "description": "Base64-encoded .xlsx data"
+                  }
+                },
+                "required": [
+                  "file"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sheets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "rowCount": {
+                            "type": "number",
+                            "description": "Data rows after the header row"
+                          },
+                          "columns": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "Header labels"
+                          },
+                          "truncated": {
+                            "type": "boolean",
+                            "description": "True if rows or columns exceed the import limits"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "rowCount",
+                          "columns",
+                          "truncated"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "sheets"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/{workspace}/ai/extract-spreadsheet": {
+      "post": {
+        "operationId": "ai.extractSpreadsheet",
+        "summary": "Extract entities and relations from an Excel workbook",
+        "description": "Uses AI to propose entities and relations from the selected sheets of an .xlsx workbook. Nothing is created; the caller reviews and commits the proposals.",
+        "tags": [
+          "AI",
+          "AI"
+        ],
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "maxLength": 14000000,
+                    "description": "Base64-encoded .xlsx data"
+                  },
+                  "sheets": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 20,
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Names of the sheets to extract"
+                  }
+                },
+                "required": [
+                  "file",
+                  "sheets"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "nodes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "tempId": {
+                            "type": "string",
+                            "description": "Identifier local to this extraction"
+                          },
+                          "label": {
+                            "type": "string",
+                            "description": "Label as read from the diagram"
+                          },
+                          "schemaId": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Suggested entity schema id, if one fits"
+                          },
+                          "group": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Containing group/boundary label, if any"
+                          },
+                          "technology": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Technology annotation, if any"
+                          },
+                          "confidence": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1,
+                            "description": "Model confidence (0-1)"
+                          },
+                          "evidence": {
+                            "type": "string",
+                            "description": "What in the image supports this node"
+                          },
+                          "match": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "entityId": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "score": {
+                                    "type": "number",
+                                    "description": "Similarity 0-1 (1 = exact)"
+                                  }
+                                },
+                                "required": [
+                                  "entityId",
+                                  "name",
+                                  "score"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Suggested existing entity to link to"
+                          }
+                        },
+                        "required": [
+                          "tempId",
+                          "label",
+                          "schemaId",
+                          "group",
+                          "technology",
+                          "confidence",
+                          "evidence",
+                          "match"
+                        ]
+                      }
+                    },
+                    "edges": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "sourceTempId": {
+                            "type": "string"
+                          },
+                          "targetTempId": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "direction": {
+                            "enum": [
+                              "forward",
+                              "backward",
+                              "both",
+                              "none"
+                            ],
+                            "type": "string",
+                            "description": "Arrow direction"
+                          },
+                          "relationSchemaId": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Suggested relation schema id"
+                          },
+                          "confidence": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1
+                          },
+                          "evidence": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "sourceTempId",
+                          "targetTempId",
+                          "label",
+                          "direction",
+                          "relationSchemaId",
+                          "confidence",
+                          "evidence"
+                        ]
+                      }
+                    },
+                    "unmappedTypes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Type names seen that match no workspace schema"
+                    },
+                    "raw": {
+                      "type": "string",
+                      "description": "Raw AI response when parsing failed"
+                    }
+                  },
+                  "required": [
+                    "nodes",
+                    "edges",
+                    "unmappedTypes"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/{workspace}/ai/chat": {
       "post": {
         "operationId": "ai.chat",
