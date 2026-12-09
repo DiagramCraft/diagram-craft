@@ -74,7 +74,11 @@ export const assessmentMapper = (row: DatabaseRow): AssessmentDbResult => ({
 export type AssessmentDatabase = {
   listAssessments(ws: string): Promise<AssessmentDbResult[]>;
   getAssessment(ws: string, projectId: string, id: string): Promise<AssessmentDbResult | null>;
-  getAssessmentById(ws: string, id: string): Promise<AssessmentDbResult | null>;
+  getAssessmentById(
+    ws: string,
+    id: string,
+    options?: { forUpdate?: boolean }
+  ): Promise<AssessmentDbResult | null>;
   consumePendingOccurrenceJobRun(
     ws: string,
     id: string,
