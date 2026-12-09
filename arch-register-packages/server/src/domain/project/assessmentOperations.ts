@@ -1,7 +1,9 @@
 import type { DatabaseAdapter } from '../../db/database';
 import type { AuthenticatedEvent } from '../../middleware/auth';
+import type { AuthorizationContext } from '@arch-register/permissions';
 import {
   canAccessProject,
+  filterVisibleEntities,
   requireProjectAccess,
   requireProjectAction
 } from '../auth/authorization';
@@ -103,9 +105,11 @@ const getAssessmentStats = async (
       )
       .map(entity => entity.id)
   );
-  const scopedResponses = responses.filter(response => scopedEntityIds.has(response.entity_id));
+  const scopedResponses = visibleResponses.filter(response =>
+    scopedEntityIds.has(response.entity_id)
+  );
   return {
-    response_count: hasRestrictedConditions ? 0 : responses.length,
+    response_count: hasRestrictedConditions ? 0 : visibleResponses.length,
     completed_entity_count: countCompletedEntities(scopedResponses, row),
     team_acknowledge_status
   };
@@ -181,7 +185,7 @@ export const getAssessment = async (
   return runAuthorizedOperation({
     db: db,
     event: event,
-    scope: { kind: 'workspace', workspace: workspace },
+    scope: { kind: 'entity', workspace: workspace },
     fallback: 'Failed to retrieve assessment',
     dbErrorMessages: {
       unique: 'An assessment with that name already exists in this project'
