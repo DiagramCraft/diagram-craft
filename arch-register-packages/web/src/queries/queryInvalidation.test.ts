@@ -35,7 +35,12 @@ import {
   restorePinnedEntitiesCache
 } from './notifications';
 import { documentKeys, documentTypesQuery } from './documents';
-import { invalidateDeletedProject } from './projects';
+import {
+  entityProjectsQuery,
+  invalidateDeletedProject,
+  invalidateProjectUpdateQueries,
+  projectEntitiesQuery
+} from './projects';
 import { fieldGroupKeys } from './fieldGroups';
 import { relationSchemaKeys } from './relationSchemas';
 import {
@@ -129,6 +134,29 @@ describe('workspace-scoped invalidation', () => {
       ['audit', 'stats', 'ws-1'],
       ['workspace-analytics', 'ws-1']
     ]);
+  });
+
+  it('scopes entity project list invalidation to the workspace of the project update', async () => {
+    const queryClient = new QueryClient();
+    const firstEntity = { _uid: 'entity-1', _publicId: 'ENT-1' };
+    const secondEntity = { _uid: 'entity-2', _publicId: 'ENT-2' };
+    const otherWorkspaceEntity = { _uid: 'entity-3', _publicId: firstEntity._publicId };
+    const firstEntityProjects = entityProjectsQuery('ws-1', firstEntity).queryKey;
+    const secondEntityProjects = entityProjectsQuery('ws-1', secondEntity).queryKey;
+    const otherWorkspaceEntityProjects = entityProjectsQuery('ws-2', otherWorkspaceEntity).queryKey;
+    const projectEntities = projectEntitiesQuery('ws-1', 'PROJ-1').queryKey;
+
+    queryClient.setQueryData(firstEntityProjects, []);
+    queryClient.setQueryData(secondEntityProjects, []);
+    queryClient.setQueryData(otherWorkspaceEntityProjects, []);
+    queryClient.setQueryData(projectEntities, []);
+
+    await invalidateProjectUpdateQueries(queryClient, 'ws-1');
+
+    expect(queryClient.getQueryState(firstEntityProjects)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(secondEntityProjects)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(otherWorkspaceEntityProjects)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(projectEntities)?.isInvalidated).toBe(false);
   });
 
   it('evicts a deleted entity and refreshes relationship caches in its workspace', async () => {
@@ -266,15 +294,10 @@ describe('workspace-scoped invalidation', () => {
       projectId: 'project-1'
     });
 
-    expect(invalidateQueries.mock.calls.map(([options]) => options.queryKey)).toContainEqual([
-      'project-files',
-      'list',
-      'ws-1',
-      'project-1'
-    ]);
-    expect(
-      invalidateQueries.mock.calls.every(([options]) => !options.queryKey.includes('ws-2'))
-    ).toBe(true);
+    const queryKeys = invalidateQueries.mock.calls.map(([options]) => options.queryKey);
+    expect(queryKeys).toContainEqual(['project-files', 'list', 'ws-1', 'project-1']);
+    expect(queryKeys).toContainEqual(['project-entities', 'ws-1', 'project-1']);
+    expect(queryKeys.every(queryKey => !queryKey.includes('ws-2'))).toBe(true);
   });
 });
 
