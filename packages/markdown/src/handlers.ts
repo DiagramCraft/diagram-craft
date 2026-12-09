@@ -123,14 +123,9 @@ export class BlockquoteHandler implements BlockParser {
 
     let s = '';
     while (!stream.peek().isEmpty()) {
-      const lineMatch = stream.peek().match(this.re);
-      if (lineMatch) {
-        s += lineMatch[1];
-      } else {
-        s += stream.peek().text?.trim() ?? '';
-      }
-      s += '\n';
-      stream.consume();
+      const source = stream.consume().sourceText!;
+      const lineMatch = source.match(this.re);
+      s += `${lineMatch ? lineMatch[1] : source.trim()}\n`;
     }
 
     const lastASTNode = ast.at(-1);
@@ -286,9 +281,10 @@ export class ListHandler implements BlockParser {
         s += '\n';
         containsEmpty = true;
       } else if (lineMatch) {
-        s += lineMatch[3]!.replace(this.trimLeft, '');
+        const contentStart = lineMatch[1]!.length + lineMatch[2]!.length + 1;
+        s += current.sourceText!.slice(contentStart).replace(this.trimLeft, '');
       } else {
-        s += `\n${current.text?.replace(this.trimLeft, '') ?? ''}`;
+        s += `\n${current.sourceText!.replace(this.trimLeft, '')}`;
       }
 
       stream.consume();
@@ -528,26 +524,34 @@ export class HorizontalRulerHandler implements BlockParser {
   }
 }
 
-/**
- * Handles HTML blocks.
- * Example: <div>content</div>
- */
+const consumeHtmlBlock = (
+  stream: TokenStream,
+  terminator: RegExp,
+  subtype?: 'comment'
+): ASTNodeOfType<'html'> | ASTNodeOfType<'literal'> => {
+  const start = stream.line();
+  const lines: string[] = [];
+
+  while (!stream.isEOS()) {
+    const line = stream.consume().text!;
+    lines.push(line);
+    if (terminator.test(line)) {
+      return subtype === 'comment'
+        ? { type: 'html', subtype, html: `${lines.join('\n')}\n` }
+        : { type: 'html', html: lines.join('') };
+    }
+  }
+
+  return { type: 'literal', value: stream.sourceFrom(start), verbatim: true };
+};
+
+/** Handles HTML blocks starting with a line like "<div". */
 export class HtmlHandler implements BlockParser {
   parse(_parser: Parser, stream: TokenStream, ast: ASTNode[]): boolean {
     const m = stream.peek().match(/^<([a-z]+)$/);
     if (!m) return false;
 
-    const tagName = m[1];
-    let dest = '';
-
-    const re = new RegExp(`^<${tagName} */>`);
-    while (!stream.peek().match(re)) {
-      dest += stream.consume().text ?? '';
-    }
-
-    dest += stream.consume().text ?? '';
-
-    ast.push({ type: 'html', html: dest });
+    ast.push(consumeHtmlBlock(stream, new RegExp(`^<${m[1]} */>`)));
     return true;
   }
 }
@@ -558,18 +562,9 @@ export class HtmlHandler implements BlockParser {
  */
 export class CommentHandler implements BlockParser {
   parse(_parser: Parser, stream: TokenStream, ast: ASTNode[]): boolean {
-    const m = stream.peek().match(/^<!--$/);
-    if (!m) return false;
+    if (!stream.peek().match(/^<!--$/)) return false;
 
-    let dest = '';
-
-    while (!stream.peek().match(/^-->/)) {
-      dest += `${stream.consume().text ?? ''}\n`;
-    }
-
-    dest += `${stream.consume().text ?? ''}\n`;
-
-    ast.push({ type: 'html', subtype: 'comment', html: dest });
+    ast.push(consumeHtmlBlock(stream, /^-->/, 'comment'));
     return true;
   }
 }

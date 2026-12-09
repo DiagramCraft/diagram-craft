@@ -3,6 +3,7 @@
  */
 type MatchResult = {
   text: string | null;
+  sourceText: string | null;
   match(re: RegExp): RegExpMatchArray | null;
   isEmpty(): boolean;
   isEOS(): boolean;
@@ -13,15 +14,24 @@ type MatchResult = {
  * Splits text into lines and provides methods to peek and consume lines.
  */
 export class TokenStream {
-  private readonly lines: string[];
+  private readonly lines: Array<{ text: string; sourceText: string; offset: number }>;
   private ptr = 0;
 
   /**
    * Creates a new TokenStream from the given text.
-   * @param s - The text to split into lines
+   * @param source - The original text to split into lines
+   * @param transform - Optional transformation for the text used in matching
    */
-  constructor(s: string) {
-    this.lines = s.split(/[\n\r]/);
+  constructor(
+    private readonly source: string,
+    transform?: (line: string) => string
+  ) {
+    let offset = 0;
+    this.lines = source.split(/[\n\r]/).map(sourceText => {
+      const line = { text: transform?.(sourceText) ?? sourceText, sourceText, offset };
+      offset += sourceText.length + 1;
+      return line;
+    });
   }
 
   /**
@@ -30,13 +40,14 @@ export class TokenStream {
    * @returns MatchResult object with line text and utility methods
    */
   peek(i = 0): MatchResult {
-    const idx = this.ptr + i;
-    const text = idx > this.lines.length || idx < 0 ? null : this.lines[idx]!;
+    const line = this.lines[this.ptr + i];
+    const text = line?.text ?? null;
 
     return {
       text,
+      sourceText: line?.sourceText ?? null,
       match: (re: RegExp) => text?.match(re) ?? null,
-      isEmpty: () => text === null || text === undefined || text.trim() === '',
+      isEmpty: () => text === null || text.trim() === '',
       isEOS: () => text === null
     };
   }
@@ -46,7 +57,7 @@ export class TokenStream {
    * @returns True if at end of stream
    */
   isEOS(): boolean {
-    return this.ptr > this.lines.length;
+    return this.ptr >= this.lines.length;
   }
 
   /**
@@ -66,5 +77,10 @@ export class TokenStream {
    */
   line(): number {
     return this.ptr;
+  }
+
+  /** Returns the original source from the start of the given line. */
+  sourceFrom(line: number): string {
+    return this.source.slice(this.lines[line]?.offset ?? this.source.length);
   }
 }

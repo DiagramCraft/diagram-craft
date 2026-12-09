@@ -8,6 +8,7 @@ interface BaseASTNode {
 interface LiteralASTNode extends BaseASTNode {
   type: 'literal';
   value: string;
+  verbatim?: true;
 }
 
 interface HTMLASTNode extends BaseASTNode {
@@ -331,7 +332,7 @@ export class Parser {
    * @returns Array of AST nodes representing the parsed markdown
    */
   parse(s: string): ASTNode[] {
-    const stream = new TokenStream(this.escape(s));
+    const stream = new TokenStream(s, line => this.escape(line));
     const ast: ASTNode[] = [];
 
     while (!stream.isEOS()) {

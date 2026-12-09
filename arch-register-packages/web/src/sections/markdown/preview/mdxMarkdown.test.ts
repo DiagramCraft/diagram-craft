@@ -211,6 +211,20 @@ describe('parseMarkdownWithComponents', () => {
     expect(node.children?.map(child => child.type)).toEqual(['paragraph', 'component']);
   });
 
+  it('preserves unfinished HTML as literal text inside a Callout', () => {
+    const ast = parseMarkdownWithComponents(
+      '<Callout variant="note">\n  <div\n  \\*text\\*\n</Callout>'
+    );
+
+    expect(ast).toEqual([
+      expect.objectContaining({
+        type: 'component',
+        name: 'Callout',
+        children: [{ type: 'literal', value: '<div\n\\*text\\*', verbatim: true }]
+      })
+    ]);
+  });
+
   it('does not parse a dashboard-only component as a component node in wiki content', () => {
     const ast = parseMarkdownWithComponents('<EntityLifecycleChart />');
     expect(ast.every(n => n.type !== 'component')).toBe(true);

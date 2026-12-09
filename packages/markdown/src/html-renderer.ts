@@ -53,7 +53,9 @@ export class HTMLRenderer {
         return this.createHtmlEntities(astNode.source, true);
 
       case 'literal':
-        return this.createHtmlEntities(astNode.value);
+        return astNode.verbatim
+          ? astNode.value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+          : this.createHtmlEntities(astNode.value);
 
       case 'heading':
         return this.makeTag(`h${astNode.level}`, this.processNodeArray(astNode.children ?? []));
