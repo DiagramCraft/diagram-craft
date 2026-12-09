@@ -3,7 +3,10 @@ import { FormGroup } from '../../../components/FormGroup';
 import type { ConfigFormProps } from '../../shared/types';
 import type { MermaidDiagramConfig } from './types';
 
-export const MermaidDiagramConfigForm = ({ config, onChange }: ConfigFormProps<MermaidDiagramConfig>) => (
+export const MermaidDiagramConfigForm = ({
+  config,
+  onChange
+}: ConfigFormProps<MermaidDiagramConfig>) => (
   <FormGroup label="Mermaid source" variant="simple">
     <TextArea
       value={config.source}

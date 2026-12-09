@@ -22,7 +22,9 @@ type Story = StoryObj<typeof meta>;
 export const Flowchart: Story = {
   render: () => (
     <StoryProviders>
-      <MermaidDiagram config={{ source: 'graph TD\n  A[Client] --> B{Gateway}\n  B --> C[Service]' }} />
+      <MermaidDiagram
+        config={{ source: 'graph TD\n  A[Client] --> B{Gateway}\n  B --> C[Service]' }}
+      />
     </StoryProviders>
   )
 };
