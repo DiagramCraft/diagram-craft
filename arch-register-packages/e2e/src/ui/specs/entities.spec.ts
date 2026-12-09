@@ -9,6 +9,7 @@ import {
   notificationsApiEntity,
   seededApiEntityCount
 } from '../support/entities';
+import { authMigrationProject } from '../support/projects';
 import { apiSchema, componentSchema } from '../support/schemas';
 import { defaultWorkspace } from '../support/workspaces';
 
@@ -223,6 +224,72 @@ test.describe('entities section', () => {
     await expect(
       entitiesPage.exploreColumn(1).getByText('Auth Service', { exact: true })
     ).toHaveCount(0);
+  });
+
+  test('opens Timeline snapshot and project change markers with the keyboard', async ({ page }) => {
+    const entitiesPage = new EntitiesPage(page, defaultWorkspace.slug);
+    const projectChangeNote = 'Add refresh-token rotation ahead of legacy decommission';
+
+    await entitiesPage.goto({ viewMode: 'timeline', q: authApiEntity.name });
+
+    const lastTimelineControl = page.getByRole('button', { name: 'Hide horizon bands' });
+    const snapshot = page.getByRole('button', { name: /^Autosave snapshot 1 for Auth API, / });
+    const projectChange = page.getByRole('button', {
+      name: `Planned project change for ${authApiEntity.name} in ${authMigrationProject.name}, 2026-08-01, ${projectChangeNote}`,
+      exact: true
+    });
+    const snapshotPanel = page.getByRole('button', { name: 'Open record in Entities' });
+    const projectDrawer = page.getByRole('button', { name: 'Open in project plan' });
+    const closeButton = page.getByRole('button', { name: 'Close drawer' });
+
+    const checkSnapshotPanel = async () => {
+      await expect(snapshotPanel).toBeVisible();
+      await expect(page.getByText('Captured', { exact: true })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(closeButton).toBeHidden();
+    };
+    const checkProjectDrawer = async () => {
+      await expect(projectDrawer).toBeVisible();
+      await expect(page.getByText(projectChangeNote, { exact: true })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(closeButton).toBeHidden();
+    };
+
+    await expect(projectChange).toBeVisible();
+    await lastTimelineControl.focus();
+    await page.keyboard.press('Tab');
+    await expect(snapshot).toBeFocused();
+    await expect(snapshot).toHaveCSS('outline-style', 'solid');
+    for (const key of ['Enter', 'Space']) {
+      await page.keyboard.press(key);
+      await checkSnapshotPanel();
+    }
+
+    await page.keyboard.press('Tab');
+    await expect(projectChange).toBeFocused();
+    for (const key of ['Enter', 'Space']) {
+      await page.keyboard.press(key);
+      await checkProjectDrawer();
+    }
+
+    await snapshot.click();
+    await checkSnapshotPanel();
+    await projectChange.click();
+    await checkProjectDrawer();
+
+    await page.getByRole('button', { name: 'Hide project lanes' }).click();
+    await lastTimelineControl.focus();
+    await page.keyboard.press('Tab');
+    await expect(projectChange).toBeFocused();
+    await page.keyboard.press('Enter');
+    await checkProjectDrawer();
+
+    await page.getByRole('combobox', { name: 'Group', exact: true }).selectOption('project');
+    await lastTimelineControl.focus();
+    await page.keyboard.press('Tab');
+    await expect(projectChange).toBeFocused();
+    await page.keyboard.press('Space');
+    await checkProjectDrawer();
   });
 
   test('persists the Parent + Entity + Project roadmap mode and horizon toggle', async ({

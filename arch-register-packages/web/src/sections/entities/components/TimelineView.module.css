@@ -526,8 +526,17 @@
 .snapDot {
   position: absolute;
   top: 50%;
+  appearance: none;
+  border: 0;
+  padding: 0;
   cursor: pointer;
   transition: filter 0.1s;
+}
+
+.snapDot:focus-visible {
+  z-index: 7;
+  outline: 2px solid var(--cmp-border-focus);
+  outline-offset: 3px;
 }
 
 .snapDotAutosave {

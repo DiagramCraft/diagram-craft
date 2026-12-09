@@ -1072,7 +1072,8 @@
         - @id:ar.entity-views.timeline Users can inspect date-driven entity history and planned change context in a
           condensed Entity + Project timeline, grouping rows by owner, type, or containment parent, with configurable
           project lanes, milestone guides, autosave snapshot visibility, and continuous Historical, Now, Next, and
-          Later horizon bands. The Parent + Entity + Project strategic roadmap mode aggregates accessible
+          Later horizon bands. Users can open snapshot and project change details with the keyboard or by clicking
+          their timeline markers. The Parent + Entity + Project strategic roadmap mode aggregates accessible
           project-linked workspace entities and keeps owners visible. Entities without a date for the mapped fields
           are listed among the dated ones (without a bar) in every grouping, and a toggle next to the date mapping
           hides them.

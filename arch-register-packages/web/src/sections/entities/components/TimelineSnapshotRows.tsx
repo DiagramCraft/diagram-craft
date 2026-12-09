@@ -1,7 +1,11 @@
 import { useMemo } from 'react';
 import styles from './TimelineView.module.css';
 import { TypeBadge } from '../../../components/TypeBadge';
-import { dateToTimelinePx } from '../../../components/timeline/timelineUtils';
+import {
+  dateToTimelinePx,
+  formatTimelineDate,
+  parseTimelineDate
+} from '../../../components/timeline/timelineUtils';
 import { resolveSchemaColor } from '../../../lib/schemaPresentation';
 import type {
   EntityRecord,
@@ -165,6 +169,57 @@ export const SnapBlock = ({
       />
     ));
 
+  const renderDot = (snap: TimelineDot, color?: string) => {
+    const date =
+      snap.source === 'own'
+        ? snap.version.created_at
+        : getSnapshotEffectiveDate(snap.entry.changeCase, milestonesById);
+    if (!date) return null;
+
+    const status = dotStatus(snap);
+    const commitMessage = dotCommitMessage(snap);
+    const entityName = entity._name ?? entity._slug;
+    let note = commitMessage?.trim();
+    let dotClass: string | undefined;
+    let label: string;
+    let title: string;
+
+    if (snap.source === 'own') {
+      const saved = status === 'saved_version';
+      dotClass = saved ? styles.snapDotSavedVersion : styles.snapDotAutosave;
+      const eventType = saved ? 'Saved version' : 'Autosave snapshot';
+      label = `${eventType} ${snap.version.version_number} for ${entityName}, ${formatTimelineDate(date)}`;
+      title = commitMessage ?? status;
+    } else {
+      const applied = status === 'applied';
+      dotClass = applied ? styles.snapDotApplied : styles.snapDotFutureUpdate;
+      const eventType = applied ? 'Applied project change' : 'Planned project change';
+      const project = projects.find(project => project.id === snap.entry.changeCase.project_id);
+      const dateLabel = getSnapshotDateLabel(snap.entry.changeCase, milestonesById) ?? date;
+      label = `${eventType} for ${entityName}${project ? ` in ${project.name}` : ''}, ${dateLabel}`;
+      title = commitMessage ? `${commitMessage} (${dateLabel})` : dateLabel;
+      if (!note) note = snap.entry.changeCase.name?.trim();
+    }
+
+    const isSelected = selectedSnapId === snap.id;
+    return (
+      <button
+        key={snap.id}
+        type="button"
+        className={`${styles.snapDot} ${dotClass} ${isSelected ? styles.snapDotSelected : ''}`}
+        style={
+          { left: toPx(parseTimelineDate(date)), '--snap-color': color } as React.CSSProperties
+        }
+        onClick={event => {
+          event.stopPropagation();
+          onSnapSelect(isSelected ? null : snap, entity);
+        }}
+        aria-label={note ? `${label}, ${note}` : label}
+        title={title}
+      />
+    );
+  };
+
   // The entity's own history always sits on its row; project dots join it there only when project
   // lanes are off (with lanes on they get their own lanes, and a project filter draws them in the
   // header bar).
@@ -172,48 +227,7 @@ export const SnapBlock = ({
   const rowDots = (
     <>
       {projectFilterId == null && <div className={styles.snapBaseline} />}
-      {[...(showProjectDotsOnRow ? projectSnapshots : []), ...ownDots].map(snap => {
-        if (snap.source === 'own') {
-          const px = toPx(new Date(dotCreatedAt(snap)));
-          const isSel = selectedSnapId === snap.id;
-          const dotClass =
-            dotStatus(snap) === 'saved_version'
-              ? styles.snapDotSavedVersion
-              : styles.snapDotAutosave;
-          return (
-            <div
-              key={snap.id}
-              className={`${styles.snapDot} ${dotClass} ${isSel ? styles.snapDotSelected : ''}`}
-              style={{ left: px }}
-              onClick={ev => {
-                ev.stopPropagation();
-                onSnapSelect(isSel ? null : snap, entity);
-              }}
-              title={dotCommitMessage(snap) ?? dotStatus(snap)}
-            />
-          );
-        }
-        const effectiveDate = getSnapshotEffectiveDate(snap.entry.changeCase, milestonesById);
-        if (!effectiveDate) return null;
-        const px = toPx(new Date(`${effectiveDate}T00:00:00`));
-        const isSel = selectedSnapId === snap.id;
-        const status = dotStatus(snap);
-        const dotClass = status === 'applied' ? styles.snapDotApplied : styles.snapDotFutureUpdate;
-        const dateLabel = getSnapshotDateLabel(snap.entry.changeCase, milestonesById);
-        const commitMessage = dotCommitMessage(snap);
-        return (
-          <div
-            key={snap.id}
-            className={`${styles.snapDot} ${dotClass} ${isSel ? styles.snapDotSelected : ''}`}
-            style={{ left: px, '--snap-color': projectColor } as React.CSSProperties}
-            onClick={ev => {
-              ev.stopPropagation();
-              onSnapSelect(isSel ? null : snap, entity);
-            }}
-            title={commitMessage ? `${commitMessage} (${dateLabel})` : (dateLabel ?? status)}
-          />
-        );
-      })}
+      {[...(showProjectDotsOnRow ? projectSnapshots : []), ...ownDots].map(snap => renderDot(snap))}
     </>
   );
 
@@ -245,35 +259,7 @@ export const SnapBlock = ({
           {projectFilterId != null ? (
             <>
               <div className={styles.snapBaseline} />
-              {projectSnapshots.map(snap => {
-                if (snap.source !== 'project') return null;
-                const effectiveDate = getSnapshotEffectiveDate(
-                  snap.entry.changeCase,
-                  milestonesById
-                );
-                if (!effectiveDate) return null;
-                const px = toPx(new Date(`${effectiveDate}T00:00:00`));
-                const isSel = selectedSnapId === snap.id;
-                const status = dotStatus(snap);
-                const dotClass =
-                  status === 'applied' ? styles.snapDotApplied : styles.snapDotFutureUpdate;
-                const dateLabel = getSnapshotDateLabel(snap.entry.changeCase, milestonesById);
-                const commitMessage = dotCommitMessage(snap);
-                return (
-                  <div
-                    key={snap.id}
-                    className={`${styles.snapDot} ${dotClass} ${isSel ? styles.snapDotSelected : ''}`}
-                    style={{ left: px, '--snap-color': projectColor } as React.CSSProperties}
-                    onClick={ev => {
-                      ev.stopPropagation();
-                      onSnapSelect(isSel ? null : snap, entity);
-                    }}
-                    title={
-                      commitMessage ? `${commitMessage} (${dateLabel})` : (dateLabel ?? status)
-                    }
-                  />
-                );
-              })}
+              {projectSnapshots.map(snap => renderDot(snap, projectColor))}
             </>
           ) : !isMilestone && startD ? (
             <div
@@ -317,35 +303,7 @@ export const SnapBlock = ({
               >
                 {renderHorizonFills()}
                 <div className={styles.snapBaseline} />
-                {dots.map(snap => {
-                  if (snap.source !== 'project') return null;
-                  const effectiveDate = getSnapshotEffectiveDate(
-                    snap.entry.changeCase,
-                    milestonesById
-                  );
-                  if (!effectiveDate) return null;
-                  const px = toPx(new Date(`${effectiveDate}T00:00:00`));
-                  const isSel = selectedSnapId === snap.id;
-                  const status = dotStatus(snap);
-                  const dotClass =
-                    status === 'applied' ? styles.snapDotApplied : styles.snapDotFutureUpdate;
-                  const dateLabel = getSnapshotDateLabel(snap.entry.changeCase, milestonesById);
-                  const commitMessage = dotCommitMessage(snap);
-                  return (
-                    <div
-                      key={snap.id}
-                      className={`${styles.snapDot} ${dotClass} ${isSel ? styles.snapDotSelected : ''}`}
-                      style={{ left: px, '--snap-color': projectColor } as React.CSSProperties}
-                      onClick={ev => {
-                        ev.stopPropagation();
-                        onSnapSelect(isSel ? null : snap, entity);
-                      }}
-                      title={
-                        commitMessage ? `${commitMessage} (${dateLabel})` : (dateLabel ?? status)
-                      }
-                    />
-                  );
-                })}
+                {dots.map(snap => renderDot(snap, projectColor))}
               </div>
             </div>
           );
