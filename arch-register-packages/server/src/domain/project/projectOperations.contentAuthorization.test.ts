@@ -91,6 +91,7 @@ describe('entity/workspace content authorization', () => {
     };
     const read = vi.fn();
     const db = {
+      core: { driver: 'sqlite' },
       project: {
         contentNodes: {
           getAnyContentNodeById: vi.fn(async () => node)
@@ -114,15 +115,21 @@ describe('entity/workspace content authorization', () => {
   it('reads raw markdown content from an external mount', async () => {
     const node = {
       id: 'markdown-1',
+      name: 'Synced document',
+      mount_id: 'mount-1',
       project_id: null,
       entity_id: null,
       type: 'markdown'
     };
     const db = {
+      core: { driver: 'sqlite' },
       project: {
         contentNodes: {
           getAnyContentNodeById: vi.fn(async () => node),
           listWorkspaceContentNodes: vi.fn(async () => [node])
+        },
+        markdownRevisions: {
+          getNextMarkdownRevisionNumber: vi.fn(async () => 1)
         }
       }
     } as unknown as DatabaseAdapter;
@@ -132,6 +139,7 @@ describe('entity/workspace content authorization', () => {
     requireWorkspaceCapability.mockImplementation(() => undefined);
 
     await expect(getMarkdownContent(db, storage, 'ws-1', node.id, event)).resolves.toEqual({
+      revision: expect.stringMatching(/^[a-f0-9]{64}$/),
       body: '# Synced document\n',
       attachments: [],
       document_type: null,
