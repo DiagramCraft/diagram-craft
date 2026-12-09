@@ -433,6 +433,20 @@ export class PostgresCatalogDatabase extends PostgresDatabaseBase implements Cat
     return mapDatabaseRows(rows, catalogMappers.enrichedEntity);
   }
 
+  async listEntitiesByIds(workspace: string, ids: string[]) {
+    // PostgreSQL accepts alternate UUID spellings, but this lookup matches exact internal IDs.
+    const canonicalIds = ids.filter(id => isUuidLike(id) && id === id.toLowerCase());
+    if (canonicalIds.length === 0) return [];
+
+    const placeholders = canonicalIds.map((_, index) => `$${index + 2}`).join(', ');
+    const rows = await this.sql.unsafe<DatabaseRow[]>(
+      `${ENTITY_SELECT_SQL}
+       WHERE e.workspace = $1 AND e.deleted_at IS NULL AND e.id IN (${placeholders})`,
+      [workspace, ...canonicalIds]
+    );
+    return mapDatabaseRows(rows, catalogMappers.enrichedEntity);
+  }
+
   async runCompiledEntityQuery(sql: string, params: unknown[]) {
     const rows = await this.sql.unsafe<DatabaseRow[]>(
       sql,

@@ -72,7 +72,7 @@ test.describe('project permission routes', () => {
     expect(projects.map(entry => entry.project.id)).toEqual([resources.projectIds.portalRedesign]);
   });
 
-  test('filtering: entity timeline omits changes from inaccessible projects', async ({
+  test('filtering: entity timeline omits inaccessible entities and project changes', async ({
     server,
     designOnlyAuth,
     resources
@@ -102,9 +102,10 @@ test.describe('project permission routes', () => {
     const designOnlyOrpc = createTestORPCClient(server.baseUrl, designOnlyAuth);
     const timeline = await designOnlyOrpc.entities.timelineView({
       params: { workspace: 'default' },
-      body: { ids: [resources.entityIds.customerPortal] }
+      body: { ids: [resources.entityIds.customerPortal, resources.entityIds.authService] }
     });
 
+    expect(Object.keys(timeline)).toEqual([resources.entityIds.customerPortal]);
     expect(
       timeline[resources.entityIds.customerPortal]?.projectChanges.map(
         change => change.changeCase.project_id

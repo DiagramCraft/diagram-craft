@@ -714,6 +714,7 @@ export type CatalogDatabase = {
   // Runs a SELECT COUNT(*) compiled by entityQueryIRCompiler.ts for entity-query totals.
   runCompiledEntityCountQuery(sql: string, params: unknown[]): Promise<number>;
   listEntities(ws: string): Promise<EntityDbResult[]>;
+  listEntitiesByIds(ws: string, ids: string[]): Promise<EntityDbResult[]>;
   // Includes soft-deleted records, which still occupy their slug.
   listEntitySlugs(ws: string, schemaId: string, namespace: string): Promise<string[]>;
   // Request a row lock only inside a mutation transaction. SQLite serializes writers already.

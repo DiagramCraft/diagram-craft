@@ -29,7 +29,7 @@ export const getTimelineViewData = async (
       const requestedIds = [...new Set(ids)];
       if (requestedIds.length === 0) return {};
 
-      const entities = await db.catalog.listEntities(ws);
+      const entities = await db.catalog.listEntitiesByIds(ws, requestedIds);
       const visibleIds = new Set(
         entities
           .filter(

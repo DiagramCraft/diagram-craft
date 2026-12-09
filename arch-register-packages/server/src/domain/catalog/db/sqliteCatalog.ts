@@ -432,6 +432,18 @@ export class SqliteCatalogDatabase extends SqliteDatabaseBase implements Catalog
     );
   }
 
+  async listEntitiesByIds(workspace: string, ids: string[]) {
+    if (ids.length === 0) return [];
+
+    const placeholders = ids.map(() => '?').join(', ');
+    return this.all(
+      `${ENTITY_JOINS_SQL}
+       WHERE e.workspace = ? AND e.deleted_at IS NULL AND e.id IN (${placeholders})`,
+      [workspace, ...ids],
+      catalogMappers.enrichedEntity
+    );
+  }
+
   async runCompiledEntityQuery(sql: string, params: unknown[]) {
     return this.all(sql, params, catalogMappers.entityQuery);
   }
