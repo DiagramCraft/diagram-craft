@@ -40,19 +40,14 @@ export const buildSnapshotTimelineContext = ({
   const milestoneMarkers = [...milestones.values()]
     .map(milestone => ({
       milestone,
-      px: stringDateToTimelinePx(
-        milestone.target_date,
-        range.rangeStart,
-        range.rangeEnd,
-        range.totalWidth
-      )
+      px: stringDateToTimelinePx(milestone.target_date, range)
     }))
     .filter((marker): marker is SnapshotTimelineMarker => marker.px !== null);
 
   return {
     ...range,
     today,
-    todayPx: getTodayTimelinePx(today, range.rangeStart, range.rangeEnd, range.totalWidth),
+    todayPx: getTodayTimelinePx(today, range),
     milestoneMarkers
   };
 };

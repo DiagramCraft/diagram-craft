@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
-import { expect } from '@playwright/test';
+import { expect, type Locator } from '@playwright/test';
+import type { EntityRecord } from '@arch-register/api-types/entityContract';
 import { test } from '../fixtures';
 import { EntitiesPage } from '../pages/EntitiesPage';
 import {
@@ -252,6 +253,64 @@ test.describe('entities section', () => {
       page.getByText('Group', { exact: true }).locator('..').locator('select')
     ).toHaveValue('capability');
     await expect(page.getByRole('button', { name: 'Show horizon bands' })).toBeVisible();
+  });
+
+  test('aligns the timeline today line, bar, and marker with calendar headers', async ({
+    page
+  }) => {
+    const entityName = 'Fraud Detection Service';
+    const lifecycleDate = '_targetLifecycleDate';
+    await page.clock.setFixedTime(new Date(2026, 0, 1));
+    await page.route(/\/api\/(?:application\/v1\/)?[^/]+\/data(?:\?|$)/, async route => {
+      const response = await route.fetch();
+      const result = (await response.json()) as { items: EntityRecord[]; total: number };
+      await route.fulfill({
+        response,
+        json: {
+          ...result,
+          items: result.items.map(entity =>
+            entity._name === entityName ? { ...entity, [lifecycleDate]: '2026-01-01' } : entity
+          )
+        }
+      });
+    });
+
+    const entitiesPage = new EntitiesPage(page, defaultWorkspace.slug);
+    await entitiesPage.goto({ viewMode: 'timeline', q: entityName });
+    await page.getByRole('combobox', { name: 'Group', exact: true }).selectOption('owner');
+    const start = page.getByRole('combobox', { name: 'Start', exact: true });
+    const end = page.getByRole('combobox', { name: 'End', exact: true });
+    const todayLine = page.getByTestId('entity-timeline-today');
+    const bar = page.getByTitle(`${entityName} · Jan 1, 2026 → ongoing`, { exact: true });
+    const marker = page.getByTitle(`${entityName} · target: Jan 1, 2026`, { exact: true });
+
+    for (const [zoom, label] of [
+      ['Month', "Jan '26"],
+      ['Quarter', "Q1 '26"],
+      ['Year', '2026']
+    ] as const) {
+      await page.getByTitle(zoom, { exact: true }).click();
+      const header = page.getByText(label, { exact: true });
+      const expectAligned = async (item: Locator, center = false) => {
+        await expect
+          .poll(async () => {
+            const headerBox = await header.boundingBox();
+            const itemBox = await item.boundingBox();
+            if (!headerBox || !itemBox) return Infinity;
+            return Math.abs(itemBox.x + (center ? itemBox.width / 2 : 0) - headerBox.x);
+          })
+          .toBeLessThan(0.5);
+      };
+
+      await end.selectOption('');
+      await start.selectOption(lifecycleDate);
+      await expectAligned(todayLine);
+      await expectAligned(bar);
+
+      await start.selectOption('');
+      await end.selectOption(lifecycleDate);
+      await expectAligned(marker, true);
+    }
   });
 
   test('restores entity tabs through reload and browser history', async ({ page }) => {

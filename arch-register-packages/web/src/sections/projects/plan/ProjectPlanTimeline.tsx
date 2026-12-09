@@ -146,18 +146,8 @@ export const ProjectPlanTimeline = ({
 
   // Project duration bar; a missing start/end leaves that side open, running to the range edge.
   const projectBar = useMemo(() => {
-    const start = stringDateToTimelinePx(
-      project.start_date,
-      timeline.rangeStart,
-      timeline.rangeEnd,
-      timeline.totalWidth
-    );
-    const end = stringDateToTimelinePx(
-      project.target_date,
-      timeline.rangeStart,
-      timeline.rangeEnd,
-      timeline.totalWidth
-    );
+    const start = stringDateToTimelinePx(project.start_date, timeline);
+    const end = stringDateToTimelinePx(project.target_date, timeline);
     const left = start ?? 0;
     const right = end ?? timeline.totalWidth;
     return {
@@ -195,12 +185,7 @@ export const ProjectPlanTimeline = ({
         <div className={styles.ptlTrack} style={{ width: timeline.totalWidth }}>
           {datedEntitySnaps.map(entry => {
             const effectiveDate = getSnapshotEffectiveDate(entry.changeCase, milestonesById);
-            const px = stringDateToTimelinePx(
-              effectiveDate,
-              timeline.rangeStart,
-              timeline.rangeEnd,
-              timeline.totalWidth
-            );
+            const px = stringDateToTimelinePx(effectiveDate, timeline);
             if (px === null) return null;
             const isSelected = selectedSnap?.member.id === entry.member.id;
             const isApplied = entry.changeCase.status === 'applied';

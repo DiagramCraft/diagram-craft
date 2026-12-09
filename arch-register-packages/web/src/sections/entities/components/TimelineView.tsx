@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import { useEntityDrawer } from '../entityDrawer/useEntityDrawer';
 import { TbCalendarWeek } from 'react-icons/tb';
 import styles from './TimelineView.module.css';
@@ -32,6 +32,7 @@ import { getDateFields, type FieldOption } from './entityFieldSources';
 import {
   getDateValue,
   getTimelineConfigDefaults,
+  resolveTimelineDateMapping,
   type TimelineConfig,
   TL_COL_W,
   METADATA_DATE_FIELDS
@@ -98,13 +99,22 @@ export const TimelineView = ({
   const { data: milestones = [] } = useMilestones(workspaceId);
   const milestonesById = useMemo(() => toMilestonesById(milestones), [milestones]);
   const linkedEntityIdSet = useMemo(() => new Set(linkedEntityIds ?? []), [linkedEntityIds]);
-  const cfg: TimelineConfig = useMemo(() => {
+  // The saved config is what gets persisted. Before the result schemas are known only the built-in
+  // date fields exist, so the saved mapping (e.g. restored from the URL) is used as-is until then.
+  // A saved date field whose schema is filtered out of the results is rendered with a fallback but
+  // kept in the saved config, so it comes back as soon as matching entities return.
+  const savedCfg: TimelineConfig = useMemo(() => {
     return normalizeViewConfig(
       timelineViewConfigSchema,
       config,
       getTimelineConfigDefaults(dateFields)
     );
   }, [config, dateFields]);
+  const schemasLoaded = schemasInScope.length > 0;
+  const cfg: TimelineConfig = useMemo(
+    () => resolveTimelineDateMapping(savedCfg, dateFields, schemasLoaded),
+    [savedCfg, dateFields, schemasLoaded]
+  );
   const isEventMode =
     cfg.groupBy === 'snapshot' || cfg.groupBy === 'project' || cfg.groupBy === 'capability';
   const timelineEntityIds = useMemo(
@@ -120,33 +130,6 @@ export const TimelineView = ({
     snap: TimelineDot;
     entity: EntityRecord;
   } | null>(null);
-
-  // Keep a ref to the latest cfg so the validation effect can read it
-  // without needing cfg in its dependency list (which would cause infinite loops)
-  const cfgRef = useRef(cfg);
-  cfgRef.current = cfg;
-
-  const onConfigChangeRef = useRef(onConfigChange);
-  onConfigChangeRef.current = onConfigChange;
-
-  // Reset field ids if date field options change and current ids become invalid. Skipped until
-  // the result schemas are known: before that only the built-in date fields exist, so every saved
-  // schema field id (e.g. restored from the URL on reload) would be treated as invalid.
-  const schemasLoaded = schemasInScope.length > 0;
-  useEffect(() => {
-    if (!schemasLoaded) return;
-    const ids = dateFields.map(f => f.id);
-    const current = cfgRef.current;
-    const startValid = current.startFieldId == null || ids.includes(current.startFieldId);
-    const endValid = current.endFieldId == null || ids.includes(current.endFieldId);
-    if (!startValid || !endValid) {
-      onConfigChangeRef.current({
-        ...current,
-        startFieldId: startValid ? current.startFieldId : (dateFields[0]?.id ?? null),
-        endFieldId: endValid ? current.endFieldId : (dateFields[1]?.id ?? dateFields[0]?.id ?? null)
-      });
-    }
-  }, [dateFields, schemasLoaded]);
 
   const schemaMap = useMemo(() => {
     const m = new Map<string, { schema: EntitySchema; index: number }>();
@@ -189,7 +172,7 @@ export const TimelineView = ({
   }, [visibleRows, cfg.groupBy, schemaMap, parentNameByUid]);
 
   // Date range + columns
-  const { rangeStart, rangeEnd, columns, totalWidth } = useMemo(() => {
+  const range = useMemo(() => {
     const sourceRows = visibleRows;
     const fallbackDates = isEventMode
       ? [new Date(TODAY.getFullYear() - 1, 0, 1), new Date(TODAY.getFullYear() + 1, 11, 31)]
@@ -226,27 +209,21 @@ export const TimelineView = ({
     projects
   ]);
 
-  const todayPx = useMemo(
-    () => getTodayTimelinePx(TODAY, rangeStart, rangeEnd, totalWidth),
-    [TODAY, rangeStart, rangeEnd, totalWidth]
-  );
+  const todayPx = useMemo(() => getTodayTimelinePx(TODAY, range), [TODAY, range]);
 
   const milestoneMarkers = useMemo(() => {
     if (!isEventMode) return [];
     return [...milestonesById.values()]
       .map(milestone => ({
         milestone,
-        px: stringDateToTimelinePx(milestone.target_date, rangeStart, rangeEnd, totalWidth)
+        px: stringDateToTimelinePx(milestone.target_date, range)
       }))
       .filter((m): m is { milestone: Milestone; px: number } => m.px !== null);
-  }, [isEventMode, milestonesById, rangeStart, rangeEnd, totalWidth]);
+  }, [isEventMode, milestonesById, range]);
 
   const horizonBands = useMemo(
-    () =>
-      cfg.showHorizonBands
-        ? buildTimelineHorizonBands({ today: TODAY, rangeStart, rangeEnd, totalWidth })
-        : [],
-    [TODAY, cfg.showHorizonBands, rangeEnd, rangeStart, totalWidth]
+    () => (cfg.showHorizonBands ? buildTimelineHorizonBands(TODAY, range) : []),
+    [TODAY, cfg.showHorizonBands, range]
   );
 
   const visibleMilestoneMarkers = useMemo(
@@ -269,9 +246,9 @@ export const TimelineView = ({
         setActiveEntityId(null);
         setSnapDetail(null);
       }
-      onConfigChange({ ...cfg, ...update });
+      onConfigChange({ ...savedCfg, ...update });
     },
-    [cfg, onConfigChange]
+    [cfg.groupBy, savedCfg, onConfigChange]
   );
 
   const handleSnapSelect = useCallback(
@@ -361,10 +338,7 @@ export const TimelineView = ({
           milestonesById={milestonesById}
           schemaMap={schemaMap}
           lifecycleStates={lifecycleStates}
-          rangeStart={rangeStart}
-          rangeEnd={rangeEnd}
-          totalWidth={totalWidth}
-          columns={columns}
+          range={range}
           todayPx={todayPx}
           visibleTodayPx={visibleTodayPx}
           visibleMilestoneMarkers={visibleMilestoneMarkers}

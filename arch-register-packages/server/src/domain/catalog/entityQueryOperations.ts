@@ -958,14 +958,6 @@ const collectHistoricalTreeEntities = async (
   });
 };
 
-export const getTimelineMarkers = async (db: DatabaseAdapter, workspace: string) => {
-  try {
-    return await db.catalog.listTimelineMarkers(workspace);
-  } catch (error) {
-    return handleError(error, 'Failed to retrieve timeline markers');
-  }
-};
-
 export const getEntityFacets = async (
   db: DatabaseAdapter,
   workspace: string,
