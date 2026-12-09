@@ -97,7 +97,7 @@ export const invalidateContentScope = async (queryClient: QueryClient, scope: Co
           queryKey: projectFileKeys.list(scope.workspaceId, scope.projectId)
         }),
         queryClient.invalidateQueries({
-          queryKey: projectEntityKeys.all(scope.workspaceId, scope.projectId)
+          queryKey: projectEntityKeys.projectEntities(scope.workspaceId, scope.projectId)
         }),
         invalidateAuditQueries(queryClient, scope.workspaceId)
       ]);
@@ -151,7 +151,7 @@ export const refreshDiagramFileCaches = async (
     | { kind: 'project'; workspaceId: string; projectId: string; fileId: string }
 ) => {
   if (input.kind === 'project') {
-    const entityDiagramFilesKey = projectEntityKeys.entityDiagramFilesAll(input.workspaceId);
+    const entityDiagramFilesKey = projectEntityKeys.workspaceEntityDiagramFiles(input.workspaceId);
     // Inactive lists need to reload on return because refetchOnMount is disabled.
     queryClient.removeQueries({ queryKey: entityDiagramFilesKey, type: 'inactive' });
     await Promise.all([
