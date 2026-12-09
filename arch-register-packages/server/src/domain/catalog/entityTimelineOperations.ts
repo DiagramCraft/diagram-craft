@@ -1,12 +1,84 @@
 import type { TimelineViewData } from '@arch-register/api-types/entityContract';
 import type { DatabaseAdapter } from '../../db/database';
 import type { AuthenticatedEvent } from '../../middleware/auth';
-import type { EntityVersionSummaryDbResult } from './db/catalogDatabase';
+import type { EntityDbResult, EntityVersionSummaryDbResult } from './db/catalogDatabase';
 import { runAuthorizedOperation } from '../operation';
-import { PermissionChecker } from '@arch-register/permissions';
+import { PermissionChecker, type AuthorizationContext } from '@arch-register/permissions';
 import { canAccessProject } from '../auth/authorization';
+import { handleError } from './dataHelpers';
+import { canViewTypedRelation } from './relationAccessControl';
+import { listAllRelations } from './relationOperations';
 
 const checker = new PermissionChecker();
+
+const visibleEntityIds = (authCtx: AuthorizationContext, entities: EntityDbResult[]) =>
+  entities
+    .filter(entity => checker.hasEntityPermission(authCtx, entity, 'view_entity'))
+    .map(entity => entity.id);
+
+const listVisibleProjectIds = async (
+  db: DatabaseAdapter,
+  workspace: string,
+  authCtx: AuthorizationContext
+) => {
+  const projects = await db.project.projects.listProjects(workspace);
+  return projects
+    .filter(project => canAccessProject(authCtx, project.owner))
+    .map(project => project.id);
+};
+
+const listVisibleRelationIds = async (
+  db: DatabaseAdapter,
+  workspace: string,
+  authCtx: AuthorizationContext,
+  entities: EntityDbResult[]
+) => {
+  // Match the schema-read gate and typed relation check used by the workspace relation reader.
+  if (!checker.hasWorkspaceCapability(authCtx, 'ws.view')) return [];
+
+  const [relations, schemas] = await Promise.all([
+    listAllRelations(db, workspace, {}),
+    db.catalog.listSchemas(workspace)
+  ]);
+  const schemaById = new Map(schemas.map(schema => [schema.id, schema]));
+  const schemaByEntityId = new Map(
+    entities.map(entity => [entity.id, schemaById.get(entity.schema_id)])
+  );
+  return relations
+    .filter(relation =>
+      canViewTypedRelation(
+        authCtx,
+        [
+          { schema: schemaByEntityId.get(relation.in_entity_id), direction: 'in' },
+          { schema: schemaByEntityId.get(relation.out_entity_id), direction: 'out' }
+        ],
+        relation.schema_id,
+        relation.owner
+      )
+    )
+    .map(relation => relation.id);
+};
+
+export const getTimelineMarkers = async (
+  db: DatabaseAdapter,
+  workspace: string,
+  authCtx: AuthorizationContext
+) => {
+  try {
+    const entities = await db.catalog.listEntities(workspace);
+    const [projectIds, relationIds] = await Promise.all([
+      listVisibleProjectIds(db, workspace, authCtx),
+      listVisibleRelationIds(db, workspace, authCtx, entities)
+    ]);
+    return await db.catalog.listTimelineMarkers(workspace, {
+      entityIds: visibleEntityIds(authCtx, entities),
+      relationIds,
+      projectIds
+    });
+  } catch (error) {
+    return handleError(error, 'Failed to retrieve timeline markers');
+  }
+};
 
 const serializeTimelineVersion = (version: EntityVersionSummaryDbResult) => ({
   ...version,
@@ -30,26 +102,16 @@ export const getTimelineViewData = async (
       if (requestedIds.length === 0) return {};
 
       const entities = await db.catalog.listEntities(ws);
-      const visibleIds = new Set(
-        entities
-          .filter(
-            entity => authCtx == null || checker.hasEntityPermission(authCtx, entity, 'view_entity')
-          )
-          .map(entity => entity.id)
-      );
+      const visibleIds = new Set(visibleEntityIds(authCtx, entities));
       const entityIds = requestedIds.filter(id => visibleIds.has(id));
       if (entityIds.length === 0) return {};
 
-      const [versions, changes, projects] = await Promise.all([
+      const [versions, changes, projectIds] = await Promise.all([
         db.catalog.listEntityVersionsByIds(ws, entityIds),
         db.changeCase.listTimelineMembersByEntities(ws, entityIds),
-        db.project.projects.listProjects(ws)
+        listVisibleProjectIds(db, ws, authCtx)
       ]);
-      const visibleProjectIds = new Set(
-        projects
-          .filter(project => authCtx == null || canAccessProject(authCtx, project.owner))
-          .map(project => project.id)
-      );
+      const visibleProjectIds = new Set(projectIds);
 
       const result: Record<string, TimelineViewData> = {};
       for (const entityId of entityIds) {
