@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import type { MarkdownContent } from '@arch-register/api-types/projectMarkdownContract';
 import {
   useMigrateMarkdownContent,
@@ -104,6 +104,8 @@ export const useMarkdownEditorSaveWorkflow = ({
   const [initiationFieldValues, setInitiationFieldValues] = useState<Record<string, unknown>>({});
   const [attemptedSave, setAttemptedSave] = useState(false);
   const [draftSaveError, setDraftSaveError] = useState<string | null>(null);
+  const [isSavingExisting, setIsSavingExisting] = useState(false);
+  const savingExistingRef = useRef(false);
 
   const saveExistingDocument = useCallback(
     async (kind: 'minor' | 'major') => {
@@ -128,16 +130,24 @@ export const useMarkdownEditorSaveWorkflow = ({
 
   const completeExistingSave = useCallback(
     async (kind: 'minor' | 'major', closeAfterSave: boolean) => {
-      await saveExistingDocument(kind);
-      document.markClean();
-      setAttemptedSave(false);
+      if (savingExistingRef.current) return;
+      const submittedVersion = document.version;
+      savingExistingRef.current = true;
+      setIsSavingExisting(true);
+      try {
+        await saveExistingDocument(kind);
+        if (!document.acknowledgeSave(submittedVersion)) return;
+        setAttemptedSave(false);
 
-      if (closeAfterSave) {
         close.clearCloseSummary();
-        transitions.finalizeExit();
-      } else {
-        diagram.rotateDiagramSession();
-        close.clearCloseSummary();
+        if (closeAfterSave) {
+          transitions.finalizeExit();
+        } else {
+          diagram.rotateDiagramSession();
+        }
+      } finally {
+        savingExistingRef.current = false;
+        setIsSavingExisting(false);
       }
     },
     [close, diagram, document, saveExistingDocument, transitions]
@@ -150,14 +160,8 @@ export const useMarkdownEditorSaveWorkflow = ({
       setAttemptedSave(true);
       return false;
     }
-    if (saveMutation.isPending || migrateMutation.isPending) return false;
     return true;
-  }, [
-    document.documentFields,
-    document.metadata,
-    migrateMutation.isPending,
-    saveMutation.isPending
-  ]);
+  }, [document.documentFields, document.metadata]);
 
   const requestExistingSave = useCallback(
     async (intent: MarkdownSaveIntent) => {
@@ -204,6 +208,7 @@ export const useMarkdownEditorSaveWorkflow = ({
   }, [context.draftFolder, document, saveNewMutation]);
 
   const handleSave = useCallback(async () => {
+    if (savingExistingRef.current) return;
     const action = decideSaveAction({
       isDraft: context.isDraft,
       isReadOnly: context.isReadOnly,
@@ -242,6 +247,7 @@ export const useMarkdownEditorSaveWorkflow = ({
   ]);
 
   const handleSaveAndClose = useCallback(async () => {
+    if (savingExistingRef.current) return;
     const action = decideSaveAndCloseAction({
       isDraft: context.isDraft,
       isReadOnly: context.isReadOnly,
@@ -280,6 +286,7 @@ export const useMarkdownEditorSaveWorkflow = ({
 
   return {
     dirty: document.dirty,
+    isSavingExisting,
     hasUnsavedChanges: document.dirty || diagram.hasPendingDiagramChanges,
     attemptedSave,
     draftSaveError,

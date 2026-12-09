@@ -50,6 +50,7 @@ export const PlateMarkdownEditor = ({ value, onChange }: PlateMarkdownEditorProp
     ({ value: _editorValue }: { value: Value; editor: typeof editor }) => {
       if (applyingExternalValueRef.current) return;
       const md = serializeMd(editor);
+      if (md === externalValueRef.current) return;
       externalValueRef.current = md;
       onChange(md);
     },
@@ -59,7 +60,7 @@ export const PlateMarkdownEditor = ({ value, onChange }: PlateMarkdownEditorProp
   return (
     <DndProvider backend={HTML5Backend}>
       <div className={styles.editor}>
-        <Plate editor={editor} onChange={handleChange}>
+        <Plate editor={editor} onValueChange={handleChange}>
           <PlateContent
             className={styles.plateContent}
             placeholder="Start writing, or type / for commands…"
