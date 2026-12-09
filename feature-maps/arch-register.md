@@ -1441,7 +1441,8 @@
               metadata.
 
         - @id:ar.content.attachments Users can add and manage supported attachments associated with Markdown and
-          document content.
+          document content. If diagram cleanup fails while discarding Markdown edits, the dialog reports the error and
+          lets users retry the remaining cleanup.
 
         - @id:ar.content.inline-comments Users can discuss supported wiki or document content through inline comments
           and discussion threads.

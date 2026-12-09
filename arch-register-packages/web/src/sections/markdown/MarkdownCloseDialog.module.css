@@ -8,6 +8,11 @@
   color: var(--fg-secondary);
 }
 
+.error {
+  margin: 0;
+  color: var(--error-fg);
+}
+
 .section {
   display: grid;
   gap: 8px;

@@ -3,6 +3,7 @@ import {
   buildMarkdownCloseImpactSummary,
   getMarkdownDiagramRollbackRecords,
   hashDiagramContent,
+  removeMarkdownDiagramRollbackRecord,
   type DiagramSessionRecord,
   type MarkdownCloseImpactSummary
 } from './markdownDiagramSession';
@@ -19,6 +20,7 @@ export const useMarkdownCloseFlow = (params: {
   saveDiagramContentByPath: (path: string, content: Record<string, unknown>) => Promise<void>;
   refreshDiagramPreviewCaches: (diagramIds: string[]) => Promise<void>;
   deleteAttachment: (path: string) => Promise<unknown>;
+  documentId: string;
   transitionKey: string;
   onFinalize: () => boolean | void;
 }) => {
@@ -32,37 +34,50 @@ export const useMarkdownCloseFlow = (params: {
     saveDiagramContentByPath,
     refreshDiagramPreviewCaches,
     deleteAttachment,
+    documentId,
     transitionKey,
     onFinalize
   } = params;
 
   const [closeDialogOpen, setCloseDialogOpen] = useState(false);
   const [closeSummary, setCloseSummary] = useState<MarkdownCloseImpactSummary | null>(null);
-  const finalizingRef = useRef(false);
-  const summaryBuildInFlightRef = useRef(false);
-  const closeOperationInFlightRef = useRef(false);
-  const previousTransitionKeyRef = useRef(transitionKey);
+  const [closeError, setCloseError] = useState<string | null>(null);
+  const [isClosing, setIsClosing] = useState(false);
+  const transitionRef = useRef({ key: transitionKey, buildingSummary: false, finalizing: false });
+  const cleanupRef = useRef({
+    documentId,
+    sessionId,
+    previewIds: new Set<string>(),
+    running: false
+  });
 
   useEffect(() => {
-    if (previousTransitionKeyRef.current === transitionKey) return;
-    previousTransitionKeyRef.current = transitionKey;
-    finalizingRef.current = false;
-    summaryBuildInFlightRef.current = false;
-    closeOperationInFlightRef.current = false;
-  }, [transitionKey]);
+    const cleanup = cleanupRef.current;
+    const sessionChanged = cleanup.documentId !== documentId || cleanup.sessionId !== sessionId;
+    if (sessionChanged) {
+      cleanupRef.current = { documentId, sessionId, previewIds: new Set(), running: false };
+      setIsClosing(false);
+    }
+    if (!sessionChanged && transitionRef.current.key === transitionKey) return;
+    transitionRef.current = { key: transitionKey, buildingSummary: false, finalizing: false };
+    setCloseDialogOpen(false);
+    setCloseSummary(null);
+    setCloseError(null);
+  }, [documentId, sessionId, transitionKey]);
 
   const clearCloseSummary = useCallback(() => setCloseSummary(null), []);
 
   const finalizeClose = useCallback(() => {
-    if (finalizingRef.current) return false;
-    finalizingRef.current = true;
-    setCloseDialogOpen(false);
-    setCloseSummary(null);
+    const transition = transitionRef.current;
+    if (transition.finalizing) return;
+    transition.finalizing = true;
     try {
       onFinalize();
-      return true;
+      setCloseDialogOpen(false);
+      setCloseSummary(null);
+      setCloseError(null);
     } catch (cause) {
-      finalizingRef.current = false;
+      transition.finalizing = false;
       throw cause;
     }
   }, [onFinalize]);
@@ -93,86 +108,70 @@ export const useMarkdownCloseFlow = (params: {
   }, [createdDiagramsRef, loadDiagramContentByPath, savedBody, sessionId]);
 
   const handleClose = useCallback(async () => {
-    if (finalizingRef.current || summaryBuildInFlightRef.current || closeDialogOpen) return;
-    if (!dirty && !hasPendingDiagramChanges) {
+    const transition = transitionRef.current;
+    const cleanup = cleanupRef.current;
+    if (transition.finalizing || transition.buildingSummary || closeDialogOpen || cleanup.running) {
+      return;
+    }
+    if (!dirty && !hasPendingDiagramChanges && !cleanup.previewIds.size) {
       finalizeClose();
       return;
     }
 
-    summaryBuildInFlightRef.current = true;
+    transition.buildingSummary = true;
     try {
       const summary = await buildCloseSummary();
-      if (finalizingRef.current) return;
+      if (transitionRef.current !== transition || transition.finalizing) return;
       setCloseSummary(summary);
       setCloseDialogOpen(true);
     } finally {
-      summaryBuildInFlightRef.current = false;
+      transition.buildingSummary = false;
     }
   }, [buildCloseSummary, closeDialogOpen, dirty, finalizeClose, hasPendingDiagramChanges]);
 
-  const handleCancelClose = useCallback(() => setCloseDialogOpen(false), []);
+  const handleCancelClose = useCallback(() => {
+    if (cleanupRef.current.running) return;
+    setCloseDialogOpen(false);
+    setCloseSummary(null);
+    setCloseError(null);
+  }, []);
 
-  const runCloseOperation = useCallback(
-    async (operation: () => Promise<void>) => {
-      if (finalizingRef.current || closeOperationInFlightRef.current) return;
-      closeOperationInFlightRef.current = true;
-      try {
-        await operation();
-        finalizeClose();
-      } catch (cause) {
-        closeOperationInFlightRef.current = false;
-        throw cause;
-      }
-    },
-    [finalizeClose]
-  );
-
-  const handleKeepDiagramChanges = useCallback(async () => {
-    await runCloseOperation(async () => {
-      const touchedDiagramIds = getMarkdownDiagramRollbackRecords(sessionId).map(
-        record => record.diagramId
-      );
-
-      for (const { id, path } of createdDiagramsRef.current) {
-        if (!savedBody.includes(id)) {
-          await deleteAttachment(path);
-        }
-      }
-
-      await refreshDiagramPreviewCaches(touchedDiagramIds);
-    });
-  }, [
-    createdDiagramsRef,
-    deleteAttachment,
-    refreshDiagramPreviewCaches,
-    runCloseOperation,
-    savedBody,
-    sessionId
-  ]);
-
-  const handleRevertEligibleDiagramChanges = useCallback(
+  const handleConfirmClose = useCallback(
     async (diagramIds: string[]) => {
-      if (finalizingRef.current || closeOperationInFlightRef.current) return;
-      const summary = closeSummary;
-      if (!summary) {
-        await handleKeepDiagramChanges();
-        return;
-      }
+      const transition = transitionRef.current;
+      const cleanup = cleanupRef.current;
+      if (!closeSummary || transition.finalizing || cleanup.running) return;
 
-      await runCloseOperation(async () => {
+      cleanup.running = true;
+      setIsClosing(true);
+      setCloseError(null);
+      try {
         const recordsById = new Map(
           getMarkdownDiagramRollbackRecords(sessionId).map(record => [record.diagramId, record])
         );
+        for (const diagramId of recordsById.keys()) cleanup.previewIds.add(diagramId);
 
-        for (const diagram of summary.createdDiagramsToDelete) {
+        for (const diagram of closeSummary.createdDiagramsToDelete) {
           await deleteAttachment(diagram.path);
+          if (cleanupRef.current !== cleanup) return;
+          cleanup.previewIds.add(diagram.id);
+          createdDiagramsRef.current = createdDiagramsRef.current.filter(
+            item => item.id !== diagram.id
+          );
+          removeMarkdownDiagramRollbackRecord(sessionId, diagram.id);
+          if (transitionRef.current !== transition) return;
+          setCloseSummary(
+            current =>
+              current && {
+                ...current,
+                createdDiagramsToDelete: current.createdDiagramsToDelete.filter(
+                  item => item.id !== diagram.id
+                )
+              }
+          );
         }
 
-        const revertedDiagramIds = summary.revertableDiagrams
-          .filter(diagram => diagramIds.includes(diagram.diagramId))
-          .map(diagram => diagram.diagramId);
-
-        for (const diagram of summary.revertableDiagrams.filter(diagram =>
+        for (const diagram of closeSummary.revertableDiagrams.filter(diagram =>
           diagramIds.includes(diagram.diagramId)
         )) {
           const record = recordsById.get(diagram.diagramId);
@@ -181,26 +180,41 @@ export const useMarkdownCloseFlow = (params: {
             record.path,
             JSON.parse(record.originalContent) as Record<string, unknown>
           );
+          if (cleanupRef.current !== cleanup) return;
+          removeMarkdownDiagramRollbackRecord(sessionId, diagram.diagramId);
+          if (transitionRef.current !== transition) return;
+          setCloseSummary(
+            current =>
+              current && {
+                ...current,
+                revertableDiagrams: current.revertableDiagrams.filter(
+                  item => item.diagramId !== diagram.diagramId
+                )
+              }
+          );
         }
 
-        await refreshDiagramPreviewCaches(
-          Array.from(
-            new Set([
-              ...summary.createdDiagramsToDelete.map(diagram => diagram.id),
-              ...summary.revertableDiagrams.map(diagram => diagram.diagramId),
-              ...summary.nonRevertableDiagrams.map(diagram => diagram.diagramId),
-              ...revertedDiagramIds
-            ])
-          )
+        await refreshDiagramPreviewCaches([...cleanup.previewIds]);
+        cleanup.previewIds.clear();
+        if (transitionRef.current === transition) finalizeClose();
+      } catch (cause) {
+        if (transitionRef.current !== transition) return;
+        setCloseError(
+          cause instanceof Error && cause.message.trim()
+            ? cause.message
+            : 'Unable to close the editor. Try again.'
         );
-      });
+      } finally {
+        cleanup.running = false;
+        if (cleanupRef.current === cleanup) setIsClosing(false);
+      }
     },
     [
       closeSummary,
+      createdDiagramsRef,
       deleteAttachment,
-      handleKeepDiagramChanges,
+      finalizeClose,
       refreshDiagramPreviewCaches,
-      runCloseOperation,
       saveDiagramContentByPath,
       sessionId
     ]
@@ -209,10 +223,11 @@ export const useMarkdownCloseFlow = (params: {
   return {
     closeDialogOpen,
     closeSummary,
+    closeError,
+    isClosing,
     clearCloseSummary,
     handleClose,
     handleCancelClose,
-    handleKeepDiagramChanges,
-    handleRevertEligibleDiagramChanges
+    handleConfirmClose
   };
 };
