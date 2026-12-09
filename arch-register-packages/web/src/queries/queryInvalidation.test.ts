@@ -1,12 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import type { AssessmentField } from '@arch-register/api-types/assessmentContract';
+import type { DiagramEntityFile } from '@arch-register/api-types/projectEntityContract';
+import { createQueryClient } from '../lib/queryClient';
 import {
   assessmentResponseKeys,
   restoreAssessmentResponseCache,
   updateAssessmentResponseCache
 } from './assessments';
-import { contentScopeKey, contentScopeQuery, invalidateContentScope } from './content';
+import {
+  contentScopeKey,
+  contentScopeQuery,
+  invalidateContentScope,
+  refreshDiagramFileCaches
+} from './content';
 import { auditKeys } from './audit';
 import { dashboardKeys } from './dashboard';
 import { definitionImportKeys, invalidateDefinitionImportQueries } from './definitionImports';
@@ -35,7 +42,7 @@ import {
   restorePinnedEntitiesCache
 } from './notifications';
 import { documentKeys, documentTypesQuery } from './documents';
-import { invalidateDeletedProject } from './projects';
+import { entityDiagramFilesQuery, invalidateDeletedProject } from './projects';
 import { fieldGroupKeys } from './fieldGroups';
 import { relationSchemaKeys } from './relationSchemas';
 import {
@@ -275,6 +282,74 @@ describe('workspace-scoped invalidation', () => {
     expect(
       invalidateQueries.mock.calls.every(([options]) => !options.queryKey.includes('ws-2'))
     ).toBe(true);
+  });
+});
+
+describe('project diagram save cache refresh', () => {
+  const savedDiagram = {
+    kind: 'project',
+    workspaceId: 'ws-1',
+    projectId: 'project-1',
+    fileId: 'diagram-1'
+  } as const;
+  const diagramFiles: DiagramEntityFile[] = [
+    {
+      file: {
+        id: savedDiagram.fileId,
+        project_id: savedDiagram.projectId,
+        path: 'architecture.json',
+        name: 'Architecture',
+        size_bytes: 100,
+        created_at: '2026-08-11T00:00:00.000Z',
+        updated_at: '2026-08-11T00:00:00.000Z',
+        type: 'diagram',
+        content_metadata: null
+      },
+      project: { id: savedDiagram.projectId, public_id: 'PRJ-1', name: 'Project' }
+    }
+  ];
+
+  it.each([
+    { change: 'added', before: [], after: diagramFiles },
+    { change: 'removed', before: diagramFiles, after: [] }
+  ])('refetches on return after a reference is $change', async ({ before, after }) => {
+    const queryClient = createQueryClient();
+    const query = entityDiagramFilesQuery(savedDiagram.workspaceId, 'entity-1');
+    const queryFn = vi.fn(async () => after);
+    queryClient.setQueryData(query.queryKey, before);
+
+    await refreshDiagramFileCaches(queryClient, savedDiagram);
+    const observer = new QueryObserver(queryClient, { ...query, queryFn });
+    const unsubscribe = observer.subscribe(() => {});
+    try {
+      await vi.waitFor(() => expect(observer.getCurrentResult().data).toEqual(after));
+      expect(queryFn).toHaveBeenCalledOnce();
+    } finally {
+      unsubscribe();
+      queryClient.clear();
+    }
+  });
+
+  it('refetches an open related diagrams list only in the saved workspace', async () => {
+    const queryClient = createQueryClient();
+    const query = entityDiagramFilesQuery(savedDiagram.workspaceId, 'entity-1');
+    const otherWorkspace = entityDiagramFilesQuery('ws-2', 'entity-1');
+    const queryFn = vi.fn(async (): Promise<DiagramEntityFile[]> => []);
+    queryClient.setQueryData(query.queryKey, diagramFiles);
+    queryClient.setQueryData(otherWorkspace.queryKey, diagramFiles);
+    const otherWorkspaceState = queryClient.getQueryState(otherWorkspace.queryKey);
+    const observer = new QueryObserver(queryClient, { ...query, queryFn });
+    const unsubscribe = observer.subscribe(() => {});
+    try {
+      await refreshDiagramFileCaches(queryClient, savedDiagram);
+
+      expect(observer.getCurrentResult().data).toEqual([]);
+      expect(queryFn).toHaveBeenCalledOnce();
+      expect(queryClient.getQueryState(otherWorkspace.queryKey)).toBe(otherWorkspaceState);
+    } finally {
+      unsubscribe();
+      queryClient.clear();
+    }
   });
 });
 
