@@ -282,6 +282,44 @@ runContractSuiteAgainstBothDrivers('CatalogDatabase', getDb => {
       expect(byPublicId!.id).toBe(created.id);
     });
 
+    it('looks up a small batch by exact internal IDs in a larger workspace', async () => {
+      const db = getDb();
+      const workspace = await createFixtureWorkspace(db);
+      const schema = await createFixtureSchema(db, workspace);
+      for (let index = 0; index < 201; index++) {
+        await createFixtureEntity(db, workspace, schema, { name: `Background entity ${index}` });
+      }
+
+      const entity = await createFixtureEntity(db, workspace, schema, { name: 'Selected entity' });
+      const project = await createFixtureProject(db, workspace);
+      const draft = await createFixtureEntity(db, workspace, schema, {
+        name: 'Selected project draft',
+        project_id: project.id
+      });
+      const aliasOnly = await createFixtureEntity(db, workspace, schema, {
+        id: `a${randomUUID().slice(1)}`
+      });
+      const deleted = await createFixtureEntity(db, workspace, schema);
+      await db.catalog.deleteEntity(workspace, deleted.id);
+      const otherWorkspace = await createFixtureWorkspace(db);
+      const otherSchema = await createFixtureSchema(db, otherWorkspace);
+      const otherEntity = await createFixtureEntity(db, otherWorkspace, otherSchema);
+
+      const rows = await db.catalog.listEntitiesByIds(workspace, [
+        entity.id,
+        draft.id,
+        randomUUID(),
+        deleted.id,
+        otherEntity.id,
+        aliasOnly.public_id,
+        aliasOnly.id.toUpperCase()
+      ]);
+
+      expect(rows).toHaveLength(2);
+      expect(rows).toEqual(expect.arrayContaining([entity, draft]));
+      expect(await db.catalog.listEntitiesByIds(workspace, [])).toEqual([]);
+    });
+
     it('updates an entity and returns the response shape identical to getEntity', async () => {
       const db = getDb();
       const workspace = await createFixtureWorkspace(db);
