@@ -265,6 +265,32 @@ runContractSuiteAgainstBothDrivers('ChangeCaseDatabase', getDb => {
     expect(rows.every(row => row.revisionMessage === 'timeline message')).toBe(true);
   });
 
+  it('omits withdrawn cases from timeline members while retaining their revision', async () => {
+    const { db, workspace, project, entityA } = await setup();
+    const caseInput = (name: string) => ({
+      id: randomUUID(),
+      workspace,
+      project_id: project.id,
+      name,
+      description: null,
+      effective_date: '2026-09-01',
+      milestone_id: null,
+      message: null,
+      created_by: null,
+      created_at: new Date(),
+      members: [member(entityA.id)]
+    });
+    const planned = await db.changeCase.createCase(caseInput('Planned case'));
+    const withdrawn = await db.changeCase.createCase(caseInput('Withdrawn case'));
+    await db.changeCase.withdrawCase(workspace, withdrawn.id);
+
+    const rows = await db.changeCase.listTimelineMembersByEntities(workspace, [entityA.id]);
+    expect(rows.map(row => row.changeCase.id)).toEqual([planned.id]);
+
+    const cases = await db.changeCase.listCasesByEntity(workspace, entityA.id);
+    expect(cases.find(c => c.id === withdrawn.id)?.status).toBe('withdrawn');
+  });
+
   it('deletes a still-planned case but refuses once applied', async () => {
     const { db, workspace, project, entityA } = await setup();
 
