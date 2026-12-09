@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { MarkdownContent } from '@arch-register/api-types/projectMarkdownContract';
 import {
   useMigrateMarkdownContent,
@@ -104,8 +104,20 @@ export const useMarkdownEditorSaveWorkflow = ({
   const [initiationFieldValues, setInitiationFieldValues] = useState<Record<string, unknown>>({});
   const [attemptedSave, setAttemptedSave] = useState(false);
   const [draftSaveError, setDraftSaveError] = useState<string | null>(null);
+  const [existingSaveError, setExistingSaveError] = useState<string | null>(null);
   const [isSavingExisting, setIsSavingExisting] = useState(false);
   const savingExistingRef = useRef(false);
+  const errorScopeRef = useRef<{ documentKey: string } | null>(null);
+  const documentKey = `${context.workspaceSlug}/${context.nodeId}`;
+
+  // Edits can continue during a save, but switching pages or discarding edits ends its error scope.
+  useLayoutEffect(() => {
+    errorScopeRef.current = document.dirty ? { documentKey } : null;
+    setExistingSaveError(null);
+    return () => {
+      errorScopeRef.current = null;
+    };
+  }, [documentKey, document.dirty]);
 
   const saveExistingDocument = useCallback(
     async (kind: 'minor' | 'major') => {
@@ -119,10 +131,20 @@ export const useMarkdownEditorSaveWorkflow = ({
         initiation_fields: initiationFieldValues
       };
 
-      if (needsMigration(document.documentTypeId, currentDocumentTypeId)) {
-        await migrateMutation.mutateAsync(input);
-      } else {
-        await saveMutation.mutateAsync(input);
+      const errorScope = errorScopeRef.current;
+      setExistingSaveError(null);
+      try {
+        if (needsMigration(document.documentTypeId, currentDocumentTypeId)) {
+          await migrateMutation.mutateAsync(input);
+        } else {
+          await saveMutation.mutateAsync(input);
+        }
+        return true;
+      } catch (cause) {
+        if (errorScope && errorScopeRef.current === errorScope) {
+          setExistingSaveError(getErrorMessage(cause, 'Unable to save document'));
+        }
+        return false;
       }
     },
     [data?.document_type_id, document, initiationFieldValues, migrateMutation, saveMutation]
@@ -135,7 +157,7 @@ export const useMarkdownEditorSaveWorkflow = ({
       savingExistingRef.current = true;
       setIsSavingExisting(true);
       try {
-        await saveExistingDocument(kind);
+        if (!(await saveExistingDocument(kind))) return;
         if (!document.acknowledgeSave(submittedVersion)) return;
         setAttemptedSave(false);
 
@@ -290,6 +312,7 @@ export const useMarkdownEditorSaveWorkflow = ({
     hasUnsavedChanges: document.dirty || diagram.hasPendingDiagramChanges,
     attemptedSave,
     draftSaveError,
+    existingSaveError,
     onSave: handleSave,
     onSaveAndClose: handleSaveAndClose,
     onDraftClose: transitions.finalizeBack,

@@ -140,6 +140,7 @@ export const MarkdownEditorContent = ({
           paneMode={screen.screenState.paneMode}
           hasUnsavedChanges={save.hasUnsavedChanges}
           isSaving={save.isSavingExisting}
+          saveError={save.existingSaveError}
           onSelectPane={screen.onSelectPane}
           onSave={save.onSave}
           onSaveAndClose={save.onSaveAndClose}

@@ -10,6 +10,26 @@ import { defaultWorkspace } from '../support/workspaces';
 
 const WIKI_HOME_ID = '00000000-0000-0000-0031-000000000006';
 
+const rejectFirstWrite = async (
+  page: Page,
+  path: string,
+  method: 'PUT' | 'POST',
+  message: string
+) => {
+  let reject = true;
+  await page.route(`**${path}`, async route => {
+    if (route.request().method() !== method || !reject) {
+      await route.fallback();
+      return;
+    }
+    reject = false;
+    await route.fulfill({
+      status: 409,
+      json: { defined: false, code: 'CONFLICT', status: 409, message }
+    });
+  });
+};
+
 const insertDiagram = async (page: Page, afterText: string, name: string, caption: string) => {
   const editor = page.locator('[data-slate-editor="true"]');
   await editor.getByText(afterText, { exact: true }).click();
@@ -213,6 +233,118 @@ test.describe('markdown editor', () => {
     await expect(notes).toHaveValue(savedNotes);
     await embed.click();
     await expect(page).toHaveURL(diagramUrl);
+  });
+
+  test('shows a rejected Save and keeps wiki edits for retry', async ({ page }) => {
+    const workspace = defaultWorkspace.slug;
+    const api = `/api/application/v1/${workspace}`;
+    const created = await page.request.post(`${api}/content/markdown`, {
+      data: { name: `Save rejection ${randomUUID()}` }
+    });
+    await expect(created).toBeOK();
+    const { id: nodeId } = (await created.json()) as ProjectFile;
+    const markdownUrl = `${api}/markdown/${nodeId}`;
+    const message = 'Another page already uses this name.';
+    await rejectFirstWrite(page, markdownUrl, 'PUT', message);
+
+    await page.goto(`/${workspace}/content/wiki/${nodeId}`);
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.getByRole('button', { name: 'Raw', exact: true }).click();
+    const raw = page.getByPlaceholder('Start writing in Markdown…');
+    const body = 'Wiki text to keep after the rejected save.';
+    await raw.fill(body);
+
+    const save = page.getByRole('button', { name: 'Save', exact: true });
+    const alert = page.getByRole('alert').filter({ hasText: message });
+    await save.click();
+    await expect(alert).toBeVisible();
+    await expect(page).toHaveURL(/mode=edit/);
+    await expect(raw).toHaveValue(body);
+    await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible();
+    await expect(save).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Save & Close', exact: true })).toBeEnabled();
+
+    await save.click();
+    await expect(alert).toHaveCount(0);
+    await expect(page.getByText('All changes saved', { exact: true })).toBeVisible();
+    const saved = await page.request.get(markdownUrl);
+    await expect(saved).toBeOK();
+    expect(await saved.json()).toMatchObject({ body });
+  });
+
+  test('shows a rejected migration after change impact confirmation and retries it', async ({
+    page
+  }) => {
+    const workspace = defaultWorkspace.slug;
+    const api = `/api/application/v1/${workspace}`;
+    const typeName = `Migration retry type ${randomUUID()}`;
+    const type = await page.request.post(`${api}/document-types`, {
+      data: {
+        name: typeName,
+        fields: [
+          { id: 'notes', name: 'Notes', type: 'text', requirement: 'optional' },
+          {
+            id: 'status',
+            name: 'Status',
+            type: 'enum',
+            requirement: 'optional',
+            isStatus: true,
+            enumOptions: [{ value: 'draft', label: 'Draft' }]
+          }
+        ]
+      }
+    });
+    await expect(type).toBeOK();
+    const { id: documentTypeId } = (await type.json()) as DocumentType;
+    const created = await page.request.post(`${api}/content/markdown`, {
+      data: { name: `Migration rejection ${randomUUID()}` }
+    });
+    await expect(created).toBeOK();
+    const { id: nodeId } = (await created.json()) as ProjectFile;
+    const markdownUrl = `${api}/markdown/${nodeId}`;
+    const message = 'The document type changed while you were editing.';
+    await rejectFirstWrite(page, `${markdownUrl}/migrate`, 'POST', message);
+
+    await page.goto(`/${workspace}/content/wiki/${nodeId}`);
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.getByRole('button', { name: 'Raw', exact: true }).click();
+    const raw = page.getByPlaceholder('Start writing in Markdown…');
+    const body = 'Wiki text to keep after the rejected migration.';
+    await raw.fill(body);
+
+    const properties = page.getByRole('button', { name: /^Properties/ });
+    const panel = properties.locator('..');
+    await properties.click();
+    const documentType = panel.getByRole('combobox').first();
+    await documentType.click();
+    await page.getByRole('option', { name: typeName, exact: true }).click();
+    const notes = panel.getByRole('textbox');
+    const metadata = { notes: 'Notes to save with the new type.' };
+    await notes.fill(metadata.notes);
+
+    const saveAndClose = page.getByRole('button', { name: 'Save & Close', exact: true });
+    const dialog = page.getByRole('alertdialog', { name: 'Choose change impact' });
+    const confirm = dialog.getByRole('button', { name: 'Save & Close', exact: true });
+    const alert = page.getByRole('alert').filter({ hasText: message });
+    await saveAndClose.click();
+    await confirm.click();
+    await expect(dialog).toBeHidden();
+    await expect(alert).toBeVisible();
+    await expect(page).toHaveURL(/mode=edit/);
+    await expect(raw).toHaveValue(body);
+    await expect(documentType).toHaveText(typeName);
+    await expect(notes).toHaveValue(metadata.notes);
+    await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible();
+    await expect(saveAndClose).toBeEnabled();
+
+    await saveAndClose.click();
+    await confirm.click();
+    await expect(page).toHaveURL(/mode=preview/);
+    await expect(alert).toHaveCount(0);
+    await expect(page.getByText(body, { exact: true })).toBeVisible();
+    const saved = await page.request.get(markdownUrl);
+    await expect(saved).toBeOK();
+    expect(await saved.json()).toMatchObject({ body, document_type_id: documentTypeId, metadata });
   });
 
   for (const action of ['Save', 'Save & Close'] as const) {
