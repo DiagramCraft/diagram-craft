@@ -382,6 +382,12 @@ export type TimelineMarkerDbResult = {
   count: number;
 };
 
+export type TimelineMarkerScope = {
+  entityIds: string[];
+  relationIds: string[];
+  projectIds: string[];
+};
+
 export const catalogMappers = {
   enrichedEntity: (row: DatabaseRow): EntityDbResult => ({
     id: String(row['id']),
@@ -821,7 +827,7 @@ export type CatalogDatabase = {
     relationIds?: string[],
     candidateRevisionId?: string
   ): Promise<PlannedEntityChangeDbResult[]>;
-  listTimelineMarkers(ws: string): Promise<TimelineMarkerDbResult[]>;
+  listTimelineMarkers(ws: string, scope: TimelineMarkerScope): Promise<TimelineMarkerDbResult[]>;
   listEntityIdsWithVersionHistory(ws: string, entityIds?: string[]): Promise<string[]>;
   pruneAutosaveVersions(ws: string, entityId: string, keepCount: number): Promise<void>;
   reassignSnapshotsFromMilestone(
