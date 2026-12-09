@@ -1,23 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import type { TimelineViewData } from '@arch-register/api-types/entityContract';
+import { buildTimelineRange } from '../../../components/timeline/timelineUtils';
 import { buildTimelineHorizonBands, collectTimelineEventDates } from './timelineRoadmapState';
+import { TL_COL_W } from './timelineViewTypes';
 
 describe('timeline roadmap state', () => {
   it('builds continuous Historical, Now, Next, and Later quarter bands', () => {
-    const bands = buildTimelineHorizonBands({
-      today: new Date('2026-08-11T00:00:00'),
-      rangeStart: new Date('2025-01-01T00:00:00'),
-      rangeEnd: new Date('2027-12-31T00:00:00'),
-      totalWidth: 1200
+    const today = new Date(2026, 7, 11);
+    const range = buildTimelineRange({
+      today,
+      dates: [new Date(2026, 3, 1), new Date(2027, 0, 1)],
+      zoom: 'quarter',
+      columnWidths: TL_COL_W
     });
+    const bands = buildTimelineHorizonBands(today, range);
 
     expect(bands.map(band => band.id)).toEqual(['historical', 'now', 'next', 'later']);
     expect(bands.map(band => band.label)).toEqual(['Historical', 'Now', 'Next', 'Later']);
     expect(bands[1]?.start).toEqual(new Date('2026-07-01T00:00:00'));
     expect(bands[2]?.start).toEqual(new Date('2026-10-01T00:00:00'));
     expect(bands[3]?.start).toEqual(new Date('2027-01-01T00:00:00'));
-    expect(bands[0]?.left).toBe(0);
-    expect(bands.at(-1)?.left! + bands.at(-1)?.width!).toBeCloseTo(1200);
+    expect(bands.map(band => band.left)).toEqual(
+      [0, 2, 3, 4].map(index => index * TL_COL_W.quarter)
+    );
+    expect(bands.map(band => band.left + band.width)).toEqual([
+      bands[1]?.left,
+      bands[2]?.left,
+      bands[3]?.left,
+      range.totalWidth
+    ]);
   });
 
   it('collects entity history, planned change, milestone, and project dates', () => {

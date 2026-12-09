@@ -1,7 +1,7 @@
 import type { Milestone } from '@arch-register/api-types/milestoneContract';
 import type { Project } from '@arch-register/api-types/projectCrudContract';
 import type { TimelineViewData } from '@arch-register/api-types/entityContract';
-import { dateToTimelinePx, parseTimelineDate } from '../../../components/timeline/timelineUtils';
+import { parseTimelineDate, type TimelineRange } from '../../../components/timeline/timelineUtils';
 import type { TimelineHorizonBand, TimelineHorizonId } from './timelineViewTypes';
 
 const HORIZON_LABELS: Record<TimelineHorizonId, string> = {
@@ -17,17 +17,10 @@ const getQuarterStart = (date: Date): Date =>
 const addMonths = (date: Date, months: number): Date =>
   new Date(date.getFullYear(), date.getMonth() + months, 1);
 
-export const buildTimelineHorizonBands = ({
-  today,
-  rangeStart,
-  rangeEnd,
-  totalWidth
-}: {
-  today: Date;
-  rangeStart: Date;
-  rangeEnd: Date;
-  totalWidth: number;
-}): TimelineHorizonBand[] => {
+export const buildTimelineHorizonBands = (
+  today: Date,
+  { rangeStart, rangeEnd, dateToPx }: TimelineRange
+): TimelineHorizonBand[] => {
   const nowStart = getQuarterStart(today);
   const nextStart = addMonths(nowStart, 3);
   const laterStart = addMonths(nowStart, 6);
@@ -43,8 +36,8 @@ export const buildTimelineHorizonBands = ({
     const clippedEnd = new Date(Math.min(end.getTime(), rangeEnd.getTime()));
     if (clippedEnd <= clippedStart) return [];
 
-    const left = dateToTimelinePx(clippedStart, rangeStart, rangeEnd, totalWidth);
-    const right = dateToTimelinePx(clippedEnd, rangeStart, rangeEnd, totalWidth);
+    const left = dateToPx(clippedStart);
+    const right = dateToPx(clippedEnd);
     if (right <= left) return [];
 
     return [

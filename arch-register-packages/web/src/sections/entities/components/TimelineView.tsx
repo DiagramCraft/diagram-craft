@@ -189,7 +189,7 @@ export const TimelineView = ({
   }, [visibleRows, cfg.groupBy, schemaMap, parentNameByUid]);
 
   // Date range + columns
-  const { rangeStart, rangeEnd, columns, totalWidth } = useMemo(() => {
+  const range = useMemo(() => {
     const sourceRows = visibleRows;
     const fallbackDates = isEventMode
       ? [new Date(TODAY.getFullYear() - 1, 0, 1), new Date(TODAY.getFullYear() + 1, 11, 31)]
@@ -226,27 +226,21 @@ export const TimelineView = ({
     projects
   ]);
 
-  const todayPx = useMemo(
-    () => getTodayTimelinePx(TODAY, rangeStart, rangeEnd, totalWidth),
-    [TODAY, rangeStart, rangeEnd, totalWidth]
-  );
+  const todayPx = useMemo(() => getTodayTimelinePx(TODAY, range), [TODAY, range]);
 
   const milestoneMarkers = useMemo(() => {
     if (!isEventMode) return [];
     return [...milestonesById.values()]
       .map(milestone => ({
         milestone,
-        px: stringDateToTimelinePx(milestone.target_date, rangeStart, rangeEnd, totalWidth)
+        px: stringDateToTimelinePx(milestone.target_date, range)
       }))
       .filter((m): m is { milestone: Milestone; px: number } => m.px !== null);
-  }, [isEventMode, milestonesById, rangeStart, rangeEnd, totalWidth]);
+  }, [isEventMode, milestonesById, range]);
 
   const horizonBands = useMemo(
-    () =>
-      cfg.showHorizonBands
-        ? buildTimelineHorizonBands({ today: TODAY, rangeStart, rangeEnd, totalWidth })
-        : [],
-    [TODAY, cfg.showHorizonBands, rangeEnd, rangeStart, totalWidth]
+    () => (cfg.showHorizonBands ? buildTimelineHorizonBands(TODAY, range) : []),
+    [TODAY, cfg.showHorizonBands, range]
   );
 
   const visibleMilestoneMarkers = useMemo(
@@ -361,10 +355,7 @@ export const TimelineView = ({
           milestonesById={milestonesById}
           schemaMap={schemaMap}
           lifecycleStates={lifecycleStates}
-          rangeStart={rangeStart}
-          rangeEnd={rangeEnd}
-          totalWidth={totalWidth}
-          columns={columns}
+          range={range}
           todayPx={todayPx}
           visibleTodayPx={visibleTodayPx}
           visibleMilestoneMarkers={visibleMilestoneMarkers}
