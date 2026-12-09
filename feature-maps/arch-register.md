@@ -1408,6 +1408,9 @@
         - @id:ar.content.workspace-documents Users can create, edit, organize, link, and revise shared workspace
           documents.
 
+        - @id:ar.content.markdown-save Users can keep editing existing Markdown pages during a save. Later edits
+          remain unsaved, and Save & Close keeps the editor open while those edits are pending.
+
         - @id:ar.content.document-browser Users can embed a document browser widget at workspace, project, or entity
           scope that lists documents with their configured metadata columns in the query's sort order. Readers can
           resize columns by dragging header edges (not persisted) and open a document with the mouse or by focusing a

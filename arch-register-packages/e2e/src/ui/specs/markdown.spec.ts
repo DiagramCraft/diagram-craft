@@ -143,6 +143,89 @@ test.describe('markdown editor', () => {
     await expect(page).toHaveURL(diagramUrl);
   });
 
+  for (const action of ['Save', 'Save & Close'] as const) {
+    test(`keeps edits made during ${action}`, async ({ page }) => {
+      const workspace = defaultWorkspace.slug;
+      const api = `/api/application/v1/${workspace}`;
+      const created = await page.request.post(`${api}/content/markdown`, {
+        data: { name: `Concurrent wiki edits ${randomUUID()}` }
+      });
+      await expect(created).toBeOK();
+      const { id: nodeId } = (await created.json()) as ProjectFile;
+      const markdownUrl = `${api}/markdown/${nodeId}`;
+      const originalText = 'Original text.';
+      const submittedText = `${originalText} First edit.`;
+      const laterText = `${submittedText} Later edit.`;
+      await expect(await page.request.put(markdownUrl, { data: { body: originalText } })).toBeOK();
+
+      const firstSave = Promise.withResolvers<{ body: string; ok: boolean }>();
+      const releaseResponse = Promise.withResolvers<void>();
+      let delayFirstSave = true;
+      await page.route(`**${markdownUrl}`, async route => {
+        if (route.request().method() !== 'PUT' || !delayFirstSave) {
+          await route.fallback();
+          return;
+        }
+        delayFirstSave = false;
+        const { body } = route.request().postDataJSON() as { body: string };
+        const response = await route.fetch();
+        firstSave.resolve({ body, ok: response.ok() });
+        await releaseResponse.promise;
+        await route.fulfill({ response });
+      });
+
+      const readBody = async () => {
+        const response = await page.request.get(markdownUrl);
+        await expect(response).toBeOK();
+        return ((await response.json()) as MarkdownContent).body;
+      };
+
+      await page.goto(`/${workspace}/content/wiki/${nodeId}`);
+      await page.getByRole('button', { name: 'Edit', exact: true }).click();
+      const editor = page.locator('[data-slate-editor="true"]');
+      const save = page.getByRole('button', { name: 'Save', exact: true });
+      const saveAndClose = page.getByRole('button', { name: 'Save & Close', exact: true });
+      const button = action === 'Save' ? save : saveAndClose;
+      const append = async (text: string) => {
+        await editor.click();
+        await editor.press('End');
+        await editor.pressSequentially(text);
+      };
+
+      try {
+        await expect(editor).toHaveText(originalText);
+        await append(' First edit.');
+        await expect(editor).toHaveText(submittedText);
+        await button.click();
+        const submitted = await firstSave.promise;
+        expect(submitted.ok).toBe(true);
+        expect(submitted.body.trim()).toBe(submittedText);
+        await expect(save).toBeDisabled();
+        await expect(saveAndClose).toBeDisabled();
+        await append(' Later edit.');
+        await expect(editor).toHaveText(laterText);
+        expect(await readBody()).toBe(submitted.body);
+      } finally {
+        releaseResponse.resolve();
+      }
+
+      await expect(button).toBeEnabled();
+      await expect(page).toHaveURL(/mode=edit/);
+      await expect(editor).toHaveText(laterText);
+      await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible();
+      await button.click();
+
+      if (action === 'Save') {
+        await expect(page.getByText('All changes saved', { exact: true })).toBeVisible();
+        await expect(editor).toHaveText(laterText);
+      } else {
+        await expect(page).toHaveURL(/mode=preview/);
+        await expect(page.getByText(laterText, { exact: true })).toBeVisible();
+      }
+      expect((await readBody()).trim()).toBe(laterText);
+    });
+  }
+
   test('removes a discarded diagram attachment after returning from the diagram editor', async ({
     page
   }) => {

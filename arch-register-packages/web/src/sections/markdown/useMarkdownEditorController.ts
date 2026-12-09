@@ -108,6 +108,7 @@ export const useMarkdownEditorController = ({
   ].join('|');
 
   const document = useMarkdownEditorDocumentState({
+    workspaceSlug: context.workspaceSlug,
     nodeId: context.nodeId,
     isDraft: context.isDraft,
     data: context.data,
