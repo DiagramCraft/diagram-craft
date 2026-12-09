@@ -1,0 +1,24 @@
+.diagram {
+  display: flex;
+  justify-content: center;
+  overflow-x: auto;
+}
+
+.diagram svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.placeholder {
+  opacity: 0.6;
+}
+
+.error {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  color: #d33;
+  font-family: monospace;
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+}
