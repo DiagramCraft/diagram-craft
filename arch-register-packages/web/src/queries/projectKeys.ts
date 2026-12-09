@@ -20,6 +20,8 @@ export const projectEntityKeys = {
   workspaceEntityProjects: (workspaceSlug: string) => ['entity-projects', workspaceSlug] as const,
   entityProjects: (workspaceSlug: string, entityUid: string) =>
     [...projectEntityKeys.workspaceEntityProjects(workspaceSlug), entityUid] as const,
+  workspaceEntityDiagramFiles: (workspaceSlug: string) =>
+    ['entity-diagram-files', workspaceSlug] as const,
   entityDiagramFiles: (workspaceSlug: string, entityId: string) =>
-    ['entity-diagram-files', workspaceSlug, entityId] as const
+    [...projectEntityKeys.workspaceEntityDiagramFiles(workspaceSlug), entityId] as const
 };

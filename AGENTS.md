@@ -1,6 +1,8 @@
 ## Scope
 
 - These instructions apply to the entire repository unless a deeper `AGENTS.md` overrides them.
+- Coding agents must never create commits or push to any remote, including when resolving merge conflicts. Leave the
+  changes uncommitted for the user to review and publish.
 
 ## Repo Overview
 
@@ -84,7 +86,7 @@
   cross-package contracts.
 - If you cannot run a validation command, state that clearly in your handoff.
 
-### Git Commit Guidelines
+### Git Commit Guidelines for Maintainers
 
 - Use simple, descriptive commit messages without prefixes (no "feat:", "fix:", etc.)
 - **NEVER** include references to Claude or AI assistance in commit messages
@@ -109,4 +111,5 @@
 
 ## Ground rules
 
-- Remember to run `pnpm format && pnpm --filter @arch-register/server openapi:generate´ and `pnpm lint` before committing.
+- Maintainers should run `pnpm format && pnpm --filter @arch-register/server openapi:generate` and `pnpm lint` before
+  committing.

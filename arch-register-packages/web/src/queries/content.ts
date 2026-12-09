@@ -151,7 +151,11 @@ export const refreshDiagramFileCaches = async (
     | { kind: 'project'; workspaceId: string; projectId: string; fileId: string }
 ) => {
   if (input.kind === 'project') {
+    const entityDiagramFilesKey = projectEntityKeys.workspaceEntityDiagramFiles(input.workspaceId);
+    // Inactive lists need to reload on return because refetchOnMount is disabled.
+    queryClient.removeQueries({ queryKey: entityDiagramFilesKey, type: 'inactive' });
     await Promise.all([
+      queryClient.invalidateQueries({ queryKey: entityDiagramFilesKey, type: 'active' }),
       queryClient.refetchQueries({
         queryKey: projectFileKeys.list(input.workspaceId, input.projectId)
       }),
