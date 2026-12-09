@@ -1078,7 +1078,8 @@
           are listed among the dated ones (without a bar) in every grouping, and a toggle next to the date mapping
           hides them.
           When grouped by Project + Entity, a project with both a start and target date set shows a gantt bar spanning
-          that range in its group header.
+          that range in its group header. Event groupings show loading and failures alongside the events already
+          available, and users can retry failed batches.
           The workspace point-in-time date picker shows marker dates and counts for saved versions of visible entities
           and planned or applied changes with a visible entity or relation and access to any linked project.
 

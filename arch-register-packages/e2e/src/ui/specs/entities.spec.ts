@@ -10,7 +10,7 @@ import {
   notificationsApiEntity,
   seededApiEntityCount
 } from '../support/entities';
-import { authMigrationProject } from '../support/projects';
+import { authMigrationProject, portalRedesignProject } from '../support/projects';
 import { apiSchema, componentSchema } from '../support/schemas';
 import { defaultWorkspace } from '../support/workspaces';
 
@@ -320,6 +320,100 @@ test.describe('entities section', () => {
       page.getByText('Group', { exact: true }).locator('..').locator('select')
     ).toHaveValue('capability');
     await expect(page.getByRole('button', { name: 'Show horizon bands' })).toBeVisible();
+  });
+
+  test('retries failed timeline batches while keeping loaded project groups visible', async ({
+    page
+  }) => {
+    const entitiesPage = new EntitiesPage(page, defaultWorkspace.slug);
+    const entitiesPath = `/api/application/v1/${defaultWorkspace.slug}/data`;
+    await page.route(
+      url => url.pathname === entitiesPath,
+      async route => {
+        const response = await route.fetch();
+        const { items } = (await response.json()) as { items: EntityRecord[] };
+        const frontend = items.find(entity => entity._uid === frontendAppEntity.id);
+        const auth = items.find(entity => entity._uid === authApiEntity.id);
+        if (!frontend || !auth)
+          throw new Error('Expected seeded entities for both timeline batches');
+
+        // Fill the first batch with IDs that sort before Auth API so only its request can fail.
+        const filler = Array.from({ length: 199 }, (_, index) => ({
+          ...frontend,
+          _uid: `${frontend._uid}-timeline-${index}`,
+          _publicId: `TIMELINE-${index}`
+        }));
+        const entities = [frontend, ...filler, auth];
+        await route.fulfill({ json: { items: entities, total: entities.length } });
+      }
+    );
+
+    const releaseFailure = Promise.withResolvers<void>();
+    const releaseRecovery = Promise.withResolvers<void>();
+    const successfulBatches: string[][] = [];
+    const authBatches: string[][] = [];
+    await page.route(
+      url => url.pathname === `${entitiesPath}/views/timeline`,
+      async route => {
+        const { ids } = route.request().postDataJSON() as { ids: string[] };
+        if (!ids.includes(authApiEntity.id)) {
+          successfulBatches.push(ids);
+          await route.continue();
+          return;
+        }
+
+        authBatches.push(ids);
+        if (authBatches.length === 1) {
+          await releaseFailure.promise;
+          await route.fulfill({
+            status: 400,
+            json: { defined: false, code: 'BAD_REQUEST', status: 400, message: 'Batch failed' }
+          });
+          return;
+        }
+
+        await releaseRecovery.promise;
+        await route.continue();
+      }
+    );
+
+    const loading = page.getByText('Loading timeline events…', { exact: true });
+    const error = page
+      .getByRole('alert')
+      .filter({ hasText: 'Some timeline events could not be loaded.' });
+    const retry = page.getByRole('button', { name: 'Retry failed batches' });
+    const loadedGroup = page.getByTitle(portalRedesignProject.name, { exact: true });
+    const missingGroup = page.getByTitle(authMigrationProject.name, { exact: true });
+
+    try {
+      await entitiesPage.goto({ viewMode: 'timeline' });
+      await page.getByRole('combobox', { name: 'Group' }).selectOption('project');
+      await expect(loadedGroup).toBeVisible();
+      await expect(loading).toBeVisible();
+      await expect(missingGroup).toHaveCount(0);
+
+      releaseFailure.resolve();
+      await expect(error).toBeVisible();
+      await expect(loading).toHaveCount(0);
+      await expect(loadedGroup).toBeVisible();
+      await expect(missingGroup).toHaveCount(0);
+
+      await retry.click();
+      await expect(loading).toBeVisible();
+      await expect(loadedGroup).toBeVisible();
+
+      releaseRecovery.resolve();
+      await expect(missingGroup).toBeVisible();
+      await expect(loadedGroup).toBeVisible();
+      await expect(loading).toHaveCount(0);
+      await expect(error).toHaveCount(0);
+      await expect(retry).toHaveCount(0);
+      expect(successfulBatches.map(ids => ids.length)).toEqual([200]);
+      expect(authBatches).toEqual([[authApiEntity.id], [authApiEntity.id]]);
+    } finally {
+      releaseFailure.resolve();
+      releaseRecovery.resolve();
+    }
   });
 
   test('aligns the timeline today line, bar, and marker with calendar headers', async ({

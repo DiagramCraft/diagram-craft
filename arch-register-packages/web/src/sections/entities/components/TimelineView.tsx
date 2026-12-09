@@ -1,4 +1,5 @@
 import { useState, useMemo, useCallback } from 'react';
+import { Button } from '@diagram-craft/app-components/Button';
 import { useEntityDrawer } from '../entityDrawer/useEntityDrawer';
 import { TbCalendarWeek } from 'react-icons/tb';
 import styles from './TimelineView.module.css';
@@ -42,7 +43,7 @@ import { TimelineContent, type TimelineProjectEntityGroup } from './TimelineCont
 import { DetailPanel, SnapDetailPanel } from './TimelineDetailPanels';
 import { toChangeCaseEntries, type TimelineDot } from './TimelineSnapshotRows';
 import { toMilestonesById } from './snapshotDisplay';
-import { ViewControlsFrame } from '../../../components/ViewControls';
+import { ViewControls, ViewControlsFrame } from '../../../components/ViewControls';
 
 const useDateFieldOptions = (schemas: EntitySchema[]): FieldOption[] =>
   useMemo(() => getDateFields(schemas, METADATA_DATE_FIELDS), [schemas]);
@@ -121,7 +122,12 @@ export const TimelineView = ({
     () => (isEventMode ? rows.map(entity => entity._uid) : []),
     [isEventMode, rows]
   );
-  const { data: timelineData } = useEntityTimeline(workspaceId, timelineEntityIds, isEventMode);
+  const {
+    data: timelineData,
+    isLoading: isTimelineLoading,
+    hasFailedBatches,
+    retryFailedBatches
+  } = useEntityTimeline(workspaceId, timelineEntityIds, isEventMode);
 
   const { openPlannedChangeDrawer } = useEntityDrawer();
   const [activeEntityId, setActiveEntityId] = useState<string | null>(null);
@@ -311,6 +317,20 @@ export const TimelineView = ({
           dateFields={dateFields}
           isEventMode={isEventMode}
         />
+      )}
+
+      {isEventMode && (isTimelineLoading || hasFailedBatches) && (
+        <ViewControls variant="view">
+          {isTimelineLoading && <span role="status">Loading timeline events…</span>}
+          {hasFailedBatches && (
+            <>
+              <span role="alert">Some timeline events could not be loaded.</span>
+              <Button variant="secondary" size="sm" onClick={() => void retryFailedBatches()}>
+                Retry failed batches
+              </Button>
+            </>
+          )}
+        </ViewControls>
       )}
 
       {isEmpty ? (
