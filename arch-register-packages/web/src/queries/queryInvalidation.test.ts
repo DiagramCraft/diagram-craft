@@ -15,6 +15,9 @@ import {
   refreshDiagramFileCaches
 } from './content';
 import { auditKeys } from './audit';
+import { invalidateChangeCaseQueries } from './changeCases';
+import { entityTimelineBatchQuery } from './entityTimeline';
+import { invalidateEntityVersionQueries } from './entityVersions';
 import { dashboardKeys } from './dashboard';
 import { definitionImportKeys, invalidateDefinitionImportQueries } from './definitionImports';
 import {
@@ -306,6 +309,26 @@ describe('workspace-scoped invalidation', () => {
     expect(queryKeys).toContainEqual(['project-files', 'list', 'ws-1', 'project-1']);
     expect(queryKeys).toContainEqual(['project-entities', 'ws-1', 'project-1']);
     expect(queryKeys.every(queryKey => !queryKey.includes('ws-2'))).toBe(true);
+  });
+
+  it('refreshes timeline batches of the mutated workspace after version and change-case mutations', async () => {
+    const queryClient = new QueryClient();
+    const timelineKey = entityTimelineBatchQuery('ws-1', ['e-1', 'e-2']).queryKey;
+    const otherTimelineKey = entityTimelineBatchQuery('ws-2', ['e-1']).queryKey;
+    const seed = () => {
+      queryClient.setQueryData(timelineKey, {});
+      queryClient.setQueryData(otherTimelineKey, {});
+    };
+
+    seed();
+    await invalidateEntityVersionQueries(queryClient, 'ws-1', 'e-1');
+    expect(queryClient.getQueryState(timelineKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(otherTimelineKey)?.isInvalidated).toBe(false);
+
+    seed();
+    await invalidateChangeCaseQueries(queryClient, 'ws-1', 'project-1', 'case-1');
+    expect(queryClient.getQueryState(timelineKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(otherTimelineKey)?.isInvalidated).toBe(false);
   });
 });
 

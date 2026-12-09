@@ -1,11 +1,11 @@
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
-import { invalidateAuditQueries } from './audit';
 import { orpcClient } from '../lib/orpcClient';
 
 export const entityTimelineKeys = {
   all: ['entityTimeline'] as const,
+  workspace: (workspaceId: string) => [...entityTimelineKeys.all, workspaceId] as const,
   batch: (workspaceId: string, entityIds: string[]) =>
-    [...entityTimelineKeys.all, workspaceId, entityIds] as const
+    [...entityTimelineKeys.workspace(workspaceId), entityIds] as const
 };
 
 export const entityTimelineBatchQuery = (
@@ -27,8 +27,5 @@ export const invalidateEntityTimelineQueries = async (
   queryClient: QueryClient,
   workspaceId: string
 ) => {
-  await Promise.all([
-    queryClient.invalidateQueries({ queryKey: entityTimelineKeys.all }),
-    invalidateAuditQueries(queryClient, workspaceId)
-  ]);
+  await queryClient.invalidateQueries({ queryKey: entityTimelineKeys.workspace(workspaceId) });
 };
