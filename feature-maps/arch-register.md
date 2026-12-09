@@ -1311,6 +1311,9 @@
           slide, content before the first heading becomes a title slide, and embedded widgets render as in the page.
           Slides are navigated with the keyboard or on-screen controls, with a slide overview and a deep-linkable
           slide number.
+          Pages can embed a Mermaid diagram (`/` menu) written as Mermaid source, rendered inline in the editor,
+          preview and presentation. It follows the light or dark theme, and invalid source shows the Mermaid error
+          in place of the diagram without affecting the rest of the page.
 
         - @id:ar.projects.revisions Users can inspect, create, restore, and validate revisions for supported project and
           workspace documents.
