@@ -78,8 +78,11 @@ export const useProjectEntities = (workspaceId: string, projectId: string) => {
 };
 
 // Hook for fetching projects associated with an entity
-export const useEntityProjects = (workspaceId: string, entityId: string) => {
-  return useQuery(entityProjectsQuery(workspaceId, entityId));
+export const useEntityProjects = (
+  workspaceId: string,
+  entity: Parameters<typeof entityProjectsQuery>[1]
+) => {
+  return useQuery(entityProjectsQuery(workspaceId, entity));
 };
 
 // Hook for adding an entity to a project

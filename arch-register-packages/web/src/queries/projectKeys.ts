@@ -10,16 +10,16 @@ export const projectKeys = {
 };
 
 /**
- * Use the workspace URL slug. Project and entity IDs can be public IDs or internal UUIDs.
- * The supplied ID is part of the cache key verbatim.
+ * Use the workspace URL slug. Entity project lists use the internal entity UUID.
+ * Other keys use the supplied project or entity ID verbatim.
  */
 export const projectEntityKeys = {
   workspaceProjects: (workspaceSlug: string) => ['project-entities', workspaceSlug] as const,
   projectEntities: (workspaceSlug: string, projectId: string) =>
     [...projectEntityKeys.workspaceProjects(workspaceSlug), projectId] as const,
   workspaceEntityProjects: (workspaceSlug: string) => ['entity-projects', workspaceSlug] as const,
-  entityProjects: (workspaceSlug: string, entityId: string) =>
-    [...projectEntityKeys.workspaceEntityProjects(workspaceSlug), entityId] as const,
+  entityProjects: (workspaceSlug: string, entityUid: string) =>
+    [...projectEntityKeys.workspaceEntityProjects(workspaceSlug), entityUid] as const,
   workspaceEntityDiagramFiles: (workspaceSlug: string) =>
     ['entity-diagram-files', workspaceSlug] as const,
   entityDiagramFiles: (workspaceSlug: string, entityId: string) =>

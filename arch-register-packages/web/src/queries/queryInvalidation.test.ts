@@ -146,9 +146,12 @@ describe('workspace-scoped invalidation', () => {
 
   it('scopes entity project list invalidation to the workspace of the project update', async () => {
     const queryClient = new QueryClient();
-    const firstEntityProjects = entityProjectsQuery('ws-1', 'ENT-1').queryKey;
-    const secondEntityProjects = entityProjectsQuery('ws-1', 'ENT-2').queryKey;
-    const otherWorkspaceEntityProjects = entityProjectsQuery('ws-2', 'ENT-1').queryKey;
+    const firstEntity = { _uid: 'entity-1', _publicId: 'ENT-1' };
+    const secondEntity = { _uid: 'entity-2', _publicId: 'ENT-2' };
+    const otherWorkspaceEntity = { _uid: 'entity-3', _publicId: firstEntity._publicId };
+    const firstEntityProjects = entityProjectsQuery('ws-1', firstEntity).queryKey;
+    const secondEntityProjects = entityProjectsQuery('ws-1', secondEntity).queryKey;
+    const otherWorkspaceEntityProjects = entityProjectsQuery('ws-2', otherWorkspaceEntity).queryKey;
     const projectEntities = projectEntitiesQuery('ws-1', 'PROJ-1').queryKey;
 
     queryClient.setQueryData(firstEntityProjects, []);
