@@ -55,7 +55,7 @@ export const useMarkdownDocumentScope = (params: {
       if (!file) return;
       const trimmed = newName.trim();
       if (!trimmed || trimmed === file.name) return;
-      await contentOperations.renameFile.mutateAsync({ file, newName: trimmed });
+      return contentOperations.renameFile.mutateAsync({ file, newName: trimmed });
     },
     [file, contentOperations.renameFile]
   );
