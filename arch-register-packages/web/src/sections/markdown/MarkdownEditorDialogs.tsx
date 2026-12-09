@@ -59,12 +59,10 @@ export const MarkdownEditorDialogs = ({ fileName, controller }: MarkdownEditorDi
       <MarkdownCloseDialog
         open={close.closeDialogOpen}
         summary={close.closeSummary}
+        error={close.closeError}
+        isClosing={close.isClosing}
         onCancel={close.cancelClose}
-        onCloseWithSelection={diagramIds =>
-          void (diagramIds.length > 0
-            ? close.revertEligibleDiagramChanges(diagramIds)
-            : close.keepDiagramChanges())
-        }
+        onCloseWithSelection={diagramIds => void close.confirmClose(diagramIds)}
       />
 
       <MarkdownChangeImpactDialog

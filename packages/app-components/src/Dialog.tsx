@@ -75,6 +75,7 @@ const DialogButton = (props: Button) => {
 export const Dialog = ({
   open,
   onClose,
+  dismissible = true,
   title,
   sup,
   sub,
@@ -100,7 +101,15 @@ export const Dialog = ({
   }, [open]);
 
   // Notify context when dialog opens/closes via onOpenChange
-  const handleOpenChange = (open: boolean) => {
+  const handleOpenChange: NonNullable<BaseUIAlertDialog.Root.Props['onOpenChange']> = (
+    open,
+    details
+  ) => {
+    if (!open && !dismissible) {
+      details.cancel();
+      return;
+    }
+
     const isOpen = isOpenRef.current;
     if (open && !isOpen) {
       dialogContext.onDialogShow();
@@ -134,13 +143,13 @@ export const Dialog = ({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        if (dismissible) onClose();
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [open, onClose]);
+  }, [dismissible, open, onClose]);
 
   return (
     <BaseUIAlertDialog.Root open={open} defaultOpen={open} onOpenChange={handleOpenChange}>
@@ -199,6 +208,7 @@ export const Dialog = ({
 type Props = {
   open: boolean;
   onClose: () => void;
+  dismissible?: boolean;
   title: string;
   sup?: string;
   sub?: ReactNode;

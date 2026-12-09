@@ -34,25 +34,17 @@ export const useMarkdownEditorAttachments = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const workspace = contentScope.workspaceId;
-  const deleteCreatedDiagramAttachments = useCallback(
-    async (diagramIds: string[]) => {
-      if (diagramIds.length === 0) return [];
-
-      // Resolve IDs against the saved document in case an attachment was moved or removed.
-      const { attachments, body } = await orpcClient.projects.getMarkdownContent({
-        params: { workspace, nodeId }
-      });
-      const ids = new Set(diagramIds);
-      const deletedIds: string[] = [];
-      for (const { id, path, type } of attachments) {
-        if (type !== 'diagram' || !ids.has(id) || body.includes(id)) continue;
-        await deleteAttachment(path);
-        deletedIds.push(id);
-      }
-      return deletedIds;
-    },
-    [deleteAttachment, nodeId, workspace]
-  );
+  const loadUnreferencedDiagramAttachmentPaths = useCallback(async () => {
+    // Resolve IDs against the saved document in case an attachment was moved or removed.
+    const { attachments, body } = await orpcClient.projects.getMarkdownContent({
+      params: { workspace, nodeId }
+    });
+    return new Map(
+      attachments
+        .filter(attachment => attachment.type === 'diagram' && !body.includes(attachment.id))
+        .map(attachment => [attachment.id, attachment.path])
+    );
+  }, [nodeId, workspace]);
 
   const onOpen = useCallback(
     (attachment: ProjectFile) => {
@@ -99,6 +91,7 @@ export const useMarkdownEditorAttachments = ({
     attachmentDeleteTarget,
     onDeleteConfirm,
     cancelDelete,
-    deleteCreatedDiagramAttachments
+    deleteAttachment,
+    loadUnreferencedDiagramAttachmentPaths
   };
 };

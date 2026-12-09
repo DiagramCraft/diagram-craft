@@ -145,6 +145,24 @@ export const updateMarkdownDiagramSessionRecord = (
   });
 };
 
+export const removeMarkdownDiagramRollbackRecord = (sessionId: string, diagramId: string) => {
+  updateSession(sessionId, session => {
+    const rollbackRecords = session.rollbackRecords.filter(
+      record => record.diagramId !== diagramId
+    );
+    return rollbackRecords.length === session.rollbackRecords.length
+      ? session
+      : { ...session, rollbackRecords };
+  });
+};
+
+export const removeCreatedMarkdownDiagram = (sessionId: string, diagramId: string) => {
+  updateSession(sessionId, session => ({
+    createdDiagrams: session.createdDiagrams.filter(record => record.id !== diagramId),
+    rollbackRecords: session.rollbackRecords.filter(record => record.diagramId !== diagramId)
+  }));
+};
+
 export const clearMarkdownDiagramSession = (sessionId: string) => {
   const allSessions = readAllSessions();
   delete allSessions[sessionId];
