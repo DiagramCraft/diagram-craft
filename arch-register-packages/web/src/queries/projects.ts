@@ -1,4 +1,5 @@
-import { queryOptions, type QueryClient } from '@tanstack/react-query';
+import { queryOptions, skipToken, type QueryClient } from '@tanstack/react-query';
+import type { EntitySummary } from '@arch-register/api-types/entityContract';
 import type { Project, ProjectDetail } from '@arch-register/api-types/projectCrudContract';
 import type { ProjectEntity } from '@arch-register/api-types/projectEntityContract';
 import { invalidateAuditQueries } from './audit';
@@ -29,12 +30,20 @@ export const projectEntitiesQuery = (workspaceId: string, projectId: string) =>
     enabled: !!workspaceId && !!projectId
   });
 
-export const entityProjectsQuery = (workspaceId: string, entityId: string) =>
+export const entityProjectsQuery = (
+  workspaceId: string,
+  entity: Pick<EntitySummary, '_uid' | '_publicId'> | undefined
+) =>
   queryOptions({
-    queryKey: projectEntityKeys.entityProjects(workspaceId, entityId),
-    queryFn: () =>
-      orpcClient.projects.listEntityProjects({ params: { workspace: workspaceId, entityId } }),
-    enabled: !!workspaceId && !!entityId
+    queryKey: projectEntityKeys.entityProjects(workspaceId, entity?._uid ?? ''),
+    queryFn:
+      workspaceId && entity
+        ? () =>
+            orpcClient.projects.listEntityProjects({
+              params: { workspace: workspaceId, entityId: entity._publicId }
+            })
+        : skipToken,
+    refetchOnMount: true
   });
 
 export const entityDiagramFilesQuery = (workspaceId: string, entityId: string) =>
@@ -137,12 +146,12 @@ export const invalidateProjectEntityMutation = async (
   queryClient: QueryClient,
   workspaceId: string,
   projectId: string,
-  entityId: string
+  entityUid: string
 ) =>
   Promise.all([
     queryClient.invalidateQueries({ queryKey: projectEntityKeys.all(workspaceId, projectId) }),
     queryClient.invalidateQueries({
-      queryKey: projectEntityKeys.entityProjects(workspaceId, entityId)
+      queryKey: projectEntityKeys.entityProjects(workspaceId, entityUid)
     }),
     invalidateEntityQueries(queryClient, workspaceId)
   ]);

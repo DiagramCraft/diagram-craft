@@ -135,7 +135,7 @@ export const EntityDetailScreen = ({ folder }: { folder?: string } = {}) => {
   );
 
   // Project association hooks
-  const { data: entityProjects = [] } = useEntityProjects(workspaceId, entityId);
+  const { data: entityProjects = [] } = useEntityProjects(workspaceId, entity);
   const { data: entityDiagramFiles = [] } = useEntityDiagramFiles(workspaceId, entityId);
 
   // Mutation hooks
