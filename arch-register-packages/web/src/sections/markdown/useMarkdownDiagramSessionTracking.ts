@@ -25,9 +25,9 @@ export const useMarkdownDiagramSessionTracking = (params: {
     rememberCreatedMarkdownDiagram(sessionIdRef.current, record);
   }, []);
 
-  const { createdDiagrams, rollbackRecords } = getMarkdownDiagramSession(sessionIdRef.current);
+  const { createdDiagrams, records } = getMarkdownDiagramSession(sessionIdRef.current);
   const hasPendingDiagramChanges =
-    createdDiagrams.length > 0 || rollbackRecords.some(record => !!record.lastSavedContentHash);
+    createdDiagrams.length > 0 || records.some(record => !!record.lastSavedContentHash);
 
   const clearDiagramSessionState = useCallback(() => {
     clearMarkdownDiagramSession(sessionIdRef.current);

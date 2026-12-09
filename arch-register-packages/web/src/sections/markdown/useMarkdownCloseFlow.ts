@@ -83,11 +83,11 @@ export const useMarkdownCloseFlow = (params: {
   }, [onFinalize]);
 
   const buildCloseSummary = useCallback(async () => {
-    const { createdDiagrams, rollbackRecords } = getMarkdownDiagramSession(sessionId);
+    const { createdDiagrams, records } = getMarkdownDiagramSession(sessionId);
     const currentContentHashes = Object.fromEntries(
       await Promise.all(
-        rollbackRecords
-          .filter(record => !!record.lastSavedContentHash)
+        records
+          .filter(record => 'originalContent' in record && !!record.lastSavedContentHash)
           .map(async record => {
             try {
               const content = await loadDiagramContentByPath(record.path);
@@ -101,7 +101,7 @@ export const useMarkdownCloseFlow = (params: {
 
     return buildMarkdownCloseImpactSummary({
       createdDiagrams,
-      records: rollbackRecords,
+      records,
       savedBody,
       currentContentHashes
     });
@@ -147,10 +147,7 @@ export const useMarkdownCloseFlow = (params: {
       setCloseError(null);
       try {
         const recordsById = new Map(
-          getMarkdownDiagramSession(sessionId).rollbackRecords.map(record => [
-            record.diagramId,
-            record
-          ])
+          getMarkdownDiagramSession(sessionId).records.map(record => [record.diagramId, record])
         );
         for (const diagramId of recordsById.keys()) cleanup.previewIds.add(diagramId);
 
@@ -181,7 +178,7 @@ export const useMarkdownCloseFlow = (params: {
           diagramIds.includes(diagram.diagramId)
         )) {
           const record = recordsById.get(diagram.diagramId);
-          if (!record) continue;
+          if (!record || !('originalContent' in record)) continue;
           await saveDiagramContentByPath(
             record.path,
             JSON.parse(record.originalContent) as Record<string, unknown>

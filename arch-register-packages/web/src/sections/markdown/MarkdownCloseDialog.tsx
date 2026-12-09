@@ -7,7 +7,9 @@ import styles from './MarkdownCloseDialog.module.css';
 
 const reasonText = {
   collaborative: 'Edited collaboratively while the diagram was open.',
-  changed: 'Changed again after your diagram editing session ended.'
+  changed: 'Changed again after your diagram editing session ended.',
+  'snapshot-unavailable':
+    'The original diagram couldn’t be stored. Your saved changes will be kept.'
 } as const;
 
 export const MarkdownCloseDialog = ({
