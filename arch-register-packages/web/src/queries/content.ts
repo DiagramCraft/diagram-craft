@@ -97,7 +97,7 @@ export const invalidateContentScope = async (queryClient: QueryClient, scope: Co
           queryKey: projectFileKeys.list(scope.workspaceId, scope.projectId)
         }),
         queryClient.invalidateQueries({
-          queryKey: projectEntityKeys.all(scope.workspaceId, scope.projectId)
+          queryKey: projectEntityKeys.projectEntities(scope.workspaceId, scope.projectId)
         }),
         invalidateAuditQueries(queryClient, scope.workspaceId)
       ]);
