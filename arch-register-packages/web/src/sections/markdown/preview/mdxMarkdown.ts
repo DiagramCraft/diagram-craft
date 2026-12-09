@@ -120,8 +120,8 @@ class MdxComponentWrapperBlockHandler implements BlockParser {
     const closeRe = jsxCloseRe(name);
     const innerLines: string[] = [];
     for (let offset = 1; ; offset++) {
-      const { text } = stream.peek(offset);
-      if (typeof text !== 'string') {
+      const { text, sourceText } = stream.peek(offset);
+      if (text === null) {
         // Consume only the unfinished opening tag so the rest is parsed normally.
         stream.consume();
         ast.push({ type: 'literal', value: parser.unescape(openLine) });
@@ -131,7 +131,7 @@ class MdxComponentWrapperBlockHandler implements BlockParser {
         stream.consume(offset);
         break;
       }
-      innerLines.push(text);
+      innerLines.push(sourceText!);
     }
 
     const innerAst = parseMarkdownWithComponents(dedent(innerLines).join('\n'));

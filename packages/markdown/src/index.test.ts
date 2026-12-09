@@ -1,5 +1,6 @@
-import { describe, test, expect } from 'vitest';
+import { afterEach, beforeEach, describe, test, expect, vi } from 'vitest';
 import { parseMarkdown, markdownToHTML, markdownToPlainText } from './index';
+import { TokenStream } from './token-stream';
 
 describe('Markdown Parser', () => {
   test('should parse simple text', () => {
@@ -24,6 +25,62 @@ describe('Markdown Parser', () => {
     expect(html).toContain('<h1>');
     expect(html).toContain('<strong>');
     expect(html).toContain('<p>');
+  });
+
+  describe('HTML blocks', () => {
+    beforeEach(() => {
+      const consume = TokenStream.prototype.consume;
+      vi.spyOn(TokenStream.prototype, 'consume').mockImplementation(function (
+        this: TokenStream,
+        offset = 0
+      ) {
+        if (this.peek(offset).isEOS()) throw new Error('Consumed past the end of the token stream');
+        return consume.call(this, offset);
+      });
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    test.each(['<div', '<!--'])('keeps an opener at end of input as text (%s)', source => {
+      expect(parseMarkdown(source)).toEqual([{ type: 'literal', value: source, verbatim: true }]);
+    });
+
+    test.each(['<div', '<!--'])('keeps the original source through EOF (%s)', opener => {
+      const source = `${opener}\r\n\r\n  <span>&amp;</span> \\*text\\*  \n# Still text\n`;
+
+      expect(parseMarkdown(`# Wiki title\n\n${source}`, 'gfm')).toEqual([
+        { type: 'heading', level: 1, children: [{ type: 'literal', value: 'Wiki title' }] },
+        { type: 'literal', value: source, verbatim: true }
+      ]);
+    });
+
+    test.each([
+      ['> <div\n> \\*text\\*', '<div\n\\*text\\*\n'],
+      ['- <div\n  \\*text\\*', '<div\n\\*text\\*']
+    ])('preserves the source inside nested text', (markdown, source) => {
+      const [block] = parseMarkdown(markdown);
+      const content = block?.type === 'list' ? block.children?.[0]?.children : block?.children;
+
+      expect(content).toEqual([{ type: 'literal', value: source, verbatim: true }]);
+    });
+
+    test('escapes the recovered text when generating HTML', () => {
+      expect(markdownToHTML('<div\n<span>&amp;</span>')).toBe(
+        '&lt;div\n&lt;span&gt;&amp;amp;&lt;/span&gt;'
+      );
+    });
+
+    test.each([
+      ['<div\n class="note">\n</div>\n<div />', '<div class="note"></div><div />'],
+      ['<!--\nnote\n\n-->', '<!--\nnote\n\n-->\n']
+    ])('renders terminated HTML and parses the following heading', (source, html) => {
+      const markdown = `${source}\n\n# Next`;
+
+      expect(parseMarkdown(markdown).map(node => node.type)).toEqual(['html', 'heading']);
+      expect(markdownToHTML(markdown)).toBe(`${html}<h1>Next</h1>`);
+    });
   });
 
   test('should convert to plain text', () => {
