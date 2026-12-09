@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from 'react';
 import type {
   DocumentGeneratedMetadata,
   DocumentMetadata,
@@ -20,10 +20,17 @@ type MarkdownEditorDocumentState = {
   metadata: DocumentMetadata;
   generatedMetadata: DocumentGeneratedMetadata;
   dirty: boolean;
+  version: number;
 };
 
-type MarkdownEditorDocumentAction =
+type DraftChange =
   | { type: 'reset' }
+  | { type: 'set-body'; body: string }
+  | { type: 'set-document-type'; documentTypeId: string | null }
+  | { type: 'set-metadata'; fieldId: string; value: MetadataValue };
+
+type MarkdownEditorDocumentAction =
+  | (DraftChange & { version: number })
   | {
       type: 'hydrate';
       body: string;
@@ -31,10 +38,10 @@ type MarkdownEditorDocumentAction =
       metadata: DocumentMetadata;
       generatedMetadata: DocumentGeneratedMetadata;
       dirty: boolean;
+      version?: number;
+      backgroundRefresh?: boolean;
     }
-  | { type: 'set-body'; body: string }
-  | { type: 'set-document-type'; documentTypeId: string | null }
-  | { type: 'set-metadata'; fieldId: string; value: MetadataValue }
+  | { type: 'acknowledge-save'; version: number }
   | { type: 'mark-clean' };
 
 export const emptyDocumentState = (): MarkdownEditorDocumentState => ({
@@ -42,7 +49,8 @@ export const emptyDocumentState = (): MarkdownEditorDocumentState => ({
   documentTypeId: null,
   metadata: {},
   generatedMetadata: {},
-  dirty: false
+  dirty: false,
+  version: 0
 });
 
 export const createInitialDocumentState = (
@@ -60,32 +68,42 @@ export const reduceDocumentState = (
 ): MarkdownEditorDocumentState => {
   switch (action.type) {
     case 'reset':
-      return emptyDocumentState();
+      return { ...emptyDocumentState(), version: action.version };
     case 'hydrate':
+      if (action.backgroundRefresh && state.dirty) return state;
       return {
         body: action.body,
         documentTypeId: action.documentTypeId,
         metadata: action.metadata,
         generatedMetadata: action.generatedMetadata,
-        dirty: action.dirty
+        dirty: action.dirty,
+        version: action.version ?? state.version
       };
     case 'set-body':
-      return { ...state, body: action.body, dirty: true };
+      return { ...state, body: action.body, dirty: true, version: action.version };
     case 'set-document-type':
-      return { ...state, documentTypeId: action.documentTypeId, dirty: true };
+      return {
+        ...state,
+        documentTypeId: action.documentTypeId,
+        dirty: true,
+        version: action.version
+      };
     case 'set-metadata': {
       if (action.value === undefined) {
         const metadata = { ...state.metadata };
         delete metadata[action.fieldId];
-        return { ...state, metadata, dirty: true };
+        return { ...state, metadata, dirty: true, version: action.version };
       }
 
       return {
         ...state,
         metadata: { ...state.metadata, [action.fieldId]: action.value },
-        dirty: true
+        dirty: true,
+        version: action.version
       };
     }
+    case 'acknowledge-save':
+      return state.version === action.version ? { ...state, dirty: false } : state;
     case 'mark-clean':
       return { ...state, dirty: false };
   }
@@ -100,6 +118,7 @@ export const shouldApplyServerRefresh = (params: {
 }): boolean => !params.initialized || !params.dirty;
 
 export type MarkdownEditorDocumentStateOptions = {
+  workspaceSlug: string;
   nodeId: string;
   isDraft: boolean;
   data: MarkdownContent | undefined;
@@ -118,6 +137,7 @@ export type MarkdownEditorDocumentStateOptions = {
 };
 
 export const useMarkdownEditorDocumentState = ({
+  workspaceSlug,
   nodeId,
   isDraft,
   data,
@@ -133,14 +153,32 @@ export const useMarkdownEditorDocumentState = ({
     createInitialDocumentState(isDraft, draft.type)
   );
   const initializedRef = useRef(false);
-  const previousNodeIdRef = useRef(nodeId);
+  const activeRef = useRef(false);
+  const currentVersionRef = useRef(0);
+  const documentKey = `${workspaceSlug}/${nodeId}`;
+  const previousDocumentKeyRef = useRef(documentKey);
 
-  useEffect(() => {
-    if (previousNodeIdRef.current === nodeId) return;
-    previousNodeIdRef.current = nodeId;
-    initializedRef.current = false;
-    dispatch({ type: 'reset' });
-  }, [nodeId]);
+  // The ref tracks edits as they are queued. The reducer version travels with the rendered draft.
+  const advanceVersion = useCallback(() => {
+    currentVersionRef.current += 1;
+    return currentVersionRef.current;
+  }, []);
+  const changeDraft = useCallback(
+    (action: DraftChange) => dispatch({ ...action, version: advanceVersion() }),
+    [advanceVersion]
+  );
+
+  useLayoutEffect(() => {
+    activeRef.current = true;
+    if (previousDocumentKeyRef.current !== documentKey) {
+      previousDocumentKeyRef.current = documentKey;
+      initializedRef.current = false;
+      changeDraft({ type: 'reset' });
+    }
+    return () => {
+      activeRef.current = false;
+    };
+  }, [changeDraft, documentKey]);
 
   useEffect(() => {
     if (isDraft || !data) return;
@@ -153,7 +191,8 @@ export const useMarkdownEditorDocumentState = ({
       documentTypeId: data.document_type_id,
       metadata: data.metadata,
       generatedMetadata: data.generated_metadata ?? {},
-      dirty: false
+      dirty: false,
+      backgroundRefresh: wasInitialized
     });
     if (!wasInitialized) initializedRef.current = true;
   }, [data, isDraft, state.dirty]);
@@ -224,16 +263,24 @@ export const useMarkdownEditorDocumentState = ({
       });
   }, [governanceWorkflowConfig?.configs, state.documentTypeId, workspaceEnums]);
 
-  const onChange = useCallback((body: string) => {
-    dispatch({ type: 'set-body', body });
-  }, []);
+  const onChange = useCallback(
+    (body: string) => changeDraft({ type: 'set-body', body }),
+    [changeDraft]
+  );
+  const onDocumentTypeChange = useCallback(
+    (documentTypeId: string | null) => changeDraft({ type: 'set-document-type', documentTypeId }),
+    [changeDraft]
+  );
+  const onMetadataChange = useCallback(
+    (fieldId: string, value: MetadataValue) =>
+      changeDraft({ type: 'set-metadata', fieldId, value }),
+    [changeDraft]
+  );
 
-  const onDocumentTypeChange = useCallback((documentTypeId: string | null) => {
-    dispatch({ type: 'set-document-type', documentTypeId });
-  }, []);
-
-  const onMetadataChange = useCallback((fieldId: string, value: MetadataValue) => {
-    dispatch({ type: 'set-metadata', fieldId, value });
+  const acknowledgeSave = useCallback((version: number) => {
+    if (!activeRef.current || currentVersionRef.current !== version) return false;
+    dispatch({ type: 'acknowledge-save', version });
+    return true;
   }, []);
 
   const markClean = useCallback(() => {
@@ -242,7 +289,7 @@ export const useMarkdownEditorDocumentState = ({
 
   const resetToSaved = useCallback(() => {
     if (!data) {
-      dispatch({ type: 'reset' });
+      changeDraft({ type: 'reset' });
       return;
     }
 
@@ -252,9 +299,10 @@ export const useMarkdownEditorDocumentState = ({
       documentTypeId: data.document_type_id,
       metadata: data.metadata,
       generatedMetadata: data.generated_metadata ?? {},
-      dirty: false
+      dirty: false,
+      version: advanceVersion()
     });
-  }, [data]);
+  }, [advanceVersion, changeDraft, data]);
 
   return {
     body: state.body,
@@ -262,6 +310,7 @@ export const useMarkdownEditorDocumentState = ({
     metadata: state.metadata,
     generatedMetadata: state.generatedMetadata,
     dirty: state.dirty,
+    version: state.version,
     resolvedTitle,
     toc,
     readTime,
@@ -275,6 +324,7 @@ export const useMarkdownEditorDocumentState = ({
     onChange,
     onDocumentTypeChange,
     onMetadataChange,
+    acknowledgeSave,
     markClean,
     resetToSaved
   };
