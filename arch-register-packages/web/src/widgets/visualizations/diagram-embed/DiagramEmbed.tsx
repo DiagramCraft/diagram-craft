@@ -60,7 +60,7 @@ export const DiagramEmbed = ({ config }: { config: DiagramEmbedWidgetConfig }) =
   const navigate = useNavigate();
   const location = useLocation();
   const params = useParams({ strict: false });
-  const { sessionId } = useMarkdownDiagramSession();
+  const { sessionId, requestOpenDiagram } = useMarkdownDiagramSession();
   const { openDiagram, dialog: openDiagramDialog } = useOpenDiagram();
 
   useEffect(() => {
@@ -88,7 +88,7 @@ export const DiagramEmbed = ({ config }: { config: DiagramEmbedWidgetConfig }) =
       markdownSessionId: sessionId
     };
 
-    void openDiagram(file.id, () => {
+    const navigateToDiagram = () => {
       if (file.project_public_id) {
         void navigate(
           projectDiagramRoute(
@@ -109,7 +109,8 @@ export const DiagramEmbed = ({ config }: { config: DiagramEmbedWidgetConfig }) =
           search
         });
       }
-    });
+    };
+    requestOpenDiagram(() => void openDiagram(file.id, navigateToDiagram));
   };
 
   if (isLoading) {
