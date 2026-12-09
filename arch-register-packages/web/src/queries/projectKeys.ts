@@ -1,21 +1,25 @@
+/** Use the workspace URL slug and the caller's project ID (public ID or internal UUID) as supplied. */
 export const projectKeys = {
   all: ['projects'] as const,
   lists: () => [...projectKeys.all, 'list'] as const,
-  workspaceLists: (workspaceId: string) => [...projectKeys.lists(), workspaceId] as const,
-  list: (workspaceId: string) => projectKeys.workspaceLists(workspaceId),
+  list: (workspaceSlug: string) => [...projectKeys.lists(), workspaceSlug] as const,
   details: () => [...projectKeys.all, 'detail'] as const,
-  workspaceDetails: (workspaceId: string) => [...projectKeys.details(), workspaceId] as const,
-  detail: (workspaceId: string, projectId: string) =>
-    [...projectKeys.workspaceDetails(workspaceId), projectId] as const
+  workspaceDetails: (workspaceSlug: string) => [...projectKeys.details(), workspaceSlug] as const,
+  detail: (workspaceSlug: string, projectId: string) =>
+    [...projectKeys.workspaceDetails(workspaceSlug), projectId] as const
 };
 
+/**
+ * Use the workspace URL slug. Project and entity IDs can be public IDs or internal UUIDs.
+ * The supplied ID is part of the cache key verbatim.
+ */
 export const projectEntityKeys = {
-  workspaceProjects: (workspaceId: string) => ['project-entities', workspaceId] as const,
-  all: (workspaceId: string, projectId: string) =>
-    [...projectEntityKeys.workspaceProjects(workspaceId), projectId] as const,
-  entityProjectsAll: (workspaceId: string) => ['entity-projects', workspaceId] as const,
-  entityProjects: (workspaceId: string, entityId: string) =>
-    [...projectEntityKeys.entityProjectsAll(workspaceId), entityId] as const,
-  entityDiagramFiles: (workspaceId: string, entityId: string) =>
-    ['entity-diagram-files', workspaceId, entityId] as const
+  workspaceProjects: (workspaceSlug: string) => ['project-entities', workspaceSlug] as const,
+  projectEntities: (workspaceSlug: string, projectId: string) =>
+    [...projectEntityKeys.workspaceProjects(workspaceSlug), projectId] as const,
+  workspaceEntityProjects: (workspaceSlug: string) => ['entity-projects', workspaceSlug] as const,
+  entityProjects: (workspaceSlug: string, entityId: string) =>
+    [...projectEntityKeys.workspaceEntityProjects(workspaceSlug), entityId] as const,
+  entityDiagramFiles: (workspaceSlug: string, entityId: string) =>
+    ['entity-diagram-files', workspaceSlug, entityId] as const
 };

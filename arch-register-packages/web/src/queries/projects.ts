@@ -23,7 +23,7 @@ export const projectDetailQuery = (workspaceId: string, projectId: string, enabl
 
 export const projectEntitiesQuery = (workspaceId: string, projectId: string) =>
   queryOptions({
-    queryKey: projectEntityKeys.all(workspaceId, projectId),
+    queryKey: projectEntityKeys.projectEntities(workspaceId, projectId),
     queryFn: () =>
       orpcClient.projects.listEntities({ params: { workspace: workspaceId, id: projectId } }),
     enabled: !!workspaceId && !!projectId
@@ -59,7 +59,9 @@ export const invalidateProjectQueries = async (
       ? [
           queryClient.invalidateQueries({ queryKey: projectKeys.detail(workspaceId, projectId) }),
           queryClient.invalidateQueries({ queryKey: projectFileKeys.list(workspaceId, projectId) }),
-          queryClient.invalidateQueries({ queryKey: projectEntityKeys.all(workspaceId, projectId) })
+          queryClient.invalidateQueries({
+            queryKey: projectEntityKeys.projectEntities(workspaceId, projectId)
+          })
         ]
       : [])
   ]);
@@ -77,8 +79,12 @@ export const invalidateDeletedProject = async (
     queryClient.invalidateQueries({ queryKey: projectKeys.list(workspaceId) }),
     queryClient.removeQueries({ queryKey: projectKeys.detail(workspaceId, projectId) }),
     queryClient.removeQueries({ queryKey: projectFileKeys.list(workspaceId, projectId) }),
-    queryClient.removeQueries({ queryKey: projectEntityKeys.all(workspaceId, projectId) }),
-    queryClient.invalidateQueries({ queryKey: projectEntityKeys.entityProjectsAll(workspaceId) }),
+    queryClient.removeQueries({
+      queryKey: projectEntityKeys.projectEntities(workspaceId, projectId)
+    }),
+    queryClient.invalidateQueries({
+      queryKey: projectEntityKeys.workspaceEntityProjects(workspaceId)
+    }),
     invalidateAuditQueries(queryClient, workspaceId)
   ]);
 };
@@ -113,7 +119,9 @@ export const invalidateProjectUpdateQueries = async (
   workspaceId: string
 ) =>
   Promise.all([
-    queryClient.invalidateQueries({ queryKey: projectEntityKeys.entityProjectsAll(workspaceId) }),
+    queryClient.invalidateQueries({
+      queryKey: projectEntityKeys.workspaceEntityProjects(workspaceId)
+    }),
     invalidateAuditQueries(queryClient, workspaceId)
   ]);
 
@@ -124,7 +132,7 @@ export const appendProjectEntityToCache = (
   projectEntity: ProjectEntity
 ) => {
   queryClient.setQueryData<ProjectEntity[] | undefined>(
-    projectEntityKeys.all(workspaceId, projectId),
+    projectEntityKeys.projectEntities(workspaceId, projectId),
     old => {
       if (!old) return [projectEntity];
       if (old.some(entity => entity.entity_id === projectEntity.entity_id)) return old;
@@ -140,7 +148,9 @@ export const invalidateProjectEntityMutation = async (
   entityId: string
 ) =>
   Promise.all([
-    queryClient.invalidateQueries({ queryKey: projectEntityKeys.all(workspaceId, projectId) }),
+    queryClient.invalidateQueries({
+      queryKey: projectEntityKeys.projectEntities(workspaceId, projectId)
+    }),
     queryClient.invalidateQueries({
       queryKey: projectEntityKeys.entityProjects(workspaceId, entityId)
     }),
