@@ -91,3 +91,20 @@
   max-height: 280px;
   margin-top: 12px;
 }
+
+.splitSingle {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.sheetList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.sheetItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}

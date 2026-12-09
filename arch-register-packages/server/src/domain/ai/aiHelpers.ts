@@ -325,3 +325,45 @@ export const findBestEntityMatch = (
   }
   return best;
 };
+
+/**
+ * Merges extractions from several chunks of data. Node ids are local to each chunk, so they are
+ * prefixed with the chunk index; nodes with the same label (case-insensitive) are collapsed into
+ * the first occurrence and edges are remapped and de-duplicated.
+ */
+export const mergeChunkExtractions = (
+  parts: ParsedDiagramExtraction[]
+): ParsedDiagramExtraction => {
+  const nodes: ParsedDiagramExtraction['nodes'] = [];
+  const edges: ParsedDiagramExtraction['edges'] = [];
+  const byLabel = new Map<string, string>();
+  const seenEdges = new Set<string>();
+
+  parts.forEach((part, idx) => {
+    const remap = new Map<string, string>();
+    for (const n of part.nodes) {
+      const key = n.label.trim().toLowerCase();
+      const existing = byLabel.get(key);
+      if (existing) {
+        remap.set(n.tempId, existing);
+        continue;
+      }
+      const tempId = `c${idx}-${n.tempId}`;
+      byLabel.set(key, tempId);
+      remap.set(n.tempId, tempId);
+      nodes.push({ ...n, tempId });
+    }
+    for (const e of part.edges) {
+      const sourceTempId = remap.get(e.sourceTempId);
+      const targetTempId = remap.get(e.targetTempId);
+      if (!sourceTempId || !targetTempId || sourceTempId === targetTempId) continue;
+      const key = `${sourceTempId}|${targetTempId}|${e.relationSchemaId ?? ''}|${e.label ?? ''}`;
+      if (seenEdges.has(key)) continue;
+      seenEdges.add(key);
+      edges.push({ ...e, sourceTempId, targetTempId });
+    }
+  });
+
+  const raw = parts.find(p => p.raw)?.raw;
+  return { nodes, edges, ...(raw ? { raw } : {}) };
+};

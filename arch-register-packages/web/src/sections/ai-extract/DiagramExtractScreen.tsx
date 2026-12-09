@@ -20,8 +20,14 @@ export const DiagramExtractPhases = ({
           <div className={styles.scanPulse}>
             <TbWand size={22} />
           </div>
-          <div className={styles.scanTitle}>Analysing diagram…</div>
-          <div className={styles.scanSub}>Detecting components and connections</div>
+          <div className={styles.scanTitle}>
+            {c.kind === 'spreadsheet' ? 'Analysing workbook…' : 'Analysing diagram…'}
+          </div>
+          <div className={styles.scanSub}>
+            {c.kind === 'spreadsheet'
+              ? 'Detecting entities and relations in the selected sheets'
+              : 'Detecting components and connections'}
+          </div>
         </div>
       )}
 
@@ -29,8 +35,8 @@ export const DiagramExtractPhases = ({
         <div className={styles.reviewPhase}>
           <div className={styles.reviewBar}>
             <div className={styles.reviewBarL}>
-              <b>{c.nodes.length}</b> components &middot; <b>{c.edges.length}</b> connections
-              &middot;{' '}
+              <b>{c.nodes.length}</b> {c.kind === 'spreadsheet' ? 'entities' : 'components'}{' '}
+              &middot; <b>{c.edges.length}</b> connections &middot;{' '}
               <span className={styles.sumAdd}>
                 <b>{c.createCount}</b> entities and <b>{c.relationCount}</b> relations to add
               </span>
@@ -49,10 +55,12 @@ export const DiagramExtractPhases = ({
           )}
           {c.error && <div className={local.error}>{c.error}</div>}
 
-          <div className={local.split}>
-            <div className={local.imagePane}>
-              {c.previewUrl && <img className={local.image} src={c.previewUrl} alt="Diagram" />}
-            </div>
+          <div className={`${local.split} ${c.previewUrl ? '' : local.splitSingle}`}>
+            {c.previewUrl && (
+              <div className={local.imagePane}>
+                <img className={local.image} src={c.previewUrl} alt="Diagram" />
+              </div>
+            )}
             <div className={local.listPane}>
               <div className={local.sectionTitle}>Entities</div>
               <Table.Root scroll stickyHeader wrapClassName={styles.tableWrap}>

@@ -46,6 +46,17 @@ export const aiDiagramExtractionSchema = z.object({
   raw: z.string().optional().describe('Raw AI response when parsing failed')
 });
 
+const aiSpreadsheetInspectionSchema = z.object({
+  sheets: z.array(
+    z.object({
+      name: z.string(),
+      rowCount: z.number().describe('Data rows after the header row'),
+      columns: z.array(z.string()).describe('Header labels'),
+      truncated: z.boolean().describe('True if rows or columns exceed the import limits')
+    })
+  )
+});
+
 const aiProviderSchema = z.enum(['openrouter', 'openai']).describe('AI provider type');
 
 const aiMessagePartSchema = z.discriminatedUnion('type', [
@@ -404,6 +415,45 @@ export const aiContract = oc.tag('AI').router({
               .max(14_000_000)
               .describe('Base64-encoded image data (no data: prefix)'),
             mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp']).describe('Image MIME type')
+          })
+        })
+      )
+      .output(aiDiagramExtractionSchema),
+    inspectSpreadsheet: oc
+      .route({
+        method: 'POST',
+        path: '/{workspace}/ai/inspect-spreadsheet',
+        inputStructure: 'detailed',
+        summary: 'List the sheets of an Excel workbook',
+        description:
+          'Parses an uploaded .xlsx workbook and returns its sheets with a short preview, so the caller can choose which sheets to extract from.',
+        tags: ['AI']
+      })
+      .input(
+        z.object({
+          params: ws,
+          body: z.object({
+            file: z.string().max(14_000_000).describe('Base64-encoded .xlsx data')
+          })
+        })
+      )
+      .output(aiSpreadsheetInspectionSchema),
+    extractSpreadsheet: oc
+      .route({
+        method: 'POST',
+        path: '/{workspace}/ai/extract-spreadsheet',
+        inputStructure: 'detailed',
+        summary: 'Extract entities and relations from an Excel workbook',
+        description:
+          'Uses AI to propose entities and relations from the selected sheets of an .xlsx workbook. Nothing is created; the caller reviews and commits the proposals.',
+        tags: ['AI']
+      })
+      .input(
+        z.object({
+          params: ws,
+          body: z.object({
+            file: z.string().max(14_000_000).describe('Base64-encoded .xlsx data'),
+            sheets: z.array(z.string()).min(1).max(20).describe('Names of the sheets to extract')
           })
         })
       )
