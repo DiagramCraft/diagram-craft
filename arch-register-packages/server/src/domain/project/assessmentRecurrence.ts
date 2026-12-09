@@ -27,9 +27,21 @@ export const computeNextOccurrenceAt = (recurrence: AssessmentRecurrence, from: 
     case 'weekly':
       return new Date(from.getTime() + recurrence.intervalWeeks * 7 * DAY_MS);
     case 'monthly': {
-      const next = new Date(from);
-      next.setUTCMonth(next.getUTCMonth() + recurrence.intervalMonths);
-      return next;
+      // Clamp to the last day of the target month (e.g. Jan 31 -> Feb 28/29)
+      // instead of letting Date roll over into the following month.
+      const targetMonth = from.getUTCMonth() + recurrence.intervalMonths;
+      const lastDay = new Date(Date.UTC(from.getUTCFullYear(), targetMonth + 1, 0)).getUTCDate();
+      return new Date(
+        Date.UTC(
+          from.getUTCFullYear(),
+          targetMonth,
+          Math.min(from.getUTCDate(), lastDay),
+          from.getUTCHours(),
+          from.getUTCMinutes(),
+          from.getUTCSeconds(),
+          from.getUTCMilliseconds()
+        )
+      );
     }
   }
 };
