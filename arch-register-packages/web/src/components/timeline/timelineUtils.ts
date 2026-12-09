@@ -14,6 +14,7 @@ export type TimelineRange = {
   rangeEnd: Date;
   columns: TimelineColumn[];
   totalWidth: number;
+  dateToPx: (date: Date | null) => number;
 };
 
 export type TimelineColumnWidths = Record<TimelineZoom, number>;
@@ -27,9 +28,6 @@ type BuildTimelineRangeArgs = {
 };
 
 const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
-
-export const clampTimelineValue = (value: number, min: number, max: number) =>
-  Math.max(min, Math.min(max, value));
 
 export const parseTimelineDate = (value: unknown): Date | null => {
   if (typeof value !== 'string' || value === '') return null;
@@ -47,12 +45,9 @@ export const formatTimelineDate = (
   return date.toLocaleDateString(locale, options);
 };
 
-export const getTimelineColumnEnd = (column: TimelineColumn, zoom: TimelineZoom): Date => {
-  const date = new Date(column.date);
-  if (zoom === 'month') date.setMonth(date.getMonth() + 1);
-  else if (zoom === 'quarter') date.setMonth(date.getMonth() + 3);
-  else date.setFullYear(date.getFullYear() + 1);
-  return date;
+const getTimelineColumnEnd = ({ date }: TimelineColumn, zoom: TimelineZoom): Date => {
+  const months = { month: 1, quarter: 3, year: 12 }[zoom];
+  return new Date(date.getFullYear(), date.getMonth() + months, 1);
 };
 
 export const buildTimelineColumns = (
@@ -130,52 +125,45 @@ export const buildTimelineRange = ({
   const rangeStart = columns[0]?.date ?? minDate;
   const rangeEnd =
     columns.length > 0 ? getTimelineColumnEnd(columns[columns.length - 1]!, zoom) : maxDate;
-  const totalWidth = columns.reduce((sum, column) => sum + column.width, 0);
+  const startTime = rangeStart.getTime();
+  const endTime = rangeEnd.getTime();
+  let totalWidth = 0;
+  const periods = columns.map(column => {
+    const period = { start: column.date.getTime(), left: totalWidth, width: column.width };
+    totalWidth += column.width;
+    return period;
+  });
 
-  return { rangeStart, rangeEnd, columns, totalWidth };
+  const dateToPx = (date: Date | null) => {
+    if (!date || periods.length === 0) return 0;
+    const time = date.getTime();
+    if (Number.isNaN(time) || time <= startTime) return 0;
+    if (time >= endTime) return totalWidth;
+
+    // Find the last column whose start is at or before this date.
+    let columnIndex = 0;
+    let upperBound = periods.length;
+    while (upperBound - columnIndex > 1) {
+      const middle = Math.floor((columnIndex + upperBound) / 2);
+      if (time < periods[middle]!.start) upperBound = middle;
+      else columnIndex = middle;
+    }
+
+    const { start, left, width } = periods[columnIndex]!;
+    const end = periods[columnIndex + 1]?.start ?? endTime;
+    return left + ((time - start) / (end - start)) * width;
+  };
+
+  return { rangeStart, rangeEnd, columns, totalWidth, dateToPx };
 };
 
-export const dateToTimelinePx = (
-  date: Date | null,
-  rangeStart: Date,
-  rangeEnd: Date,
-  totalWidth: number
-) => {
-  if (!date) return 0;
-  const span = rangeEnd.getTime() - rangeStart.getTime();
-  if (span <= 0) return 0;
-  return clampTimelineValue(
-    ((date.getTime() - rangeStart.getTime()) / span) * totalWidth,
-    0,
-    totalWidth
-  );
-};
-
-export const stringDateToTimelinePx = (
-  value: string | null | undefined,
-  rangeStart: Date,
-  rangeEnd: Date,
-  totalWidth: number
-) => {
+export const stringDateToTimelinePx = (value: string | null | undefined, range: TimelineRange) => {
   const date = parseTimelineDate(value);
-  if (!date) return null;
-  return dateToTimelinePx(date, rangeStart, rangeEnd, totalWidth);
+  return date ? range.dateToPx(date) : null;
 };
 
-export const getTodayTimelinePx = (
-  today: Date,
-  rangeStart: Date,
-  rangeEnd: Date,
-  totalWidth: number
-) => {
-  const span = rangeEnd.getTime() - rangeStart.getTime();
-  if (totalWidth <= 0 || span <= 0) return null;
-  return clampTimelineValue(
-    ((today.getTime() - rangeStart.getTime()) / span) * totalWidth,
-    0,
-    totalWidth
-  );
-};
+export const getTodayTimelinePx = (today: Date, range: TimelineRange) =>
+  range.totalWidth > 0 && !Number.isNaN(today.getTime()) ? range.dateToPx(today) : null;
 
 export const getTimelineMinWidthStyle = (
   labelWidth: number,

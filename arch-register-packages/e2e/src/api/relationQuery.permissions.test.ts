@@ -7,6 +7,8 @@ type RelationPermissionFixture = {
   endpointSchemaId: string;
   redactedRelationSchemaId: string;
   gatedRelationSchemaId: string;
+  redactedRelationId: string;
+  gatedRelationId: string;
   historicalRelationSchemaId: string;
   historicalAsOf: string;
 };
@@ -193,7 +195,7 @@ const test = createPermissionApiTest().extend<{
         completeness: 0
       });
 
-      await server.db.relation.createRelation({
+      const redactedRelation = await server.db.relation.createRelation({
         id: randomUUID(),
         workspace: resources.workspaceId,
         schema_id: redactedRelationSchemaId,
@@ -203,7 +205,7 @@ const test = createPermissionApiTest().extend<{
         created_at: now,
         updated_at: now
       });
-      await server.db.relation.createRelation({
+      const gatedRelation = await server.db.relation.createRelation({
         id: randomUUID(),
         workspace: resources.workspaceId,
         schema_id: gatedRelationSchemaId,
@@ -254,6 +256,8 @@ const test = createPermissionApiTest().extend<{
         endpointSchemaId,
         redactedRelationSchemaId,
         gatedRelationSchemaId,
+        redactedRelationId: redactedRelation.id,
+        gatedRelationId: gatedRelation.id,
         historicalRelationSchemaId,
         historicalAsOf: new Date(historicalAsOfDate.getTime() + 1_000).toISOString()
       });
@@ -324,6 +328,45 @@ test.describe('RelationQuery permission routes', () => {
     );
     expect(securityPage.total).toBe(1);
     expect(securityPage.items[0]).toMatchObject({ status: 'active' });
+  });
+
+  test('counts relation-only timeline cases within record and project access', async ({
+    server,
+    personas,
+    resources,
+    relationFixture
+  }) => {
+    const date = '2037-02-05';
+    const createCase = (relationId: string) =>
+      server.db.changeCase.createCase({
+        id: randomUUID(),
+        workspace: resources.workspaceId,
+        project_id: resources.projectIds.portalRedesign,
+        name: null,
+        description: null,
+        effective_date: date,
+        milestone_id: null,
+        message: null,
+        created_by: null,
+        created_at: new Date('2026-08-05T12:00:00.000Z'),
+        members: [
+          { entity_id: relationId, base_version: 1, base_state: {}, proposed_state: {}, diff: {} }
+        ]
+      });
+
+    await createCase(relationFixture.redactedRelationId);
+    await createCase(relationFixture.gatedRelationId);
+
+    const params = { workspace: 'default' };
+    const [admin, editor, viewer] = await Promise.all([
+      personas.globalAdmin.orpc.entities.timelineMarkers({ params }),
+      personas.workspaceEditor.orpc.entities.timelineMarkers({ params }),
+      personas.workspaceViewer.orpc.entities.timelineMarkers({ params })
+    ]);
+    const testDate = (marker: { date: string }) => marker.date === date;
+    expect(admin.filter(testDate)).toEqual([{ date, type: 'future_update', count: 2 }]);
+    expect(editor.filter(testDate)).toEqual([{ date, type: 'future_update', count: 1 }]);
+    expect(viewer.filter(testDate)).toEqual([]);
   });
 
   test('uses the historical relation ACL for relation-rooted list, count, and CSV export', async ({

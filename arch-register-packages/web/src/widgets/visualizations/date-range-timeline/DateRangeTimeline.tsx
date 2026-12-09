@@ -3,10 +3,7 @@ import {
   SnapshotTimelineShell,
   useSnapshotTimeline
 } from '../../../components/timeline/SnapshotTimeline';
-import {
-  dateToTimelinePx,
-  type TimelineColumnWidths
-} from '../../../components/timeline/timelineUtils';
+import type { TimelineColumnWidths } from '../../../components/timeline/timelineUtils';
 import { useDateTimeFormatPreference } from '../../../hooks/useDateTimeFormatPreference';
 import { useWidgetRecords } from '../../../hooks/useEntityQueryText';
 import { useWorkspaceContext } from '../../../layouts/WorkspaceContext';
@@ -77,8 +74,7 @@ export const DateRangeTimelineWidget = ({ config }: Props) => {
     );
   }
 
-  const toPx = (date: Date) =>
-    dateToTimelinePx(date, timeline.rangeStart, timeline.rangeEnd, timeline.totalWidth);
+  const { dateToPx: toPx } = timeline;
 
   return (
     <div className={styles.body}>

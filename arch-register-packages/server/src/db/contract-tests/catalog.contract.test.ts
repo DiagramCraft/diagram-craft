@@ -997,35 +997,82 @@ runContractSuiteAgainstBothDrivers('CatalogDatabase', getDb => {
       expect(changes.map(c => c.entity_id)).toEqual([entity.id]);
     });
 
-    it('lists timeline markers grouped by date and type', async () => {
+    it('groups visible timeline markers by date and type and counts each case once', async () => {
       const db = getDb();
       const workspace = await createFixtureWorkspace(db);
       const schema = await createFixtureSchema(db, workspace);
       const entity = await createFixtureEntity(db, workspace, schema);
+      const secondEntity = await createFixtureEntity(db, workspace, schema);
+      const hiddenEntity = await createFixtureEntity(db, workspace, schema);
       const project = await createFixtureProject(db, workspace);
       const user = await createFixtureUser(db);
+      const date = '2030-06-15';
+      const timestamp = new Date(`${date}T12:00:00.000Z`);
+      const milestone = await db.project.milestones.createMilestone({
+        id: randomUUID(),
+        workspace,
+        project_id: project.id,
+        name: 'Release',
+        target_date: date,
+        status: 'planned',
+        sort_order: 0,
+        created_at: timestamp,
+        updated_at: timestamp
+      });
 
-      await db.changeCase.createCase({
+      const changeCase = await db.changeCase.createCase({
         id: randomUUID(),
         workspace,
         project_id: project.id,
         name: null,
         description: null,
-        effective_date: '2030-06-15',
-        milestone_id: null,
+        effective_date: null,
+        milestone_id: milestone.id,
         message: null,
         created_by: user.id,
-        created_at: new Date(),
-        members: [
-          { entity_id: entity.id, base_version: 1, base_state: {}, proposed_state: {}, diff: {} }
-        ]
+        created_at: timestamp,
+        members: [entity.id, secondEntity.id, hiddenEntity.id].map(entityId => ({
+          entity_id: entityId,
+          base_version: 1,
+          base_state: {},
+          proposed_state: {},
+          diff: {}
+        }))
+      });
+      await db.catalog.createEntityVersion({
+        id: randomUUID(),
+        workspace,
+        record_id: entity.id,
+        version_number: 1,
+        kind: 'saved_version',
+        commit_message: null,
+        created_at: timestamp,
+        created_by: user.id,
+        state: {},
+        applied_case_revision_id: null
       });
 
-      const markers = await db.catalog.listTimelineMarkers(workspace);
-      expect(markers).toHaveLength(1);
-      expect(markers[0]!.type).toBe('future_update');
-      expect(markers[0]!.count).toBe(1);
-      expect(markers[0]!.date).toContain('2030-06-15');
+      const scope = {
+        entityIds: [entity.id, secondEntity.id],
+        relationIds: [],
+        projectIds: [project.id]
+      };
+      await expect(db.catalog.listTimelineMarkers(workspace, scope)).resolves.toEqual([
+        { date, type: 'future_update', count: 1 },
+        { date, type: 'saved_version', count: 1 }
+      ]);
+
+      await db.changeCase.markCaseApplied(workspace, changeCase.id, timestamp);
+      await expect(db.catalog.listTimelineMarkers(workspace, scope)).resolves.toEqual([
+        { date, type: 'applied', count: 1 },
+        { date, type: 'saved_version', count: 1 }
+      ]);
+      await expect(
+        db.catalog.listTimelineMarkers(workspace, { ...scope, projectIds: [] })
+      ).resolves.toEqual([{ date, type: 'saved_version', count: 1 }]);
+      await expect(
+        db.catalog.listTimelineMarkers(workspace, { ...scope, entityIds: [] })
+      ).resolves.toEqual([]);
     });
 
     it('excludes relation version rows from an unscoped listEntityVersionsAsOf', async () => {
@@ -1217,11 +1264,13 @@ runContractSuiteAgainstBothDrivers('CatalogDatabase', getDb => {
         ]
       });
 
-      const markers = await db.catalog.listTimelineMarkers(workspace);
-      expect(markers).toHaveLength(1);
-      expect(markers[0]!.type).toBe('future_update');
-      expect(markers[0]!.count).toBe(1);
-      expect(markers[0]!.date).toContain('2031-03-10');
+      const scope = { entityIds: [], relationIds: [relation.id], projectIds: [project.id] };
+      await expect(db.catalog.listTimelineMarkers(workspace, scope)).resolves.toEqual([
+        { date: '2031-03-10', type: 'future_update', count: 1 }
+      ]);
+      await expect(
+        db.catalog.listTimelineMarkers(workspace, { ...scope, relationIds: [] })
+      ).resolves.toEqual([]);
     });
 
     it('reassigns cases off a milestone, backfilling the effective date', async () => {
