@@ -80270,6 +80270,11 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "revision": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$",
+                      "description": "Revision of the returned Markdown snapshot"
+                    },
                     "body": {
                       "type": "string",
                       "description": "Markdown content"
@@ -81284,6 +81289,7 @@
                     }
                   },
                   "required": [
+                    "revision",
                     "body",
                     "attachments",
                     "document_type",
@@ -81302,7 +81308,7 @@
       "put": {
         "operationId": "projects.saveMarkdownContent",
         "summary": "Save markdown content",
-        "description": "Saves or updates the content of a markdown document.",
+        "description": "Saves a markdown document using the revision from its last read or write. A stale base revision returns 409.",
         "tags": [
           "Projects",
           "Projects"
@@ -81333,6 +81339,11 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "base_revision": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$",
+                    "description": "Revision the edit was based on"
+                  },
                   "body": {
                     "type": "string",
                     "description": "Markdown content"
@@ -81458,6 +81469,7 @@
                   }
                 },
                 "required": [
+                  "base_revision",
                   "body"
                 ]
               }
@@ -81724,6 +81736,40 @@
                         }
                       ],
                       "description": "Content metadata (for diagrams)"
+                    },
+                    "revision": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$",
+                      "description": "Revision committed by this write"
+                    },
+                    "metadata": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "description": "Effective structured metadata after this write"
                     }
                   },
                   "required": [
@@ -81735,7 +81781,84 @@
                     "created_at",
                     "updated_at",
                     "type",
-                    "content_metadata"
+                    "content_metadata",
+                    "revision",
+                    "metadata"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": true
+                        },
+                        "code": {
+                          "const": "CONFLICT"
+                        },
+                        "status": {
+                          "const": 409
+                        },
+                        "message": {
+                          "type": "string",
+                          "default": "The wiki page changed since it was loaded."
+                        },
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "reason": {
+                              "const": "markdown_revision_conflict"
+                            },
+                            "expected": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "reason",
+                            "expected"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message",
+                        "data"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": false
+                        },
+                        "code": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "number"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    }
                   ]
                 }
               }
@@ -81748,7 +81871,7 @@
       "post": {
         "operationId": "projects.migrateMarkdownContent",
         "summary": "Migrate markdown document type",
-        "description": "Explicitly changes or removes the document type of a markdown document and saves the reviewed metadata.",
+        "description": "Changes or removes a markdown document type and saves the reviewed metadata. A stale base revision returns 409.",
         "tags": [
           "Projects",
           "Projects"
@@ -81779,6 +81902,11 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "base_revision": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$",
+                    "description": "Revision the edit was based on"
+                  },
                   "body": {
                     "type": "string",
                     "description": "Markdown content"
@@ -81844,6 +81972,7 @@
                   }
                 },
                 "required": [
+                  "base_revision",
                   "body",
                   "document_type_id",
                   "metadata"
@@ -82112,6 +82241,40 @@
                         }
                       ],
                       "description": "Content metadata (for diagrams)"
+                    },
+                    "revision": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$",
+                      "description": "Revision committed by this write"
+                    },
+                    "metadata": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "description": "Effective structured metadata after this write"
                     }
                   },
                   "required": [
@@ -82123,7 +82286,84 @@
                     "created_at",
                     "updated_at",
                     "type",
-                    "content_metadata"
+                    "content_metadata",
+                    "revision",
+                    "metadata"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": true
+                        },
+                        "code": {
+                          "const": "CONFLICT"
+                        },
+                        "status": {
+                          "const": 409
+                        },
+                        "message": {
+                          "type": "string",
+                          "default": "The wiki page changed since it was loaded."
+                        },
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "reason": {
+                              "const": "markdown_revision_conflict"
+                            },
+                            "expected": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "reason",
+                            "expected"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message",
+                        "data"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": false
+                        },
+                        "code": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "number"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    }
                   ]
                 }
               }

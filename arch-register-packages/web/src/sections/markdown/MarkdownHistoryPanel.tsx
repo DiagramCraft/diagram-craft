@@ -6,12 +6,10 @@ import type { MarkdownRevisionSummary } from '@arch-register/api-types/projectMa
 import type { DocumentMetadata, DocumentType } from '@arch-register/api-types/documentContract';
 import { useDocumentTypes } from '../../hooks/useDocuments';
 import { MdxPreview } from './preview/MdxPreview';
-import { renderMarkdownPreview } from './preview/mdxRenderNode';
-import { diffMarkdown } from './diff/markdownDiff';
-import type { DiffRow } from './diff/markdownDiff';
+import { MarkdownSnapshotDiff } from './MarkdownSnapshotDiff';
 import styles from './MarkdownEditorScreen.module.css';
 import { formatDateTime, formatRelativeTime } from '../../utils/dateFormat';
-import { MarkdownPropertiesDiffPanel, MarkdownPropertiesPanel } from './MarkdownPropertiesPanel';
+import { MarkdownPropertiesPanel } from './MarkdownPropertiesPanel';
 
 // ── RevisionListItem ──────────────────────────────────────────────────────────
 
@@ -50,42 +48,6 @@ const RevisionListItem = (props: {
 };
 
 // ── DiffRowView ───────────────────────────────────────────────────────────────
-
-const DiffRowView = ({ row }: { row: DiffRow }) => {
-  if (row.kind === 'unchanged') {
-    return (
-      <div className={`${styles.diffRow} ${styles.diffRowUnchanged}`}>
-        <div className={styles.article}>{renderMarkdownPreview(row.nodes)}</div>
-      </div>
-    );
-  }
-  if (row.kind === 'added') {
-    return (
-      <div className={`${styles.diffRow} ${styles.diffRowAdded}`}>
-        <div className={styles.diffRowMarker}>+</div>
-        <div className={styles.article}>{renderMarkdownPreview(row.nodes)}</div>
-      </div>
-    );
-  }
-  if (row.kind === 'removed') {
-    return (
-      <div className={`${styles.diffRow} ${styles.diffRowRemoved}`}>
-        <div className={styles.diffRowMarker}>−</div>
-        <div className={styles.article}>{renderMarkdownPreview(row.nodes)}</div>
-      </div>
-    );
-  }
-  return (
-    <div className={`${styles.diffRow} ${styles.diffRowModified}`}>
-      <div className={styles.article} dangerouslySetInnerHTML={{ __html: row.inlineHtml }} />
-    </div>
-  );
-};
-
-const metadataEqual = (
-  left: DocumentMetadata[string] | undefined,
-  right: DocumentMetadata[string] | undefined
-) => JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
 
 const RevisionPropertiesPanel = ({
   documentTypes,
@@ -165,20 +127,6 @@ const CompareView = (props: {
       ? currentDocumentTypeId
       : (targetRevision?.document_type_id ?? null);
 
-  const rows = useMemo(() => {
-    if (baseBody === null) return null;
-    return diffMarkdown(baseBody, targetBody ?? '');
-  }, [baseBody, targetBody]);
-
-  const metadataChanges = useMemo(() => {
-    if (baseMetadata === null || targetMetadata === null) return null;
-    const keys = new Set([...Object.keys(baseMetadata), ...Object.keys(targetMetadata)]);
-    return [...keys]
-      .sort()
-      .filter(key => !metadataEqual(baseMetadata[key], targetMetadata[key]))
-      .map(key => ({ key, previous: baseMetadata[key], next: targetMetadata[key] }));
-  }, [baseMetadata, targetMetadata]);
-
   const isLoading = baseLoading || (compareMode === 'changes-in-version' && targetLoading);
   const noPreviousVersion = compareMode === 'changes-in-version' && !previousRevision;
 
@@ -189,29 +137,22 @@ const CompareView = (props: {
           <div className={styles.previewEmpty}>
             This is the first version — no previous version to compare against.
           </div>
-        ) : isLoading || rows === null ? (
+        ) : isLoading || baseBody === null ? (
           <div className={styles.previewEmpty}>Loading…</div>
-        ) : rows.length === 0 &&
-          metadataChanges?.length === 0 &&
-          baseDocumentTypeId === targetDocumentTypeId ? (
-          <div className={styles.previewEmpty}>These versions are identical.</div>
         ) : (
-          <>
-            {metadataChanges &&
-              (metadataChanges.length > 0 || baseDocumentTypeId !== targetDocumentTypeId) && (
-                <MarkdownPropertiesDiffPanel
-                  documentTypes={documentTypes}
-                  previousDocumentTypeId={baseDocumentTypeId}
-                  previousMetadata={baseMetadata ?? {}}
-                  nextDocumentTypeId={targetDocumentTypeId}
-                  nextMetadata={targetMetadata ?? {}}
-                  changes={metadataChanges}
-                />
-              )}
-            {rows.map((row, i) => (
-              <DiffRowView key={i} row={row} />
-            ))}
-          </>
+          <MarkdownSnapshotDiff
+            documentTypes={documentTypes}
+            previous={{
+              body: baseBody,
+              metadata: baseMetadata ?? {},
+              documentTypeId: baseDocumentTypeId
+            }}
+            next={{
+              body: targetBody ?? '',
+              metadata: targetMetadata ?? {},
+              documentTypeId: targetDocumentTypeId
+            }}
+          />
         )}
       </div>
     </div>

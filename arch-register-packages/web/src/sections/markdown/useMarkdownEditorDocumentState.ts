@@ -14,7 +14,10 @@ import { hasWorkflowFields } from './markdownChangeImpact';
 
 type MetadataValue = string | number | boolean | string[] | null | undefined;
 
+type MarkdownBase = { revision: string; documentTypeId: string | null };
+
 type MarkdownEditorDocumentState = {
+  base: MarkdownBase | null;
   body: string;
   documentTypeId: string | null;
   metadata: DocumentMetadata;
@@ -33,6 +36,7 @@ type MarkdownEditorDocumentAction =
   | (DraftChange & { version: number })
   | {
       type: 'hydrate';
+      base?: MarkdownBase;
       body: string;
       documentTypeId: string | null;
       metadata: DocumentMetadata;
@@ -41,10 +45,18 @@ type MarkdownEditorDocumentAction =
       version?: number;
       backgroundRefresh?: boolean;
     }
-  | { type: 'acknowledge-save'; version: number }
+  | {
+      type: 'acknowledge-save';
+      version: number;
+      base: MarkdownBase;
+      submittedMetadata: DocumentMetadata;
+      savedMetadata: DocumentMetadata;
+    }
+  | { type: 'use-reviewed-draft'; base: MarkdownBase }
   | { type: 'mark-clean' };
 
 export const emptyDocumentState = (): MarkdownEditorDocumentState => ({
+  base: null,
   body: '',
   documentTypeId: null,
   metadata: {},
@@ -72,6 +84,7 @@ export const reduceDocumentState = (
     case 'hydrate':
       if (action.backgroundRefresh && state.dirty) return state;
       return {
+        base: action.base ?? null,
         body: action.body,
         documentTypeId: action.documentTypeId,
         metadata: action.metadata,
@@ -102,8 +115,28 @@ export const reduceDocumentState = (
         version: action.version
       };
     }
-    case 'acknowledge-save':
-      return state.version === action.version ? { ...state, dirty: false } : state;
+    case 'acknowledge-save': {
+      if (!state.base) return state;
+      const dirty = state.version !== action.version;
+      let metadata = state.metadata;
+      if (state.documentTypeId === action.base.documentTypeId) {
+        metadata = { ...action.savedMetadata };
+        const keys = new Set([
+          ...Object.keys(action.submittedMetadata),
+          ...Object.keys(state.metadata)
+        ]);
+        for (const key of keys) {
+          if (JSON.stringify(state.metadata[key]) === JSON.stringify(action.submittedMetadata[key]))
+            continue;
+          const value = state.metadata[key];
+          if (value === undefined) delete metadata[key];
+          else metadata[key] = value;
+        }
+      }
+      return { ...state, base: action.base, dirty, metadata };
+    }
+    case 'use-reviewed-draft':
+      return { ...state, base: action.base };
     case 'mark-clean':
       return { ...state, dirty: false };
   }
@@ -155,6 +188,7 @@ export const useMarkdownEditorDocumentState = ({
   const initializedRef = useRef(false);
   const activeRef = useRef(false);
   const currentVersionRef = useRef(0);
+  const resetVersionRef = useRef(0);
   const documentKey = `${workspaceSlug}/${nodeId}`;
   const previousDocumentKeyRef = useRef(documentKey);
 
@@ -164,7 +198,11 @@ export const useMarkdownEditorDocumentState = ({
     return currentVersionRef.current;
   }, []);
   const changeDraft = useCallback(
-    (action: DraftChange) => dispatch({ ...action, version: advanceVersion() }),
+    (action: DraftChange) => {
+      const version = advanceVersion();
+      if (action.type === 'reset') resetVersionRef.current = version;
+      dispatch({ ...action, version });
+    },
     [advanceVersion]
   );
 
@@ -187,6 +225,7 @@ export const useMarkdownEditorDocumentState = ({
 
     dispatch({
       type: 'hydrate',
+      base: { revision: data.revision, documentTypeId: data.document_type_id },
       body: data.body,
       documentTypeId: data.document_type_id,
       metadata: data.metadata,
@@ -277,10 +316,27 @@ export const useMarkdownEditorDocumentState = ({
     [changeDraft]
   );
 
-  const acknowledgeSave = useCallback((version: number) => {
-    if (!activeRef.current || currentVersionRef.current !== version) return false;
-    dispatch({ type: 'acknowledge-save', version });
-    return true;
+  const isCurrentSubmission = useCallback(
+    (version: number) => activeRef.current && version >= resetVersionRef.current,
+    []
+  );
+
+  const acknowledgeSave = useCallback(
+    (
+      version: number,
+      base: MarkdownBase,
+      submittedMetadata: DocumentMetadata,
+      savedMetadata: DocumentMetadata
+    ) => {
+      if (!isCurrentSubmission(version)) return false;
+      dispatch({ type: 'acknowledge-save', version, base, submittedMetadata, savedMetadata });
+      return currentVersionRef.current === version;
+    },
+    [isCurrentSubmission]
+  );
+
+  const adoptReviewedBase = useCallback((base: MarkdownBase) => {
+    dispatch({ type: 'use-reviewed-draft', base });
   }, []);
 
   const markClean = useCallback(() => {
@@ -293,18 +349,21 @@ export const useMarkdownEditorDocumentState = ({
       return;
     }
 
+    resetVersionRef.current = advanceVersion();
     dispatch({
       type: 'hydrate',
+      base: { revision: data.revision, documentTypeId: data.document_type_id },
       body: data.body,
       documentTypeId: data.document_type_id,
       metadata: data.metadata,
       generatedMetadata: data.generated_metadata ?? {},
       dirty: false,
-      version: advanceVersion()
+      version: resetVersionRef.current
     });
   }, [advanceVersion, changeDraft, data]);
 
   return {
+    base: state.base,
     body: state.body,
     documentTypeId: state.documentTypeId,
     metadata: state.metadata,
@@ -325,6 +384,8 @@ export const useMarkdownEditorDocumentState = ({
     onDocumentTypeChange,
     onMetadataChange,
     acknowledgeSave,
+    isCurrentSubmission,
+    adoptReviewedBase,
     markClean,
     resetToSaved
   };

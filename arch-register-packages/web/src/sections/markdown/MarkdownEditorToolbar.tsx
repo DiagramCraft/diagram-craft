@@ -6,8 +6,8 @@ import styles from './MarkdownEditorScreen.module.css';
 export const MarkdownEditorToolbar = (props: {
   paneMode: MarkdownPaneMode;
   hasUnsavedChanges: boolean;
-  isSaving: boolean;
-  saveError: string | null;
+  saveDisabled: boolean;
+  saveError: string | undefined;
   onSelectPane: (paneMode: MarkdownPaneMode) => void;
   onSave: () => void;
   onSaveAndClose: () => void;
@@ -16,7 +16,7 @@ export const MarkdownEditorToolbar = (props: {
   const {
     paneMode,
     hasUnsavedChanges,
-    isSaving,
+    saveDisabled,
     saveError,
     onSelectPane,
     onSave,
@@ -65,7 +65,7 @@ export const MarkdownEditorToolbar = (props: {
           icon={<TbDeviceFloppy size={13} />}
           variant="secondary"
           onClick={onSave}
-          disabled={isSaving}
+          disabled={saveDisabled}
         >
           Save
         </Button>
@@ -73,7 +73,7 @@ export const MarkdownEditorToolbar = (props: {
           icon={<TbDeviceFloppy size={13} />}
           variant="secondary"
           onClick={onSaveAndClose}
-          disabled={isSaving}
+          disabled={saveDisabled}
         >
           Save & Close
         </Button>

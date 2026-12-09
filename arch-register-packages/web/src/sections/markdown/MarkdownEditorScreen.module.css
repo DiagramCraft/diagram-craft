@@ -698,3 +698,22 @@
   text-align: center;
   color: var(--cmp-fg-dimmed);
 }
+
+.saveConflict {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--panel-border);
+  flex-shrink: 0;
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.saveConflict > p {
+  margin: 0;
+}
+
+.conflictDiff {
+  width: 100%;
+  max-height: 28vh;
+  overflow: auto;
+}

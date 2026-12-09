@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react';
+import { Button } from '@diagram-craft/app-components/Button';
+import { MarkdownSnapshotDiff } from './MarkdownSnapshotDiff';
 import { MarkdownEditorHeader } from './MarkdownEditorHeader';
 import { MarkdownEditorToolbar } from './MarkdownEditorToolbar';
 import { MarkdownEditorPane } from './MarkdownEditorPane';
@@ -87,6 +89,8 @@ export const MarkdownEditorContent = ({
     onMetadataChange
   } = documentState;
 
+  const latest = save.conflict?.latest;
+
   return (
     <div className={styles.screen}>
       <input
@@ -139,13 +143,55 @@ export const MarkdownEditorContent = ({
         <MarkdownEditorToolbar
           paneMode={screen.screenState.paneMode}
           hasUnsavedChanges={save.hasUnsavedChanges}
-          isSaving={save.isSavingExisting}
+          saveDisabled={save.isSavingExisting || !!save.conflict}
           saveError={save.existingSaveError}
           onSelectPane={screen.onSelectPane}
           onSave={save.onSave}
           onSaveAndClose={save.onSaveAndClose}
           onClose={isDraft ? close.onDraftClose : close.onClose}
         />
+      )}
+
+      {save.conflict && (
+        <section className={styles.saveConflict} aria-label="Save conflict">
+          <div role="alert">This page changed since you opened it. Your draft is still here.</div>
+          {save.conflict.error && <div role="alert">{save.conflict.error}</div>}
+          {latest ? (
+            <>
+              <p>
+                Review the differences and edit your draft below before continuing. Removed content
+                is from the saved version. Added content is from your draft.
+              </p>
+              <div className={styles.conflictDiff}>
+                <MarkdownSnapshotDiff
+                  documentTypes={
+                    latest.document_type &&
+                    !availableDocumentTypes.some(type => type.id === latest.document_type_id)
+                      ? [...availableDocumentTypes, latest.document_type]
+                      : availableDocumentTypes
+                  }
+                  previous={{
+                    body: latest.body,
+                    metadata: latest.metadata,
+                    documentTypeId: latest.document_type_id
+                  }}
+                  next={{ body, metadata, documentTypeId }}
+                />
+              </div>
+              <Button variant="secondary" onClick={save.acceptReviewedDraft}>
+                Use reviewed draft
+              </Button>
+            </>
+          ) : (
+            <Button
+              variant="secondary"
+              disabled={save.conflict.loading}
+              onClick={save.compareWithLatest}
+            >
+              {save.conflict.loading ? 'Loading latest version…' : 'Compare with latest'}
+            </Button>
+          )}
+        </section>
       )}
 
       {!isDraft && screen.screenState.viewPanel === 'history' ? (
