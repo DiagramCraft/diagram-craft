@@ -1,11 +1,27 @@
 import { randomUUID } from 'node:crypto';
-import { expect } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
+import type { DocumentType } from '@arch-register/api-types/documentContract';
 import type { MarkdownContent } from '@arch-register/api-types/projectMarkdownContract';
 import type { ProjectFile } from '@arch-register/api-types/projectContentContract';
 import { test } from '../fixtures';
 import { defaultWorkspace } from '../support/workspaces';
 
 const WIKI_HOME_ID = '00000000-0000-0000-0031-000000000006';
+
+const insertDiagram = async (page: Page, afterText: string, name: string, caption: string) => {
+  const editor = page.locator('[data-slate-editor="true"]');
+  await editor.getByText(afterText, { exact: true }).click();
+  await editor.press('End');
+  await editor.press('Enter');
+  await editor.pressSequentially('/diagram');
+  await page.getByRole('button', { name: /^Diagram A read-only preview/ }).click();
+
+  const config = page.getByRole('alertdialog', { name: 'Diagram', exact: true });
+  await config.getByPlaceholder('Diagram name…').fill(name);
+  await config.getByPlaceholder('Add a caption…').fill(caption);
+  await config.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(config).toBeHidden();
+};
 
 test.describe('markdown editor', () => {
   test('renders the seeded wiki page @quick', async ({ page }) => {
@@ -43,6 +59,88 @@ test.describe('markdown editor', () => {
     await page.goBack();
     await expect(page).not.toHaveURL(/mode=edit/);
     await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeEnabled();
+  });
+
+  test('warns before discarding wiki text or properties to open an embedded diagram', async ({
+    page
+  }) => {
+    const workspace = defaultWorkspace.slug;
+    const api = `/api/application/v1/${workspace}`;
+    const type = await page.request.post(`${api}/document-types`, {
+      data: {
+        name: `Diagram warning type ${randomUUID()}`,
+        fields: [{ id: 'notes', name: 'Notes', type: 'text', requirement: 'optional' }]
+      }
+    });
+    await expect(type).toBeOK();
+    const { id: documentTypeId } = (await type.json()) as DocumentType;
+    const created = await page.request.post(`${api}/content/markdown`, {
+      data: { name: `Diagram warning ${randomUUID()}` }
+    });
+    await expect(created).toBeOK();
+    const { id: nodeId } = (await created.json()) as ProjectFile;
+    const savedBody = 'Saved wiki text.';
+    const savedNotes = 'Saved notes';
+    const draftBody = 'Draft wiki text.';
+    const draftNotes = 'Draft notes';
+    const caption = 'Diagram to open';
+    await expect(
+      await page.request.post(`${api}/markdown/${nodeId}/migrate`, {
+        data: { body: savedBody, document_type_id: documentTypeId, metadata: { notes: savedNotes } }
+      })
+    ).toBeOK();
+
+    await page.goto(`/${workspace}/content/wiki/${nodeId}`);
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await expect(page).toHaveURL(/diagramSessionId=/);
+    await insertDiagram(page, savedBody, 'Saved diagram', caption);
+    const urlBeforeSave = page.url();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('All changes saved', { exact: true })).toBeVisible();
+    await expect(page).not.toHaveURL(urlBeforeSave);
+    const editorUrl = page.url();
+
+    const properties = page.getByRole('button', { name: /^Properties/ });
+    const notes = properties.locator('..').getByRole('textbox');
+    const preview = page.getByRole('button', { name: 'Preview', exact: true });
+    const embed = page.getByText(caption, { exact: true });
+    const warning = page.getByRole('alertdialog', { name: 'Discard unsaved wiki changes?' });
+    const confirm = warning.getByRole('button', { name: 'Discard and open diagram', exact: true });
+    const diagramUrl = /\/content\/diagrams\/[^?]+\?/;
+
+    await preview.click();
+    await expect(notes).toHaveValue(savedNotes);
+    await notes.fill(draftNotes);
+    await embed.click();
+    await expect(warning).toBeVisible();
+    await warning.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(warning).toBeHidden();
+    await expect(page).toHaveURL(editorUrl);
+    await expect(notes).toHaveValue(draftNotes);
+
+    await page.getByRole('button', { name: 'Raw', exact: true }).click();
+    const raw = page.getByPlaceholder('Start writing in Markdown…');
+    await raw.fill(`${await raw.inputValue()}\n\n${draftBody}`);
+    await preview.click();
+    await embed.click();
+    await expect(warning).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(warning).toBeHidden();
+    await expect(page.getByText(draftBody, { exact: true })).toBeVisible();
+    await expect(notes).toHaveValue(draftNotes);
+
+    await embed.click();
+    await confirm.click();
+    await expect(page).toHaveURL(diagramUrl);
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(page).toHaveURL(editorUrl);
+
+    await preview.click();
+    await expect(page.getByText(savedBody, { exact: true })).toBeVisible();
+    await expect(page.getByText(draftBody, { exact: true })).toHaveCount(0);
+    await expect(notes).toHaveValue(savedNotes);
+    await embed.click();
+    await expect(page).toHaveURL(diagramUrl);
   });
 
   for (const action of ['Save', 'Save & Close'] as const) {
@@ -154,18 +252,7 @@ test.describe('markdown editor', () => {
     await page.getByRole('button', { name: 'Edit', exact: true }).click();
     await expect(page).toHaveURL(/diagramSessionId=/);
     const editorUrl = page.url();
-    const editor = page.locator('[data-slate-editor="true"]');
-    await editor.getByText(originalText, { exact: true }).click();
-    await editor.press('End');
-    await editor.press('Enter');
-    await editor.pressSequentially('/diagram');
-    await page.getByRole('button', { name: /^Diagram A read-only preview/ }).click();
-
-    const config = page.getByRole('alertdialog', { name: 'Diagram', exact: true });
-    await config.getByPlaceholder('Diagram name…').fill(diagramName);
-    await config.getByPlaceholder('Add a caption…').fill(caption);
-    await config.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(config).toBeHidden();
+    await insertDiagram(page, originalText, diagramName, caption);
     const withAttachment = await readMarkdown();
     expect(withAttachment.body).toBe(saved.body);
     expect(withAttachment.attachments).toEqual([
@@ -175,6 +262,10 @@ test.describe('markdown editor', () => {
 
     await page.getByRole('button', { name: 'Preview', exact: true }).click();
     await page.getByText(caption, { exact: true }).click();
+    await page
+      .getByRole('alertdialog', { name: 'Discard unsaved wiki changes?' })
+      .getByRole('button', { name: 'Discard and open diagram', exact: true })
+      .click();
     await expect(page).toHaveURL(new RegExp(`/content/diagrams/${diagramId}\\?`));
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(page).toHaveURL(editorUrl);

@@ -1,6 +1,7 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Dialog } from '@diagram-craft/app-components/Dialog';
 import { useOpenDiagram } from '../diagram/useOpenDiagram';
-import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
+import { useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import type { MarkdownSearchParams } from '../../routes/searchParams';
 import type { ProjectFile } from '@arch-register/api-types/projectContentContract';
 import type { ContentScope } from '../../hooks/useContentScope';
@@ -64,7 +65,11 @@ export const MarkdownEditorScreen = () => {
   const { nodeId, isDraft, resolving } = useWikiNodeId({ redirect: true });
   const { projectId, entityId } = params;
   const navigate = useNavigate();
+  const href = useLocation({ select: location => location.href });
   const { openDiagram, dialog: openDiagramDialog } = useOpenDiagram();
+  const [pendingDiagram, setPendingDiagram] = useState<{ href: string; open: () => void } | null>(
+    null
+  );
   const requestedMode = search.mode;
   const requestedPanel = search.panel;
   const historyMode = search.historyMode === 'compare' ? 'compare' : 'preview';
@@ -315,6 +320,24 @@ export const MarkdownEditorScreen = () => {
     diagram
   });
 
+  const warnOnDiagramOpen =
+    !isReadOnly && controller.screen.screenState.screenMode === 'edit' && controller.document.dirty;
+  const requestOpenDiagram = useCallback(
+    (open: () => void) => {
+      if (warnOnDiagramOpen) {
+        setPendingDiagram({ href, open });
+      } else {
+        open();
+      }
+    },
+    [href, warnOnDiagramOpen]
+  );
+  const cancelDiagramOpen = useCallback(() => setPendingDiagram(null), []);
+
+  useEffect(() => {
+    setPendingDiagram(current => (current?.href === href ? current : null));
+  }, [href]);
+
   if (!isDraft && (resolving || isLoading)) {
     return (
       <div className={styles.screen}>
@@ -336,8 +359,31 @@ export const MarkdownEditorScreen = () => {
       value={{ workspaceSlug, projectId, entityId, nodeId: isDraft ? undefined : nodeId }}
     >
       {openDiagramDialog}
+      <Dialog
+        open={pendingDiagram?.href === href}
+        onClose={cancelDiagramOpen}
+        title="Discard unsaved wiki changes?"
+        width={420}
+        buttons={[
+          { label: 'Cancel', type: 'cancel', onClick: cancelDiagramOpen },
+          {
+            label: 'Discard and open diagram',
+            type: 'danger',
+            onClick: () => {
+              cancelDiagramOpen();
+              if (pendingDiagram?.href === href) pendingDiagram.open();
+            }
+          }
+        ]}
+      >
+        Opening this diagram will discard unsaved changes to this page’s text and properties.
+      </Dialog>
       <MarkdownDiagramSessionContext.Provider
-        value={{ sessionId: diagram.sessionId, trackCreatedDiagram: diagram.trackCreatedDiagram }}
+        value={{
+          sessionId: diagram.sessionId,
+          trackCreatedDiagram: diagram.trackCreatedDiagram,
+          requestOpenDiagram
+        }}
       >
         <MarkdownEditorContent
           workspaceSlug={workspaceSlug}
