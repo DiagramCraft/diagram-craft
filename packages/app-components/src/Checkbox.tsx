@@ -10,10 +10,14 @@ export const Checkbox = (props: Props) => {
   // Note: it's not clear why this is needed, but for some reason,
   //       without it, the checkbox in data schema popup doesn't work
   useEffect(() => {
-    setTimeout(() => {
-      ref.current!.checked = props.value;
-      ref.current!.indeterminate = props.isIndeterminate ?? false;
+    const input = ref.current;
+    if (!input) return;
+
+    const timer = setTimeout(() => {
+      input.checked = props.value;
+      input.indeterminate = props.isIndeterminate ?? false;
     });
+    return () => clearTimeout(timer);
   }, [props.value, props.isIndeterminate]);
 
   return (

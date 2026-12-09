@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   buildMarkdownCloseImpactSummary,
   clearMarkdownDiagramSession,
@@ -8,12 +8,17 @@ import {
   hashDiagramContent,
   rememberCreatedMarkdownDiagram,
   rememberMarkdownDiagramOriginal,
+  removeCreatedMarkdownDiagram,
   updateMarkdownDiagramSessionRecord
 } from './markdownDiagramSession';
 
 describe('markdownDiagramSession', () => {
   beforeEach(() => {
     window.sessionStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it('stores the original snapshot only once per session and diagram', () => {
@@ -30,7 +35,7 @@ describe('markdownDiagramSession', () => {
       originalContent: '{"a":2}'
     });
 
-    expect(getMarkdownDiagramSession('session-1').rollbackRecords).toEqual([
+    expect(getMarkdownDiagramSession('session-1').records).toEqual([
       {
         diagramId: 'diagram-1',
         path: 'a/diagram.json',
@@ -40,6 +45,73 @@ describe('markdownDiagramSession', () => {
         sawCollaborators: false
       }
     ]);
+  });
+
+  it('keeps only session metadata when storing a snapshot exceeds the quota', () => {
+    const diagram = {
+      diagramId: 'diagram-1',
+      path: 'a/diagram.json',
+      name: 'Diagram 1',
+      originalContent: '{"a":1}'
+    };
+    rememberMarkdownDiagramOriginal('other-session', diagram);
+    const otherSession = getMarkdownDiagramSession('other-session');
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Storage quota reached', 'QuotaExceededError');
+    });
+
+    rememberMarkdownDiagramOriginal('quota-session', diagram);
+    updateMarkdownDiagramSessionRecord('quota-session', diagram.diagramId, {
+      lastSavedContentHash: 'saved-hash'
+    });
+    expect(setItem).toHaveBeenCalledOnce();
+    setItem.mockRestore();
+    rememberMarkdownDiagramOriginal('quota-session', { ...diagram, originalContent: '{"a":2}' });
+
+    expect(getMarkdownDiagramSession('quota-session').records).toEqual([
+      {
+        diagramId: diagram.diagramId,
+        path: diagram.path,
+        name: diagram.name,
+        sawCollaborators: false,
+        lastSavedContentHash: 'saved-hash'
+      }
+    ]);
+
+    clearMarkdownDiagramSession('quota-session');
+    expect(getMarkdownDiagramSession('quota-session').records).toEqual([]);
+    expect(getMarkdownDiagramSession('other-session')).toEqual(otherSession);
+  });
+
+  it('clears unavailable snapshot metadata when removing a created diagram', () => {
+    const sessionId = 'created-quota-session';
+    const created = { id: 'new', path: 'a/new.json', name: 'New diagram' };
+    rememberCreatedMarkdownDiagram(sessionId, created);
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Storage quota reached', 'QuotaExceededError');
+    });
+
+    rememberMarkdownDiagramOriginal(sessionId, {
+      diagramId: created.id,
+      path: created.path,
+      name: created.name,
+      originalContent: '{}'
+    });
+    setItem.mockRestore();
+
+    expect(getMarkdownDiagramSession(sessionId)).toEqual({
+      createdDiagrams: [created],
+      records: [
+        {
+          diagramId: created.id,
+          path: created.path,
+          name: created.name,
+          sawCollaborators: false
+        }
+      ]
+    });
+    removeCreatedMarkdownDiagram(sessionId, created.id);
+    expect(getMarkdownDiagramSession(sessionId)).toEqual({ createdDiagrams: [], records: [] });
   });
 
   it('updates saved hashes without overwriting the original snapshot', () => {
@@ -55,7 +127,7 @@ describe('markdownDiagramSession', () => {
       name: 'Renamed'
     });
 
-    expect(getMarkdownDiagramSession('session-1').rollbackRecords[0]).toEqual({
+    expect(getMarkdownDiagramSession('session-1').records[0]).toEqual({
       diagramId: 'diagram-1',
       path: 'a/diagram.json',
       name: 'Renamed',
@@ -77,7 +149,7 @@ describe('markdownDiagramSession', () => {
     updateMarkdownDiagramSessionRecord('session-1', 'diagram-1', { sawCollaborators: true });
     updateMarkdownDiagramSessionRecord('session-1', 'diagram-1', { sawCollaborators: false });
 
-    expect(getMarkdownDiagramSession('session-1').rollbackRecords[0]?.sawCollaborators).toBe(true);
+    expect(getMarkdownDiagramSession('session-1').records[0]?.sawCollaborators).toBe(true);
   });
 
   it('reads legacy rollback records and preserves both lists on subsequent writes', () => {
@@ -95,7 +167,7 @@ describe('markdownDiagramSession', () => {
     );
     expect(getMarkdownDiagramSession('session-1')).toEqual({
       createdDiagrams: [],
-      rollbackRecords: [original]
+      records: [original]
     });
 
     const created = { id: 'new', path: 'a/new.json', name: 'New diagram' };
@@ -112,7 +184,7 @@ describe('markdownDiagramSession', () => {
 
     expect(getMarkdownDiagramSession('session-1')).toEqual({
       createdDiagrams: [created],
-      rollbackRecords: [
+      records: [
         { ...original, lastSavedContentHash: 'saved-hash' },
         { ...original, diagramId: created.id, path: created.path, name: created.name }
       ]
@@ -140,10 +212,10 @@ describe('markdownDiagramSession', () => {
 
     expect(getMarkdownDiagramSession('session-1')).toEqual({
       createdDiagrams: [],
-      rollbackRecords: []
+      records: []
     });
     expect(getMarkdownDiagramSession('session-2').createdDiagrams).toEqual([created]);
-    expect(getMarkdownDiagramSession('session-2').rollbackRecords).toHaveLength(1);
+    expect(getMarkdownDiagramSession('session-2').records).toHaveLength(1);
   });
 
   it('builds the close impact summary', () => {

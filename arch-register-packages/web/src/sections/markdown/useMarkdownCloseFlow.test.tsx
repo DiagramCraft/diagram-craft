@@ -8,6 +8,7 @@ import { DIAGRAM_REVISION_CONFLICT } from '@arch-register/api-types/projectConte
 import { ApiError } from '../../lib/http';
 import { MarkdownCloseDialog } from './MarkdownCloseDialog';
 import {
+  clearMarkdownDiagramSession,
   getMarkdownDiagramSession,
   hashDiagramContent,
   rememberCreatedMarkdownDiagram,
@@ -27,14 +28,18 @@ const originalContent = { title: 'Original' };
 const editedContent = { title: 'Edited' };
 const editedRevision = 'edited-revision';
 
-const trackEditedDiagram = ({ id, path, name }: DiagramSessionRecord) => {
+const rememberDiagram = ({ id, path, name }: DiagramSessionRecord) => {
   rememberMarkdownDiagramOriginal(sessionId, {
     diagramId: id,
     path,
     name: name ?? id,
     originalContent: JSON.stringify(originalContent)
   });
-  updateMarkdownDiagramSessionRecord(sessionId, id, {
+};
+
+const trackEditedDiagram = (record: DiagramSessionRecord) => {
+  rememberDiagram(record);
+  updateMarkdownDiagramSessionRecord(sessionId, record.id, {
     lastSavedContentHash: hashDiagramContent(JSON.stringify(editedContent)),
     lastSavedRevision: editedRevision
   });
@@ -54,6 +59,8 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  vi.restoreAllMocks();
+  clearMarkdownDiagramSession(sessionId);
   vi.unstubAllGlobals();
 });
 
@@ -72,13 +79,14 @@ const mountEditor = async (created: DiagramSessionRecord[], savedBody = '') => {
   const refreshDiagramPreviewCaches = vi
     .fn<(ids: string[]) => Promise<void>>()
     .mockResolvedValue(undefined);
-  const onFinalize = vi.fn();
+  const onFinalize = vi.fn(() => clearMarkdownDiagramSession(sessionId));
 
   const Editor = () => {
-    const { createdDiagrams, rollbackRecords } = getMarkdownDiagramSession(sessionId);
+    const { createdDiagrams, records } = getMarkdownDiagramSession(sessionId);
     const flow = useMarkdownCloseFlow({
       dirty: false,
-      hasPendingDiagramChanges: createdDiagrams.length > 0 || rollbackRecords.length > 0,
+      hasPendingDiagramChanges:
+        createdDiagrams.length > 0 || records.some(record => !!record.lastSavedContentHash),
       savedBody,
       sessionId,
       loadDiagramContentByPath: async () => editedContent,
@@ -142,6 +150,45 @@ const checkbox = (name: string) => {
   );
   return row?.querySelector<HTMLInputElement>('input[type="checkbox"]');
 };
+
+const rejectSnapshotWrites = () =>
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('Storage quota reached', 'QuotaExceededError');
+  });
+
+test('keeps saved diagram edits on discard when storing the snapshot exceeds the quota', async () => {
+  const setItem = rejectSnapshotWrites();
+  const edited = diagram('edited', 'Edited diagram');
+  trackEditedDiagram(edited);
+
+  const editor = await mountEditor([]);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(dialog()?.textContent).toContain(
+    'The original diagram couldn’t be stored. Your saved changes will be kept.'
+  );
+  expect(checkbox('Edited diagram')?.disabled).toBe(true);
+  expect(checkbox('Edited diagram')?.checked).toBe(false);
+
+  await click('Close');
+
+  expect(editor.revertDiagram).not.toHaveBeenCalled();
+  expect(editor.refreshDiagramPreviewCaches).toHaveBeenCalledWith([edited.id]);
+  expect(editor.onFinalize).toHaveBeenCalledOnce();
+  expect(dialog()).toBeNull();
+  expect(getMarkdownDiagramSession(sessionId).records).toEqual([]);
+  expect(setItem).toHaveBeenCalledOnce();
+});
+
+test('closes without prompting when an unsnapshotted diagram was opened without edits', async () => {
+  const setItem = rejectSnapshotWrites();
+  rememberDiagram(diagram('viewed'));
+
+  const editor = await mountEditor([]);
+
+  expect(dialog()).toBeNull();
+  expect(editor.onFinalize).toHaveBeenCalledOnce();
+  expect(setItem).toHaveBeenCalledOnce();
+});
 
 test('resumes after one attachment is deleted and the next deletion fails', async () => {
   const first = diagram('first', 'First attachment');

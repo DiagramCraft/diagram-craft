@@ -1,17 +1,26 @@
 export type DiagramSessionRecord = { id: string; path: string; name?: string };
 
-export type MarkdownDiagramRollbackRecord = {
+type MarkdownDiagramSessionMetadata = {
   diagramId: string;
   path: string;
   name: string;
-  originalContent: string;
-  originalContentHash: string;
   lastSavedContentHash?: string;
   lastSavedRevision?: string;
   sawCollaborators: boolean;
 };
 
-export type MarkdownCloseDiagramReason = 'collaborative' | 'changed' | 'unverified';
+type MarkdownDiagramRollbackRecord = MarkdownDiagramSessionMetadata & {
+  originalContent: string;
+  originalContentHash: string;
+};
+
+type MarkdownDiagramSessionRecord = MarkdownDiagramRollbackRecord | MarkdownDiagramSessionMetadata;
+
+export type MarkdownCloseDiagramReason =
+  | 'collaborative'
+  | 'changed'
+  | 'unverified'
+  | 'snapshot-unavailable';
 
 export type MarkdownCloseDiagramImpact = {
   diagramId: string;
@@ -25,15 +34,16 @@ export type MarkdownCloseImpactSummary = {
   nonRevertableDiagrams: (MarkdownCloseDiagramImpact & { reason: MarkdownCloseDiagramReason })[];
 };
 
-type MarkdownDiagramSession = {
+type StoredSession = {
   createdDiagrams: DiagramSessionRecord[];
   rollbackRecords: MarkdownDiagramRollbackRecord[];
 };
 
 // Earlier sessions stored only the rollback record array.
-type StoredSessions = Record<string, MarkdownDiagramSession | MarkdownDiagramRollbackRecord[]>;
+type StoredSessions = Record<string, StoredSession | MarkdownDiagramRollbackRecord[]>;
 
 const STORAGE_KEY = 'markdown-diagram-session-v1';
+const unavailableSnapshots = new Map<string, Map<string, MarkdownDiagramSessionMetadata>>();
 
 const getStorage = () => {
   if (typeof window === 'undefined') return undefined;
@@ -41,11 +51,8 @@ const getStorage = () => {
 };
 
 const readAllSessions = (): StoredSessions => {
-  const storage = getStorage();
-  if (!storage) return {};
-
   try {
-    const raw = storage.getItem(STORAGE_KEY);
+    const raw = getStorage()?.getItem(STORAGE_KEY);
     if (!raw) return {};
     return (JSON.parse(raw) as StoredSessions | null) ?? {};
   } catch {
@@ -55,28 +62,32 @@ const readAllSessions = (): StoredSessions => {
 
 const writeAllSessions = (allSessions: StoredSessions) => {
   const storage = getStorage();
-  if (!storage) return;
+  if (!storage) return false;
   storage.setItem(STORAGE_KEY, JSON.stringify(allSessions));
+  return true;
 };
 
-const readSession = (entry: StoredSessions[string] | undefined): MarkdownDiagramSession =>
+const readSession = (entry: StoredSessions[string] | undefined): StoredSession =>
   Array.isArray(entry)
     ? { createdDiagrams: [], rollbackRecords: entry }
     : (entry ?? { createdDiagrams: [], rollbackRecords: [] });
 
-export const getMarkdownDiagramSession = (sessionId: string) =>
-  readSession(readAllSessions()[sessionId]);
+export const getMarkdownDiagramSession = (sessionId: string) => {
+  const { createdDiagrams, rollbackRecords } = readSession(readAllSessions()[sessionId]);
+  const records: MarkdownDiagramSessionRecord[] = [
+    ...rollbackRecords,
+    ...(unavailableSnapshots.get(sessionId)?.values() ?? [])
+  ];
+  return { createdDiagrams, records };
+};
 
-const updateSession = (
-  sessionId: string,
-  update: (session: MarkdownDiagramSession) => MarkdownDiagramSession
-) => {
+const updateSession = (sessionId: string, update: (session: StoredSession) => StoredSession) => {
   const allSessions = readAllSessions();
   const session = readSession(allSessions[sessionId]);
   const updated = update(session);
-  if (updated === session) return;
+  if (updated === session) return true;
   allSessions[sessionId] = updated;
-  writeAllSessions(allSessions);
+  return writeAllSessions(allSessions);
 };
 
 export const hashDiagramContent = (content: string): string => {
@@ -99,48 +110,69 @@ export const rememberCreatedMarkdownDiagram = (sessionId: string, record: Diagra
 
 export const rememberMarkdownDiagramOriginal = (
   sessionId: string,
-  record: {
+  {
+    diagramId,
+    path,
+    name,
+    originalContent
+  }: {
     diagramId: string;
     path: string;
     name: string;
     originalContent: string;
   }
 ) => {
-  updateSession(sessionId, session => {
-    if (session.rollbackRecords.some(existing => existing.diagramId === record.diagramId)) {
-      return session;
-    }
+  if (unavailableSnapshots.get(sessionId)?.has(diagramId)) return;
 
-    return {
-      ...session,
-      rollbackRecords: [
-        ...session.rollbackRecords,
-        {
-          ...record,
-          originalContentHash: hashDiagramContent(record.originalContent),
-          sawCollaborators: false
-        }
-      ]
-    };
-  });
+  const metadata = { diagramId, path, name, sawCollaborators: false };
+  try {
+    const stored = updateSession(sessionId, session => {
+      if (session.rollbackRecords.some(existing => existing.diagramId === diagramId)) {
+        return session;
+      }
+
+      const snapshot = {
+        ...metadata,
+        originalContent,
+        originalContentHash: hashDiagramContent(originalContent)
+      };
+      return { ...session, rollbackRecords: [...session.rollbackRecords, snapshot] };
+    });
+    if (stored) return;
+  } catch {
+    // A snapshot can exceed the remaining quota or storage can be blocked.
+  }
+
+  const session =
+    unavailableSnapshots.get(sessionId) ?? new Map<string, MarkdownDiagramSessionMetadata>();
+  session.set(diagramId, metadata);
+  unavailableSnapshots.set(sessionId, session);
 };
 
 export const updateMarkdownDiagramSessionRecord = (
   sessionId: string,
   diagramId: string,
-  update: Partial<MarkdownDiagramRollbackRecord>
+  update: Partial<Omit<MarkdownDiagramSessionMetadata, 'diagramId'>>
 ) => {
+  const updatedMetadata = (record: MarkdownDiagramSessionMetadata) => ({
+    ...update,
+    sawCollaborators: record.sawCollaborators || (update.sawCollaborators ?? false)
+  });
+
+  const session = unavailableSnapshots.get(sessionId);
+  const unavailable = session?.get(diagramId);
+  if (session && unavailable) {
+    session.set(diagramId, { ...unavailable, ...updatedMetadata(unavailable) });
+    return;
+  }
+
   updateSession(sessionId, session => {
     const index = session.rollbackRecords.findIndex(record => record.diagramId === diagramId);
     if (index === -1) return session;
 
     const record = session.rollbackRecords[index]!;
     const rollbackRecords = [...session.rollbackRecords];
-    rollbackRecords[index] = {
-      ...record,
-      ...update,
-      sawCollaborators: record.sawCollaborators || (update.sawCollaborators ?? false)
-    };
+    rollbackRecords[index] = { ...record, ...updatedMetadata(record) };
     return { ...session, rollbackRecords };
   });
 };
@@ -161,12 +193,17 @@ export const removeCreatedMarkdownDiagram = (sessionId: string, diagramId: strin
     createdDiagrams: session.createdDiagrams.filter(record => record.id !== diagramId),
     rollbackRecords: session.rollbackRecords.filter(record => record.diagramId !== diagramId)
   }));
+  const session = unavailableSnapshots.get(sessionId);
+  if (session?.delete(diagramId) && !session.size) unavailableSnapshots.delete(sessionId);
 };
 
 export const clearMarkdownDiagramSession = (sessionId: string) => {
   const allSessions = readAllSessions();
-  delete allSessions[sessionId];
-  writeAllSessions(allSessions);
+  if (Object.hasOwn(allSessions, sessionId)) {
+    delete allSessions[sessionId];
+    writeAllSessions(allSessions);
+  }
+  unavailableSnapshots.delete(sessionId);
 };
 
 export const buildMarkdownCloseImpactSummary = ({
@@ -176,7 +213,7 @@ export const buildMarkdownCloseImpactSummary = ({
   currentContentHashes
 }: {
   createdDiagrams: DiagramSessionRecord[];
-  records: MarkdownDiagramRollbackRecord[];
+  records: MarkdownDiagramSessionRecord[];
   savedBody: string;
   currentContentHashes: Record<string, string | undefined>;
 }): MarkdownCloseImpactSummary => {
@@ -196,6 +233,11 @@ export const buildMarkdownCloseImpactSummary = ({
       path: record.path,
       name: record.name
     };
+
+    if (!('originalContent' in record)) {
+      nonRevertableDiagrams.push({ ...baseImpact, reason: 'snapshot-unavailable' });
+      continue;
+    }
 
     if (record.sawCollaborators) {
       nonRevertableDiagrams.push({ ...baseImpact, reason: 'collaborative' });

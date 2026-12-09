@@ -1444,6 +1444,8 @@
           document content. If diagram cleanup fails while discarding Markdown edits, the dialog reports the error and
           lets users retry the remaining cleanup. If someone saves a newer diagram revision while the discard dialog
           is open, the dialog identifies the conflict and lets users finish closing with the newer revision preserved.
+          Embedded diagrams can still be edited if the browser cannot store a rollback snapshot. The discard dialog
+          indicates which edits will be kept for that reason.
 
         - @id:ar.content.inline-comments Users can discuss supported wiki or document content through inline comments
           and discussion threads.
