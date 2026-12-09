@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { HTTPError } from 'h3';
 import type { DatabaseAdapter } from '../../db/database';
 import type {
   StagedStorageMutation,
@@ -40,6 +41,7 @@ type ContentWriteOptions<T> = {
   nodeIds: readonly string[];
   storageChanges?: readonly ContentStorageChange[];
   beforeWrite?(): Promise<void>;
+  beforePublish?(db: DatabaseAdapter): Promise<void>;
   writeDatabase(db: DatabaseAdapter): Promise<T>;
   afterCommit?: readonly ContentWriteStage[];
 };
@@ -137,12 +139,8 @@ const errorMessage = (error: unknown) => (error instanceof Error ? error.message
 // The API and collaboration autosave share this coordinator in the application process.
 const pendingWrites = new Map<string, Promise<void>>();
 
-export const coordinateContentWrite = async <T>(options: ContentWriteOptions<T>): Promise<T> => {
-  // Database-only calls can run inside a parent write, such as a workspace import.
-  const keys = new Set(
-    options.storageChanges?.map(change => JSON.stringify([change.workspace, change.nodeId]))
-  );
-  if (keys.size === 0) return performContentWrite(options);
+const reserveContentNodes = async <T>(keys: Set<string>, run: () => Promise<T>): Promise<T> => {
+  if (keys.size === 0) return run();
 
   const predecessors = [...keys].map(key => pendingWrites.get(key));
   const completion = Promise.withResolvers<void>();
@@ -150,7 +148,7 @@ export const coordinateContentWrite = async <T>(options: ContentWriteOptions<T>)
 
   try {
     await Promise.all(predecessors);
-    return await performContentWrite(options);
+    return await run();
   } finally {
     completion.resolve();
     for (const key of keys) {
@@ -158,6 +156,27 @@ export const coordinateContentWrite = async <T>(options: ContentWriteOptions<T>)
     }
   }
 };
+
+export const coordinateContentWrite = <T>(options: ContentWriteOptions<T>): Promise<T> =>
+  reserveContentNodes(
+    new Set(
+      options.storageChanges?.map(change => JSON.stringify([change.workspace, change.nodeId]))
+    ),
+    () => performContentWrite(options)
+  );
+
+// Keep the page reserved while reading its current state and calculating the write, even if it is
+// metadata-only. The supplied writer already owns this reservation.
+export type ContentWriter = typeof performContentWrite;
+
+export const withContentNodeReservation = <T>(
+  workspace: string,
+  nodeId: string,
+  run: (write: ContentWriter) => Promise<T>
+): Promise<T> =>
+  reserveContentNodes(new Set([JSON.stringify([workspace, nodeId])]), () =>
+    run(performContentWrite)
+  );
 
 const performContentWrite = async <T>(options: ContentWriteOptions<T>): Promise<T> => {
   await options.beforeWrite?.();
@@ -200,20 +219,27 @@ const performContentWrite = async <T>(options: ContentWriteOptions<T>): Promise<
     });
   }
 
+  const publishStorage = async () => {
+    for (const mutation of staged) await mutation.commit();
+  };
+  const compensateStorage = async () => {
+    for (const mutation of staged.splice(0).reverse()) {
+      try {
+        await mutation.rollback();
+      } catch (error) {
+        reportFailure('error', 'Storage compensation failed', context, error);
+      }
+    }
+  };
+
   try {
     for (const change of options.storageChanges ?? []) {
       if (!options.storage) throw new Error('Storage adapter is required for storage changes');
       staged.push(await stageStorageChange(options.storage, change, operationId));
     }
-    for (const mutation of staged) await mutation.commit();
+    if (!options.beforePublish) await publishStorage();
   } catch (error) {
-    for (const mutation of [...staged].reverse()) {
-      try {
-        await mutation.rollback();
-      } catch (compensationError) {
-        reportFailure('error', 'Storage compensation failed', context, compensationError);
-      }
-    }
+    await compensateStorage();
     if (ledger && reconciliation) {
       await releaseLedger(options.db, ledger, payload, {
         state: 'pending',
@@ -228,16 +254,6 @@ const performContentWrite = async <T>(options: ContentWriteOptions<T>): Promise<
   }
 
   let result: T;
-  const writeAndAudit = async (transactionDb: DatabaseAdapter) => {
-    const transactionResult = await options.writeDatabase(transactionDb);
-    for (const stage of options.afterCommit ?? []) {
-      if (stage.name === 'audit') {
-        await stage.run(transactionDb);
-        payload.completedStages.push(stage.name);
-      }
-    }
-    return transactionResult;
-  };
   const markDatabaseCommitted = async (target: DatabaseAdapter) => {
     payload.committed = true;
     const owned = await target.contentReconciliation.transitionOperation(
@@ -253,15 +269,33 @@ const performContentWrite = async <T>(options: ContentWriteOptions<T>): Promise<
     );
     if (!owned) throw new OwnershipLostError();
   };
+  const writeAndAudit = async (tx: DatabaseAdapter) => {
+    try {
+      if (options.beforePublish) {
+        await options.beforePublish(tx);
+        await publishStorage();
+      }
+      const transactionResult = await options.writeDatabase(tx);
+      for (const stage of options.afterCommit ?? []) {
+        if (stage.name === 'audit') {
+          await stage.run(tx);
+          payload.completedStages.push(stage.name);
+        }
+      }
+      if (ledger) await markDatabaseCommitted(tx);
+      return transactionResult;
+    } catch (error) {
+      // For guarded writes, undo published storage before releasing the transaction's row lock.
+      if (options.beforePublish && !(error instanceof OwnershipLostError)) {
+        await compensateStorage();
+      }
+      throw error;
+    }
+  };
   try {
     result = options.db.core?.transaction
-      ? await options.db.core.transaction(async tx => {
-          const transactionResult = await writeAndAudit(tx);
-          if (ledger) await markDatabaseCommitted(tx);
-          return transactionResult;
-        })
+      ? await options.db.core.transaction(writeAndAudit)
       : await writeAndAudit(options.db);
-    if (!options.db.core?.transaction && ledger) await markDatabaseCommitted(options.db);
   } catch (error) {
     if (error instanceof OwnershipLostError) {
       // Recovery owns the row and has already rolled storage back
@@ -270,18 +304,7 @@ const performContentWrite = async <T>(options: ContentWriteOptions<T>): Promise<
     }
     // The database transaction did not commit, so recovery must roll back, not finalize
     payload.committed = false;
-    for (const mutation of [...staged].reverse()) {
-      try {
-        await mutation.rollback();
-      } catch (compensationError) {
-        reportFailure(
-          'error',
-          'Storage compensation failed after database rollback',
-          context,
-          compensationError
-        );
-      }
-    }
+    await compensateStorage();
     if (ledger && reconciliation) {
       await releaseLedger(options.db, ledger, payload, {
         state: 'pending',
@@ -291,7 +314,9 @@ const performContentWrite = async <T>(options: ContentWriteOptions<T>): Promise<
         updated_at: new Date()
       });
     }
-    reportFailure('error', 'Database transaction failed', context, error);
+    if (!HTTPError.isError(error) || error.status !== 409) {
+      reportFailure('error', 'Database transaction failed', context, error);
+    }
     throw error;
   }
 

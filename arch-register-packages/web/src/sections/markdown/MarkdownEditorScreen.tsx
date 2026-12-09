@@ -411,7 +411,7 @@ export const MarkdownEditorScreen = () => {
     );
   }
 
-  if (!isDraft && isError) {
+  if (!isDraft && isError && !data) {
     return (
       <div className={styles.screen}>
         <div className={styles.loading}>Failed to load document.</div>

@@ -131,6 +131,7 @@ test('opens an external MDX file through the Markdown API as read-only content',
       params: { workspace: 'default', nodeId: mdxFile!.id }
     });
     expect(content).toEqual({
+      revision: expect.stringMatching(/^[a-f0-9]{64}$/),
       body,
       attachments: [],
       document_type: null,
@@ -144,7 +145,7 @@ test('opens an external MDX file through the Markdown API as read-only content',
     await expect(
       orpc.projects.saveMarkdownContent({
         params: { workspace: 'default', nodeId: mdxFile!.id },
-        body: { body: '# Changed' }
+        body: { base_revision: content.revision, body: '# Changed' }
       })
     ).rejects.toMatchObject({
       code: 'FORBIDDEN',

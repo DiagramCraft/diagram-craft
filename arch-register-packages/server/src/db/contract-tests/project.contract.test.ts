@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { runContractSuiteAgainstBothDrivers } from './harness';
+import type { AuthenticatedEvent } from '../../middleware/auth';
+import { MemoryStorage } from '../../storage/memory';
+import {
+  createWorkspaceMarkdownDoc,
+  getMarkdownContent,
+  saveMarkdownContent
+} from '../../domain/project/markdownDocumentOperations';
 import { DatabaseError } from '../database';
 import {
   createFixtureEntity,
@@ -324,6 +331,64 @@ runContractSuiteAgainstBothDrivers('ProjectDatabase', getDb => {
   });
 
   describe('markdown revisions', () => {
+    it('checks the current revision inside the write transaction before publishing the body', async () => {
+      const db = getDb();
+      const workspace = await createFixtureWorkspace(db);
+      const user = await createFixtureUser(db);
+      await db.auth.replaceGlobalRoleAssignments(user.id, ['global_admin'], new Date());
+      const event = { context: { user } } as AuthenticatedEvent;
+      const storage = new MemoryStorage();
+      const file = await createWorkspaceMarkdownDoc(
+        db,
+        storage,
+        workspace,
+        'Guarded',
+        undefined,
+        event
+      );
+      const read = () => getMarkdownContent(db, storage, workspace, file.id, event);
+      const initial = await read();
+
+      const stageWrite = storage.stageWrite.bind(storage);
+      const publish = vi.fn();
+      vi.spyOn(storage, 'stageWrite').mockImplementationOnce(async (...args) => {
+        const mutation = await stageWrite(...args);
+        await db.project.markdownRevisions.createMarkdownRevision({
+          workspace,
+          node_id: file.id,
+          revision_number: 1,
+          title: file.name,
+          body: initial.body,
+          created_at: new Date(),
+          created_by: user.id
+        });
+        return { ...mutation, commit: publish };
+      });
+      const save = (base: string) =>
+        saveMarkdownContent(
+          db,
+          storage,
+          workspace,
+          file.id,
+          base,
+          'Edited',
+          undefined,
+          undefined,
+          {},
+          event
+        );
+      await expect(save(initial.revision)).rejects.toMatchObject({ status: 409 });
+      expect(publish).not.toHaveBeenCalled();
+      const latest = await read();
+      expect(latest.body).toBe(initial.body);
+      expect(latest.revision).not.toBe(initial.revision);
+
+      const saved = await save(latest.revision);
+      expect(await read()).toMatchObject({ revision: saved.revision, body: 'Edited' });
+      const history = await db.project.markdownRevisions.listMarkdownRevisions(workspace, file.id);
+      expect(history.map(revision => revision.revision_number)).toEqual([2, 1]);
+    });
+
     it('assigns sequential revision numbers', async () => {
       const db = getDb();
       const { workspace, project } = await createFullFixtureSet(db);

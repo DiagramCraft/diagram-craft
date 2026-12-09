@@ -27,7 +27,24 @@ const markdownRevisionDetailSchema = markdownRevisionSummarySchema.extend({
   body: z.string().describe('Markdown content')
 });
 
+const markdownRevisionTokenSchema = z.string().regex(/^[a-f0-9]{64}$/);
+
+export const MARKDOWN_REVISION_CONFLICT = 'markdown_revision_conflict';
+
+const markdownSaveResponseSchema = projectFileSchema.extend({
+  revision: markdownRevisionTokenSchema.describe('Revision committed by this write'),
+  metadata: documentMetadataSchema.describe('Effective structured metadata after this write')
+});
+
+const markdownRevisionConflict = {
+  CONFLICT: {
+    message: 'The wiki page changed since it was loaded.',
+    data: z.object({ reason: z.literal(MARKDOWN_REVISION_CONFLICT), expected: z.literal(true) })
+  }
+};
+
 export const markdownContentSchema = z.object({
+  revision: markdownRevisionTokenSchema.describe('Revision of the returned Markdown snapshot'),
   body: z.string().describe('Markdown content'),
   attachments: z.array(projectFileSchema).describe('Attached files (diagrams, etc.)'),
   document_type: documentTypeSchema.nullable().describe('Assigned typed document definition'),
@@ -166,13 +183,16 @@ export const projectMarkdownContract = {
       path: '/{workspace}/markdown/{nodeId}',
       inputStructure: 'detailed',
       summary: 'Save markdown content',
-      description: 'Saves or updates the content of a markdown document.',
+      description:
+        'Saves a markdown document using the revision from its last read or write. A stale base revision returns 409.',
       tags: ['Projects']
     })
+    .errors(markdownRevisionConflict)
     .input(
       z.object({
         params: ws.extend({ nodeId: z.string().describe('Markdown node identifier') }),
         body: z.object({
+          base_revision: markdownRevisionTokenSchema.describe('Revision the edit was based on'),
           body: z.string().describe('Markdown content'),
           name: z.string().optional().describe('Optional new name for the document'),
           document_type_id: z.string().nullable().optional().describe('Document type identifier'),
@@ -188,7 +208,7 @@ export const projectMarkdownContract = {
         })
       })
     )
-    .output(projectFileSchema),
+    .output(markdownSaveResponseSchema),
   migrateMarkdownContent: oc
     .route({
       method: 'POST',
@@ -196,13 +216,15 @@ export const projectMarkdownContract = {
       inputStructure: 'detailed',
       summary: 'Migrate markdown document type',
       description:
-        'Explicitly changes or removes the document type of a markdown document and saves the reviewed metadata.',
+        'Changes or removes a markdown document type and saves the reviewed metadata. A stale base revision returns 409.',
       tags: ['Projects']
     })
+    .errors(markdownRevisionConflict)
     .input(
       z.object({
         params: ws.extend({ nodeId: z.string().describe('Markdown node identifier') }),
         body: z.object({
+          base_revision: markdownRevisionTokenSchema.describe('Revision the edit was based on'),
           body: z.string().describe('Markdown content'),
           name: z.string().optional().describe('Optional new name for the document'),
           document_type_id: z
@@ -215,7 +237,7 @@ export const projectMarkdownContract = {
         })
       })
     )
-    .output(projectFileSchema),
+    .output(markdownSaveResponseSchema),
   saveNewMarkdownContent: oc
     .route({
       method: 'POST',
@@ -352,3 +374,4 @@ export const projectMarkdownContract = {
 export type MarkdownContent = z.infer<typeof markdownContentSchema>;
 export type MarkdownRevisionSummary = z.infer<typeof markdownRevisionSummarySchema>;
 export type MarkdownRevisionDetail = z.infer<typeof markdownRevisionDetailSchema>;
+export type MarkdownSaveResponse = z.infer<typeof markdownSaveResponseSchema>;

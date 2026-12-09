@@ -165,7 +165,6 @@ export const useMarkdownEditorController = ({
       contentScope: context.contentScope,
       draftFolder: draft.folder
     },
-    data: context.data,
     document,
     diagram: {
       hasPendingDiagramChanges: diagram.hasPendingDiagramChanges,

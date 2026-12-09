@@ -252,6 +252,12 @@ test('workspace copy preserves typed documents, links, templates, and entity con
   await orpc.projects.migrateMarkdownContent({
     params: { workspace: source.url_slug, nodeId: workspaceDocument.id },
     body: {
+      base_revision: (
+        await orpc.projects.getMarkdownContent({
+          params: { workspace: source.url_slug, nodeId: workspaceDocument.id }
+        })
+      ).revision,
+
       body: '# Workspace copy',
       document_type_id: documentType.id,
       metadata: { affected_entity: entity._uid }
@@ -269,6 +275,12 @@ test('workspace copy preserves typed documents, links, templates, and entity con
   await orpc.projects.migrateMarkdownContent({
     params: { workspace: source.url_slug, nodeId: entityDocument.id },
     body: {
+      base_revision: (
+        await orpc.projects.getMarkdownContent({
+          params: { workspace: source.url_slug, nodeId: entityDocument.id }
+        })
+      ).revision,
+
       body: '# Entity copy',
       document_type_id: documentType.id,
       metadata: { affected_entity: entity._uid }
@@ -277,6 +289,12 @@ test('workspace copy preserves typed documents, links, templates, and entity con
   await orpc.projects.migrateMarkdownContent({
     params: { workspace: source.url_slug, nodeId: projectDocument.id },
     body: {
+      base_revision: (
+        await orpc.projects.getMarkdownContent({
+          params: { workspace: source.url_slug, nodeId: projectDocument.id }
+        })
+      ).revision,
+
       body: '# Project copy',
       document_type_id: documentType.id,
       metadata: { affected_entity: entity._uid, related_document: entityDocument.id }
