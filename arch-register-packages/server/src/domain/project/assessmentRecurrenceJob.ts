@@ -171,62 +171,57 @@ const rollover = (
   assessmentId: string
 ) =>
   db.core.transaction(async tx => {
-      const row = await tx.project.assessments.getAssessmentById(context.workspace, assessmentId);
-      if (row?.status !== 'open' || row.recurrence.type === 'none') {
-        return { skipped: true };
-      }
+    const row = await tx.project.assessments.getAssessmentById(context.workspace, assessmentId);
+    if (row?.status !== 'open' || row.recurrence.type === 'none') {
+      return { skipped: true };
+    }
 
-      const consumed = await tx.project.assessments.consumePendingOccurrenceJobRun(
-        context.workspace,
-        row.id,
-        context.jobId
-      );
-      if (!consumed) return { skipped: true };
+    const consumed = await tx.project.assessments.consumePendingOccurrenceJobRun(
+      context.workspace,
+      row.id,
+      context.jobId
+    );
+    if (!consumed) return { skipped: true };
 
-      const now = new Date();
-      await closeAssessmentGovernanceCase(tx, context.workspace, consumed.id);
+    const now = new Date();
+    await closeAssessmentGovernanceCase(tx, context.workspace, consumed.id);
 
-      const reopened = await tx.project.assessments.updateAssessment(
-        context.workspace,
-        consumed.project_id,
-        consumed.id,
-        toUpdateInput(consumed, {
-          current_occurrence: consumed.current_occurrence + 1,
-          due_at: consumed.response_window_days
-            ? new Date(now.getTime() + consumed.response_window_days * 24 * 60 * 60 * 1000)
-            : null,
-          updated_at: now
-        })
-      );
-      if (!reopened) return { skipped: true };
+    const reopened = await tx.project.assessments.updateAssessment(
+      context.workspace,
+      consumed.project_id,
+      consumed.id,
+      toUpdateInput(consumed, {
+        current_occurrence: consumed.current_occurrence + 1,
+        due_at: consumed.response_window_days
+          ? new Date(now.getTime() + consumed.response_window_days * 24 * 60 * 60 * 1000)
+          : null,
+        updated_at: now
+      })
+    );
+    if (!reopened) return { skipped: true };
 
-      await openAssessmentGovernanceCase(
-        tx,
-        context.workspace,
-        ASSESSMENT_RECURRENCE_SYSTEM_USER_ID,
-        reopened
-      );
+    await openAssessmentGovernanceCase(
+      tx,
+      context.workspace,
+      ASSESSMENT_RECURRENCE_SYSTEM_USER_ID,
+      reopened
+    );
 
-      await logAudit(tx, {
-        userId: ASSESSMENT_RECURRENCE_SYSTEM_USER_ID,
-        workspace: context.workspace,
-        operation: 'update',
-        entityType: 'assessment',
-        entityId: reopened.id,
-        entityName: reopened.name,
-        changes: computeChanges(extractEntityFields(consumed), extractEntityFields(reopened))
-      });
-
-      const scheduled = await scheduleNextAssessmentOccurrence(
-        tx,
-        context.workspace,
-        reopened,
-        now
-      );
-
-      return {
-        assessmentId: scheduled.id,
-        occurrence: scheduled.current_occurrence,
-        nextOccurrenceAt: scheduled.next_occurrence_at?.toISOString() ?? null
-      };
+    await logAudit(tx, {
+      userId: ASSESSMENT_RECURRENCE_SYSTEM_USER_ID,
+      workspace: context.workspace,
+      operation: 'update',
+      entityType: 'assessment',
+      entityId: reopened.id,
+      entityName: reopened.name,
+      changes: computeChanges(extractEntityFields(consumed), extractEntityFields(reopened))
     });
+
+    const scheduled = await scheduleNextAssessmentOccurrence(tx, context.workspace, reopened, now);
+
+    return {
+      assessmentId: scheduled.id,
+      occurrence: scheduled.current_occurrence,
+      nextOccurrenceAt: scheduled.next_occurrence_at?.toISOString() ?? null
+    };
+  });
