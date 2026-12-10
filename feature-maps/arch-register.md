@@ -1410,7 +1410,9 @@
           re-attest each cycle rather than seeing stale "complete" state, and the assigned teams' governance inbox
           acknowledgement task is recreated for the new cycle. The assessment card shows the current cycle number
           and when it next reopens. Responses saved from a view still showing a previous cycle are rejected instead of
-          landing in the new cycle, and open views refresh to the current cycle.
+          landing in the new cycle, and open views refresh to the current cycle. The assessment screen defaults to the
+          current cycle and lets reviewers select an earlier cycle to inspect its responses, summary, and per-response
+          history read-only, and to export that cycle to CSV, subject to the same access checks as the current cycle.
 
     - @id:ar.content Users can maintain Markdown, diagram, and document content at workspace, project, and entity
       scopes.

@@ -77,6 +77,7 @@ describe('entity assessment derivation', () => {
     const response: AssessmentResponse = {
       id: 'resp-1',
       entity_id: 'entity-1',
+      occurrence: 1,
       values: { q1: 'answered' },
       status: 'complete',
       updated_at: '2026-01-01T00:00:00.000Z',

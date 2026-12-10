@@ -181045,7 +181045,7 @@
       "get": {
         "operationId": "assessmentResponses.list",
         "summary": "List assessment responses",
-        "description": "Retrieves all recorded responses for the assessment, one per entity.",
+        "description": "Retrieves the recorded responses for one cycle of the assessment, one per entity. Defaults to the current cycle.",
         "tags": [
           "Assessments",
           "Assessments"
@@ -181067,6 +181067,18 @@
               "type": "string",
               "description": "Assessment identifier"
             }
+          },
+          {
+            "name": "occurrence",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991,
+              "description": "Assessment cycle to read. Defaults to the current cycle."
+            },
+            "allowEmptyValue": true,
+            "allowReserved": true
           }
         ],
         "responses": {
@@ -181086,6 +181098,12 @@
                       "entity_id": {
                         "type": "string",
                         "description": "Entity this response belongs to"
+                      },
+                      "occurrence": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991,
+                        "description": "Assessment cycle this response was recorded in"
                       },
                       "values": {
                         "type": "object",
@@ -181146,6 +181164,7 @@
                     "required": [
                       "id",
                       "entity_id",
+                      "occurrence",
                       "values",
                       "status",
                       "updated_at",
@@ -181258,6 +181277,12 @@
                       "type": "string",
                       "description": "Entity this response belongs to"
                     },
+                    "occurrence": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991,
+                      "description": "Assessment cycle this response was recorded in"
+                    },
                     "values": {
                       "type": "object",
                       "propertyNames": {
@@ -181317,6 +181342,7 @@
                   "required": [
                     "id",
                     "entity_id",
+                    "occurrence",
                     "values",
                     "status",
                     "updated_at",
@@ -181415,7 +181441,7 @@
       "get": {
         "operationId": "assessmentResponses.exportCsv",
         "summary": "Export assessment results to CSV",
-        "description": "Exports the full results table for the assessment to a CSV file: one row per in-scope entity, one column per assessment field, plus standard entity columns.",
+        "description": "Exports the full results table for one cycle of the assessment (default: current) to a CSV file: one row per in-scope entity, one column per assessment field, plus standard entity columns.",
         "tags": [
           "Assessments",
           "Assessments"
@@ -181437,6 +181463,18 @@
               "type": "string",
               "description": "Assessment identifier"
             }
+          },
+          {
+            "name": "occurrence",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991,
+              "description": "Assessment cycle to read. Defaults to the current cycle."
+            },
+            "allowEmptyValue": true,
+            "allowReserved": true
           }
         ],
         "responses": {

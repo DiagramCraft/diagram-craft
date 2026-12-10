@@ -21,8 +21,12 @@ export const isAssessmentOccurrenceConflict = (error: unknown): boolean =>
 export const ASSESSMENT_CYCLE_CHANGED_MESSAGE =
   'This assessment moved to a new cycle. Your edit was not saved; the latest results have been loaded.';
 
-export const useAssessmentResponses = (workspaceId: string, assessmentId: string) => {
-  return useQuery(assessmentResponsesQuery(workspaceId, assessmentId));
+export const useAssessmentResponses = (
+  workspaceId: string,
+  assessmentId: string,
+  occurrence?: number
+) => {
+  return useQuery(assessmentResponsesQuery(workspaceId, assessmentId, occurrence));
 };
 
 export const useUpsertAssessmentResponse = (
@@ -56,7 +60,8 @@ export const useUpsertAssessmentResponse = (
         mode,
         user,
         entityId,
-        values
+        values,
+        occurrence
       );
     },
     onError: (_error, _variables, context) => {

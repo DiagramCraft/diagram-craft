@@ -4,6 +4,15 @@
   gap: 16px;
 }
 
+.historicalNotice {
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--cmp-fg-dim);
+  background: var(--cmp-bg-hover);
+  border-radius: 4px;
+}
+
 .assessors {
   display: flex;
   align-items: center;

@@ -16,6 +16,7 @@ export const toApiAssessmentResponse = (
 ): AssessmentResponse => ({
   id: row.id,
   entity_id: row.entity_id,
+  occurrence: row.occurrence,
   values: row.values,
   status: computeAssessmentStatus(assessment.fields, row.values, assessment.mode),
   updated_at: row.updated_at.toISOString(),

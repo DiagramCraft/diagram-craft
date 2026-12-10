@@ -3,8 +3,14 @@ import type { DatabaseAdapter } from '../../db/database';
 import type { AuthenticatedEvent } from '../../middleware/auth';
 import type { AssessmentDbResult } from './db/projectDatabase';
 import type { EntityDbResult } from '../catalog/db/catalogDatabase';
-import { listAssessmentResponses, upsertAssessmentResponse } from './assessmentResponseOperations';
+import {
+  exportAssessmentResponsesCsv,
+  listAssessmentResponses,
+  upsertAssessmentResponse
+} from './assessmentResponseOperations';
 import { logAudit } from '../audit/db/auditLogging';
+import { requireProjectAccess } from '../auth/authorization';
+import { HTTPError } from 'h3';
 
 vi.mock('../auth/authorization', () => ({
   buildApiAuthCtx: vi.fn(async () => ({
@@ -23,6 +29,10 @@ vi.mock('../auth/authorization', () => ({
 
 vi.mock('../workspace/resolveWorkspace', () => ({
   resolveWorkspace: vi.fn(async () => 'ws-1')
+}));
+
+vi.mock('../catalog/entityLoader', () => ({
+  listAllCatalogEntities: vi.fn(async () => [])
 }));
 
 vi.mock('../audit/db/auditLogging', () => ({
@@ -450,5 +460,111 @@ describe('upsertAssessmentResponse', () => {
 
     await expect(listAssessmentResponses(db, 'ws-1', 'asmnt-1', event)).resolves.toEqual([]);
     expect(db.project.assessmentResponses.listAssessmentResponses).not.toHaveBeenCalled();
+  });
+});
+
+describe('reading earlier assessment cycles', () => {
+  const makeReadDb = (assessment: AssessmentDbResult) =>
+    ({
+      project: {
+        projects: {
+          getProject: vi.fn(async () => ({ id: 'proj-1', owner: 'team-1' }))
+        },
+        assessments: {
+          getAssessmentById: vi.fn(async () => assessment)
+        },
+        assessmentResponses: {
+          listAssessmentResponses: vi.fn(async (_ws: string, _id: string, occurrence: number) => [
+            {
+              id: `resp-${occurrence}`,
+              workspace: 'ws-1',
+              assessment_id: 'asmnt-1',
+              entity_id: 'entity-1',
+              occurrence,
+              values: { f1: 3 },
+              created_at: now,
+              updated_at: now,
+              updated_by: null,
+              updated_by_name: null
+            }
+          ])
+        }
+      },
+      catalog: {
+        listSchemas: vi.fn(async () => []),
+        listEnums: vi.fn(async () => [])
+      }
+    }) as unknown as DatabaseAdapter;
+
+  const recurring = makeAssessment('open', { current_occurrence: 3 });
+
+  it('defaults to the current cycle', async () => {
+    const db = makeReadDb(recurring);
+    const result = await listAssessmentResponses(db, 'ws-1', 'asmnt-1', event);
+    expect(db.project.assessmentResponses.listAssessmentResponses).toHaveBeenCalledWith(
+      'ws-1',
+      'asmnt-1',
+      3
+    );
+    expect(result).toMatchObject([{ id: 'resp-3', occurrence: 3 }]);
+  });
+
+  it('returns responses from a requested earlier cycle', async () => {
+    const db = makeReadDb(recurring);
+    const result = await listAssessmentResponses(db, 'ws-1', 'asmnt-1', event, 1);
+    expect(db.project.assessmentResponses.listAssessmentResponses).toHaveBeenCalledWith(
+      'ws-1',
+      'asmnt-1',
+      1
+    );
+    expect(result).toMatchObject([{ id: 'resp-1', occurrence: 1 }]);
+    expect(requireProjectAccess).toHaveBeenCalledWith(expect.anything(), 'team-1');
+  });
+
+  it('rejects a cycle that has not started yet', async () => {
+    const db = makeReadDb(recurring);
+    await expect(listAssessmentResponses(db, 'ws-1', 'asmnt-1', event, 4)).rejects.toMatchObject({
+      status: 404
+    });
+    expect(db.project.assessmentResponses.listAssessmentResponses).not.toHaveBeenCalled();
+  });
+
+  it('applies project access checks to earlier cycles', async () => {
+    const db = makeReadDb(recurring);
+    vi.mocked(requireProjectAccess).mockImplementationOnce(() => {
+      throw new HTTPError({ status: 403, message: 'Forbidden' });
+    });
+    await expect(listAssessmentResponses(db, 'ws-1', 'asmnt-1', event, 1)).rejects.toMatchObject({
+      status: 403
+    });
+    expect(db.project.assessmentResponses.listAssessmentResponses).not.toHaveBeenCalled();
+  });
+
+  it('hides earlier cycles when scope membership depends on an unavailable field', async () => {
+    const db = makeReadDb({
+      ...recurring,
+      scope: ['schema-missing'],
+      scope_conditions: [{ fieldId: 'removed-field', op: 'equals' as const, value: 'classified' }]
+    });
+    await expect(listAssessmentResponses(db, 'ws-1', 'asmnt-1', event, 1)).resolves.toEqual([]);
+    expect(db.project.assessmentResponses.listAssessmentResponses).not.toHaveBeenCalled();
+  });
+
+  it('exports a requested earlier cycle with the cycle in the filename', async () => {
+    const db = makeReadDb(recurring);
+    const result = await exportAssessmentResponsesCsv(db, 'ws-1', 'asmnt-1', event, 2);
+    expect(db.project.assessmentResponses.listAssessmentResponses).toHaveBeenCalledWith(
+      'ws-1',
+      'asmnt-1',
+      2
+    );
+    expect(result.headers['content-disposition']).toContain('-results-cycle-2-');
+  });
+
+  it('rejects exporting a cycle that has not started yet', async () => {
+    const db = makeReadDb(recurring);
+    await expect(
+      exportAssessmentResponsesCsv(db, 'ws-1', 'asmnt-1', event, 4)
+    ).rejects.toMatchObject({ status: 404 });
   });
 });

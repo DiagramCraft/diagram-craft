@@ -15,6 +15,7 @@ import {
   UpsertAssessmentResponseRequest
 } from '@arch-register/api-types/assessmentResponseContract';
 import { HTTPError } from 'h3';
+import type { AssessmentDbResult } from './db/projectDatabase';
 import { listAllCatalogEntities } from '../catalog/entityLoader';
 import { generateCsv } from '../../utils/csv';
 import { assertNoDerivedFieldWrites, materializeDerivedFields } from '../derived/derivedFields';
@@ -35,11 +36,22 @@ const getAssessmentOrThrow = async (db: DatabaseAdapter, ws: string, assessmentI
   return assessment;
 };
 
+// Responses from earlier cycles are kept after rollover; readers may pick any cycle up to the current one.
+const resolveRequestedOccurrence = (assessment: AssessmentDbResult, occurrence?: number) => {
+  if (occurrence === undefined) return assessment.current_occurrence;
+  httpAssert.true(occurrence >= 1 && occurrence <= assessment.current_occurrence, {
+    status: 404,
+    message: `Assessment cycle ${occurrence} not found`
+  });
+  return occurrence;
+};
+
 export const listAssessmentResponses = async (
   db: DatabaseAdapter,
   workspace: string,
   assessmentId: string,
-  event: AuthenticatedEvent
+  event: AuthenticatedEvent,
+  occurrence?: number
 ): Promise<AssessmentResponse[]> => {
   return runAuthorizedOperation({
     db: db,
@@ -50,12 +62,13 @@ export const listAssessmentResponses = async (
       const assessment = await getAssessmentOrThrow(db, ws, assessmentId);
       const project = await getProjectOrThrow(db, ws, assessment.project_id);
       requireProjectAccess(authCtx, project.owner);
+      const requestedOccurrence = resolveRequestedOccurrence(assessment, occurrence);
       const schemas = await db.catalog.listSchemas(ws);
       if (assessmentScopeHasRestrictedConditions(assessment, schemas, authCtx)) return [];
       const rows = await db.project.assessmentResponses.listAssessmentResponses(
         ws,
         assessmentId,
-        assessment.current_occurrence
+        requestedOccurrence
       );
       return rows.map(row => toApiAssessmentResponse(row, assessment));
     }
@@ -189,7 +202,8 @@ export const exportAssessmentResponsesCsv = async (
   db: DatabaseAdapter,
   workspace: string,
   assessmentId: string,
-  event: AuthenticatedEvent
+  event: AuthenticatedEvent,
+  occurrence?: number
 ): Promise<{ headers: Record<string, string>; body: Blob }> => {
   return runAuthorizedOperation({
     db: db,
@@ -200,12 +214,13 @@ export const exportAssessmentResponsesCsv = async (
       const assessment = await getAssessmentOrThrow(db, ws, assessmentId);
       const project = await getProjectOrThrow(db, ws, assessment.project_id);
       requireProjectAccess(authCtx, project.owner);
+      const requestedOccurrence = resolveRequestedOccurrence(assessment, occurrence);
       const [allEntities, responses, enums, schemas] = await Promise.all([
         listAllCatalogEntities(db, ws),
         db.project.assessmentResponses.listAssessmentResponses(
           ws,
           assessmentId,
-          assessment.current_occurrence
+          requestedOccurrence
         ),
         db.catalog.listEnums(ws),
         db.catalog.listSchemas(ws)
@@ -220,7 +235,8 @@ export const exportAssessmentResponsesCsv = async (
       );
       const csvContent = generateCsv(rows, columns, ';');
       const timestamp = new Date().toISOString().split('T')[0];
-      const filename = `${assessment.name.toLowerCase().replace(/\s+/g, '-')}-results-${timestamp}.csv`;
+      const cycleSuffix = assessment.current_occurrence > 1 ? `-cycle-${requestedOccurrence}` : '';
+      const filename = `${assessment.name.toLowerCase().replace(/\s+/g, '-')}-results${cycleSuffix}-${timestamp}.csv`;
 
       return {
         headers: {
