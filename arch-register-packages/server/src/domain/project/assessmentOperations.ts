@@ -19,7 +19,6 @@ import {
 import { countCompletedEntities, isEntityInAssessmentScope } from './assessmentResponseHelpers';
 import type { AssessmentDbResult } from './db/projectDatabase';
 import type { EntityDbResult, SchemaDbResult } from '../catalog/db/catalogDatabase';
-import type { WorkspaceAuthorizationContext } from '@arch-register/permissions';
 import { listAllCatalogEntities } from '../catalog/entityLoader';
 import {
   Assessment,
@@ -27,6 +26,7 @@ import {
   UpdateAssessmentRequest,
   UpdateAssessmentStatusRequest
 } from '@arch-register/api-types/assessmentContract';
+import { computeCycleDueAt } from './assessmentRecurrence';
 import {
   scheduleNextAssessmentOccurrence,
   cancelPendingAssessmentOccurrence
@@ -141,7 +141,7 @@ const assertAssessmentType = async (
 const listVisibleAssessments = async (
   db: DatabaseAdapter,
   ws: string,
-  authCtx: WorkspaceAuthorizationContext,
+  authCtx: AuthorizationContext,
   schemas: SchemaDbResult[],
   entities: EntityDbResult[],
   include: (row: AssessmentDbResult) => boolean = () => true
@@ -206,7 +206,7 @@ export const listAssessmentsForEntity = async (
   return runAuthorizedOperation({
     db: db,
     event: event,
-    scope: { kind: 'workspace', workspace: workspace },
+    scope: { kind: 'entity', workspace: workspace },
     fallback: 'Failed to retrieve assessments for entity',
     operation: async ({ ws, authCtx }) => {
       const [entities, schemas] = await Promise.all([
@@ -477,7 +477,13 @@ export const updateAssessmentStatus = async (
           fields: current.fields,
           groups: current.groups,
           assigned_team_ids: current.assigned_team_ids,
-          due_at: current.due_at,
+          due_at:
+            current.status !== 'open' &&
+            body.status === 'open' &&
+            current.due_at === null &&
+            current.recurrence.type !== 'none'
+              ? computeCycleDueAt(now, current.response_window_days)
+              : current.due_at,
           recurrence: current.recurrence,
           response_window_days: current.response_window_days,
           current_occurrence: current.current_occurrence,

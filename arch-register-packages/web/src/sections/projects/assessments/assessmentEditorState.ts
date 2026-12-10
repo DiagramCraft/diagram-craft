@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type {
-  Assessment,
-  AssessmentField,
-  AssessmentGroup,
-  AssessmentRecurrence,
-  CreateAssessmentRequest
+import {
+  minRecurrenceIntervalDays,
+  type Assessment,
+  type AssessmentField,
+  type AssessmentGroup,
+  type AssessmentRecurrence,
+  type CreateAssessmentRequest
 } from '@arch-register/api-types/assessmentContract';
 import type {
   AssessmentType,
@@ -39,7 +40,7 @@ export type AssessmentEditorDraft = {
   assignedTeamIds: string[];
   dueAt: string;
   recurrenceType: AssessmentRecurrence['type'];
-  recurrenceInterval: number;
+  recurrenceInterval: string;
   responseWindowDays: string;
   status: Assessment['status'];
   mode: Assessment['mode'];
@@ -132,12 +133,13 @@ export const createInitialAssessmentEditorDraft = (
   assignedTeamIds: assessment?.assigned_team_ids ? [...assessment.assigned_team_ids] : [],
   dueAt: assessment?.due_at?.slice(0, 10) ?? '',
   recurrenceType: assessment?.recurrence.type ?? 'none',
-  recurrenceInterval:
+  recurrenceInterval: String(
     assessment?.recurrence.type === 'weekly'
       ? assessment.recurrence.intervalWeeks
       : assessment?.recurrence.type === 'monthly'
         ? assessment.recurrence.intervalMonths
-        : 1,
+        : 1
+  ),
   responseWindowDays:
     assessment?.response_window_days != null ? String(assessment.response_window_days) : '',
   status: assessment?.status ?? 'draft',
@@ -148,22 +150,44 @@ export const getAssessmentRecurrence = (
   draft: Pick<AssessmentEditorDraft, 'recurrenceType' | 'recurrenceInterval'>
 ): AssessmentRecurrence =>
   draft.recurrenceType === 'weekly'
-    ? { type: 'weekly', intervalWeeks: draft.recurrenceInterval }
+    ? { type: 'weekly', intervalWeeks: Number(draft.recurrenceInterval) }
     : draft.recurrenceType === 'monthly'
-      ? { type: 'monthly', intervalMonths: draft.recurrenceInterval }
+      ? { type: 'monthly', intervalMonths: Number(draft.recurrenceInterval) }
       : { type: 'none' };
 
 export const getResponseWindowDaysNumber = (value: string): number | null =>
   value.trim().length > 0 ? Number(value) : null;
 
-export const canSaveAssessmentDraft = (draft: AssessmentEditorDraft): boolean => {
-  const responseWindowDaysNumber = getResponseWindowDaysNumber(draft.responseWindowDays);
-  return (
-    draft.name.trim().length > 0 &&
-    (draft.recurrenceType === 'none' ||
-      (responseWindowDaysNumber != null && responseWindowDaysNumber > 0))
-  );
+const isPositiveInteger = (value: number | null): value is number =>
+  value !== null && Number.isInteger(value) && value >= 1;
+
+export type RecurrenceErrors = { interval?: string; responseWindow?: string };
+
+/** Mirrors the request contract: positive integers, and a window that fits inside the interval */
+export const getRecurrenceErrors = (
+  draft: Pick<AssessmentEditorDraft, 'recurrenceType' | 'recurrenceInterval' | 'responseWindowDays'>
+): RecurrenceErrors => {
+  if (draft.recurrenceType === 'none') return {};
+  const errors: RecurrenceErrors = {};
+
+  const interval =
+    draft.recurrenceInterval.trim().length > 0 ? Number(draft.recurrenceInterval) : null;
+  if (!isPositiveInteger(interval)) errors.interval = 'Enter a whole number of 1 or more';
+
+  const windowDays = getResponseWindowDaysNumber(draft.responseWindowDays);
+  if (!isPositiveInteger(windowDays)) {
+    errors.responseWindow = 'Enter a whole number of days, 1 or more';
+  } else if (!errors.interval) {
+    const maxDays = minRecurrenceIntervalDays(getAssessmentRecurrence(draft));
+    if (maxDays !== null && windowDays > maxDays) {
+      errors.responseWindow = `Must not be longer than the interval (at most ${maxDays} days)`;
+    }
+  }
+  return errors;
 };
+
+export const canSaveAssessmentDraft = (draft: AssessmentEditorDraft): boolean =>
+  draft.name.trim().length > 0 && Object.keys(getRecurrenceErrors(draft)).length === 0;
 
 export const buildAssessmentFormData = (draft: AssessmentEditorDraft): AssessmentFormData => ({
   name: draft.name.trim(),
@@ -177,7 +201,8 @@ export const buildAssessmentFormData = (draft: AssessmentEditorDraft): Assessmen
   assigned_team_ids: draft.assignedTeamIds,
   due_at: draft.dueAt.length > 0 ? draft.dueAt : null,
   recurrence: getAssessmentRecurrence(draft),
-  response_window_days: getResponseWindowDaysNumber(draft.responseWindowDays)
+  response_window_days:
+    draft.recurrenceType === 'none' ? null : getResponseWindowDaysNumber(draft.responseWindowDays)
 });
 
 export const uniqueAssessmentFieldId = (
@@ -263,14 +288,7 @@ export const useAssessmentEditorController = ({
     onDueAtChange: value => updateDraft('dueAt', value),
     onRecurrenceTypeChange: value =>
       updateDraft('recurrenceType', (value ?? 'none') as AssessmentRecurrence['type']),
-    onRecurrenceIntervalChange: value => {
-      markDirty();
-      const parsed = Number(value);
-      setDraft(current => ({
-        ...current,
-        recurrenceInterval: Number.isFinite(parsed) && parsed > 0 ? parsed : 1
-      }));
-    },
+    onRecurrenceIntervalChange: value => updateDraft('recurrenceInterval', value),
     onResponseWindowDaysChange: value => updateDraft('responseWindowDays', value),
     setScope: ids => {
       markDirty();
