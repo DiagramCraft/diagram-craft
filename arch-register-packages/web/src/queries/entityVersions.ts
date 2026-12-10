@@ -18,15 +18,44 @@ export const entityVersionsQuery = (workspaceId: string, entityId: string, enabl
     enabled: !!workspaceId && !!entityId && enabled
   });
 
+export const invalidateEntityVersionListQueries = async (
+  queryClient: QueryClient,
+  workspaceId: string,
+  entityId: string
+) => {
+  await queryClient.invalidateQueries({ queryKey: entityVersionKeys.list(workspaceId, entityId) });
+};
+
+export const invalidateWorkspaceVersionActivityQueries = async (
+  queryClient: QueryClient,
+  workspaceId: string
+) => {
+  await Promise.all([
+    invalidateAuditQueries(queryClient, workspaceId),
+    invalidateEntityTimelineQueries(queryClient, workspaceId)
+  ]);
+};
+
 export const invalidateEntityVersionQueries = async (
   queryClient: QueryClient,
   workspaceId: string,
   entityId: string
 ) => {
   await Promise.all([
-    queryClient.invalidateQueries({ queryKey: entityVersionKeys.list(workspaceId, entityId) }),
-    invalidateAuditQueries(queryClient, workspaceId),
-    invalidateEntityTimelineQueries(queryClient, workspaceId)
+    invalidateEntityVersionListQueries(queryClient, workspaceId, entityId),
+    invalidateWorkspaceVersionActivityQueries(queryClient, workspaceId)
+  ]);
+};
+
+// Bulk edits: per-entity version lists, but workspace audit/timeline only once
+export const invalidateEntityVersionBatchQueries = async (
+  queryClient: QueryClient,
+  workspaceId: string,
+  entityIds: Iterable<string>
+) => {
+  await Promise.all([
+    ...[...entityIds].map(id => invalidateEntityVersionListQueries(queryClient, workspaceId, id)),
+    invalidateWorkspaceVersionActivityQueries(queryClient, workspaceId)
   ]);
 };
 

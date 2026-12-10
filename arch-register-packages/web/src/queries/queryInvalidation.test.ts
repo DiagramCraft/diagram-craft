@@ -17,7 +17,11 @@ import {
 import { auditKeys } from './audit';
 import { invalidateChangeCaseQueries } from './changeCases';
 import { entityTimelineBatchQuery } from './entityTimeline';
-import { invalidateEntityVersionQueries } from './entityVersions';
+import {
+  entityVersionKeys,
+  invalidateEntityVersionBatchQueries,
+  invalidateEntityVersionQueries
+} from './entityVersions';
 import { dashboardKeys } from './dashboard';
 import { definitionImportKeys, invalidateDefinitionImportQueries } from './definitionImports';
 import {
@@ -329,6 +333,41 @@ describe('workspace-scoped invalidation', () => {
     await invalidateChangeCaseQueries(queryClient, 'ws-1', 'project-1', 'case-1');
     expect(queryClient.getQueryState(timelineKey)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(otherTimelineKey)?.isInvalidated).toBe(false);
+  });
+});
+
+describe('timeline refresh after edits', () => {
+  it('refetches an invalidated timeline batch when it remounts', async () => {
+    const queryClient = createQueryClient();
+    const options = entityTimelineBatchQuery('ws-1', ['e-1']);
+    const queryFn = vi.fn().mockResolvedValue({});
+    const observe = () =>
+      new QueryObserver(queryClient, { ...options, queryFn, retry: false }).subscribe(() => {});
+
+    observe()();
+    await vi.waitFor(() => expect(queryFn).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() =>
+      expect(queryClient.getQueryState(options.queryKey)?.status).toBe('success')
+    );
+
+    await invalidateEntityVersionQueries(queryClient, 'ws-1', 'e-1');
+    const unsubscribe = observe();
+    await vi.waitFor(() => expect(queryFn).toHaveBeenCalledTimes(2));
+    unsubscribe();
+  });
+
+  it('invalidates workspace audit and timeline once per bulk edit', async () => {
+    const { client, invalidateQueries } = queryClientSpy();
+
+    await invalidateEntityVersionBatchQueries(client, 'ws-1', ['e-1', 'e-2', 'e-3']);
+
+    const keys = invalidateQueries.mock.calls.map(([options]) => options.queryKey);
+    for (const id of ['e-1', 'e-2', 'e-3']) {
+      expect(keys).toContainEqual(entityVersionKeys.list('ws-1', id));
+    }
+    expect(keys.filter(k => k[0] === 'entityTimeline')).toHaveLength(1);
+    expect(keys.filter(k => k[0] === 'audit' && k[1] === 'log')).toHaveLength(1);
+    expect(keys.filter(k => k[0] === 'audit' && k[1] === 'stats')).toHaveLength(1);
   });
 });
 

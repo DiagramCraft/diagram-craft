@@ -20,7 +20,9 @@ export const entityTimelineBatchQuery = (
         params: { workspace: workspaceId },
         body: { ids: entityIds }
       }),
-    enabled: enabled && !!workspaceId && entityIds.length > 0
+    enabled: enabled && !!workspaceId && entityIds.length > 0,
+    // Inactive batches are invalidated while the Timeline is unmounted; reload them on return
+    refetchOnMount: true
   });
 
 export const invalidateEntityTimelineQueries = async (
