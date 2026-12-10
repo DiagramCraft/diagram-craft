@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildCreateAssessmentInput,
   buildUpdateAssessmentInput,
+  derivedFieldsChanged,
   toApiAssessment
 } from './assessmentHelpers';
 import type { AssessmentDbResult } from './db/projectDatabase';
@@ -231,5 +232,46 @@ describe('toApiAssessment', () => {
       'proj-1'
     );
     expect(result.groups).toEqual([{ id: 'g1', name: 'Basics' }]);
+  });
+});
+
+describe('derivedFieldsChanged', () => {
+  const input = {
+    id: 'input',
+    label: 'Input',
+    type: 'text',
+    requirementLevel: 'optional'
+  } as const;
+  const derived = {
+    id: 'out',
+    label: 'Out',
+    type: 'derived',
+    requirementLevel: 'optional',
+    expression: 'assessment.input',
+    resultType: 'text'
+  } as const;
+
+  it('is false for identical fields or label-only edits of non-derived fields', () => {
+    expect(derivedFieldsChanged([input, derived], [input, derived])).toBe(false);
+    expect(derivedFieldsChanged([input, derived], [{ ...input, label: 'Renamed' }, derived])).toBe(
+      false
+    );
+  });
+
+  it('is true when a derived definition changes or a derived field is added/removed', () => {
+    expect(
+      derivedFieldsChanged(
+        [input, derived],
+        [input, { ...derived, expression: 'assessment.input + 1' }]
+      )
+    ).toBe(true);
+    expect(derivedFieldsChanged([input], [input, derived])).toBe(true);
+    expect(derivedFieldsChanged([input, derived], [input])).toBe(true);
+  });
+
+  it('is true when a referenced field type changes', () => {
+    expect(derivedFieldsChanged([input, derived], [{ ...input, type: 'rating' }, derived])).toBe(
+      true
+    );
   });
 });

@@ -1373,7 +1373,8 @@
           Rating fields use a 1-5 scale by default but a template or definition can widen it up to 1-10. Read-only
           derived fields can calculate typed values from sibling responses through the `assessment` JSON root and are
           excluded from response
-          completeness and status. Fields can be organized into named, presentation-only groups (with an optional
+          completeness and status. Editing a definition recalculates derived values only for the current cycle, and
+          only when derived fields change; completed cycles keep their recorded values. Fields can be organized into named, presentation-only groups (with an optional
           description) that render as labeled sections in the assessment editor and the per-entity assessment
           accordion; this is purely visual and does not affect the assessment grid/results view, where fields remain
           flat table columns. The built-in "Business fit vs. technical fit" template scores both dimensions on a
