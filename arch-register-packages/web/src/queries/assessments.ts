@@ -68,6 +68,23 @@ export const assessmentResponsesQuery = (
     enabled: !!workspaceId && !!assessmentId
   });
 
+/** Definition (fields, mode, entities) an ended cycle was answered under. */
+export const assessmentCycleQuery = (
+  workspaceId: string,
+  assessmentId: string,
+  occurrence: number,
+  enabled = true
+) =>
+  queryOptions({
+    queryKey: [...assessmentResponseKeys.all, 'cycle', workspaceId, assessmentId, occurrence],
+    queryFn: () =>
+      orpcClient.assessmentResponses.getCycle({
+        params: { workspace: workspaceId, assessmentId },
+        query: { occurrence }
+      }),
+    enabled: enabled && !!workspaceId && !!assessmentId
+  });
+
 export const invalidateAssessmentQueries = async (
   queryClient: QueryClient,
   workspaceId: string,

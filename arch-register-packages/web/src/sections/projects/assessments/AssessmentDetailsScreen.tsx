@@ -30,6 +30,8 @@ import {
 } from '../../../hooks/useAssessments';
 import { useEntitiesBySchema } from '../../../hooks/useEntities';
 import { useAssessmentResponses } from '../../../hooks/useAssessmentResponses';
+import { useQuery } from '@tanstack/react-query';
+import { assessmentCycleQuery } from '../../../queries/assessments';
 import { ProjectScreenLayout } from '../shared/ProjectScreenLayout';
 import { AssessmentEditorDialog } from './AssessmentEditorDialog';
 import { AssessmentResponsesTable } from './AssessmentResponsesTable';
@@ -79,7 +81,7 @@ export const AssessmentDetailsScreen = ({
     assessment?.scope ?? [],
     assessment?.scope_conditions ?? []
   );
-  const entities = useMemo(
+  const liveEntities = useMemo(
     () => scopeQueries.flatMap(q => q.data ?? []) as EntitySummary[],
     [scopeQueries]
   );
@@ -102,6 +104,44 @@ export const AssessmentDetailsScreen = ({
     assessmentId,
     viewedOccurrence
   );
+
+  // An ended cycle is shown under the definition it was answered with, not the live one
+  const { data: cycle } = useQuery(
+    assessmentCycleQuery(workspaceSlug, assessmentId, viewedOccurrence, isHistorical)
+  );
+  const cycleScopeQueries = useEntitiesBySchema(
+    workspaceSlug,
+    isHistorical ? (cycle?.scope ?? []) : []
+  );
+  const entities = useMemo(() => {
+    if (!isHistorical) return liveEntities;
+    const respondedIds = new Set(responses.map(r => r.entity_id));
+    const recordedIds = cycle?.entity_ids ? new Set(cycle.entity_ids) : undefined;
+    const byId = new Map<string, EntitySummary>();
+    for (const entity of cycleScopeQueries.flatMap(q => q.data ?? []) as EntitySummary[]) {
+      if (respondedIds.has(entity._uid) || recordedIds?.has(entity._uid)) {
+        byId.set(entity._uid, entity);
+      }
+    }
+    // Cycles that predate recording have no entity list; the live scope is the best available
+    if (!recordedIds) {
+      for (const entity of liveEntities) byId.set(entity._uid, entity);
+    }
+    return [...byId.values()];
+  }, [isHistorical, liveEntities, cycleScopeQueries, cycle, responses]);
+  const viewedAssessment = useMemo(
+    () =>
+      assessment && isHistorical && cycle
+        ? {
+            ...assessment,
+            fields: cycle.fields,
+            groups: cycle.groups,
+            mode: cycle.mode,
+            scope: cycle.scope
+          }
+        : assessment,
+    [assessment, isHistorical, cycle]
+  );
   const [tab, setTab] = useState<'details' | 'summary' | 'discussion'>(initialTab ?? 'details');
 
   const overview = useMemo(
@@ -109,10 +149,10 @@ export const AssessmentDetailsScreen = ({
       deriveAssessmentOverview({
         entities,
         responses,
-        fields: assessment?.fields ?? [],
-        mode: assessment?.mode ?? 'fields'
+        fields: viewedAssessment?.fields ?? [],
+        mode: viewedAssessment?.mode ?? 'fields'
       }),
-    [assessment?.fields, assessment?.mode, entities, responses]
+    [viewedAssessment?.fields, viewedAssessment?.mode, entities, responses]
   );
   const { inScopeResponses, assessors, counts } = overview;
 
@@ -281,7 +321,7 @@ export const AssessmentDetailsScreen = ({
                 </div>
               )}
               <AssessmentResponsesTable
-                assessment={assessment}
+                assessment={viewedAssessment ?? assessment}
                 entities={entities}
                 overview={overview}
                 occurrence={viewedOccurrence}
@@ -290,7 +330,7 @@ export const AssessmentDetailsScreen = ({
             </Tabs.Content>
             <Tabs.Content value="summary">
               <AssessmentSummaryTab
-                assessment={assessment}
+                assessment={viewedAssessment ?? assessment}
                 responses={inScopeResponses}
                 entityCount={entities.length}
                 enums={enums}

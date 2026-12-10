@@ -11,6 +11,8 @@ import {
 } from './assessmentGovernance';
 import type { AssessmentDbResult } from './db/projectDatabase';
 import { toAssessmentUpdateInput } from './assessmentHelpers';
+import { listAllCatalogEntities } from '../catalog/entityLoader';
+import { isEntityInAssessmentScope } from './assessmentResponseHelpers';
 
 export const ASSESSMENT_RECURRENCE_JOB_TYPE = 'assessment.recurrence';
 export const ASSESSMENT_RECURRENCE_MAX_ATTEMPTS = 4;
@@ -147,6 +149,31 @@ export const createAssessmentRecurrenceJobHandler =
     }
   };
 
+// Records the definition the ending cycle was answered under, so earlier cycles can still be
+// displayed and exported after scope or fields change.
+const recordEndedCycle = async (
+  tx: DatabaseAdapter,
+  workspace: string,
+  assessment: AssessmentDbResult,
+  now: Date
+) => {
+  const entities = await listAllCatalogEntities(tx, workspace);
+  await tx.project.assessmentCycles.insertAssessmentCycleIfAbsent({
+    workspace,
+    assessment_id: assessment.id,
+    occurrence: assessment.current_occurrence,
+    mode: assessment.mode,
+    scope: assessment.scope,
+    scope_conditions: assessment.scope_conditions,
+    fields: assessment.fields,
+    groups: assessment.groups,
+    entity_ids: entities
+      .filter(entity => isEntityInAssessmentScope(entity, assessment))
+      .map(entity => entity.id),
+    closed_at: now
+  });
+};
+
 const rollover = (
   db: DatabaseAdapter,
   context: { jobId: string; workspace: string },
@@ -168,6 +195,7 @@ const rollover = (
     if (!consumed) return { skipped: true };
 
     const now = new Date();
+    await recordEndedCycle(tx, context.workspace, consumed, now);
     await closeAssessmentGovernanceCase(tx, context.workspace, consumed.id);
 
     const assignedTeamIds = await filterExistingTeamIds(

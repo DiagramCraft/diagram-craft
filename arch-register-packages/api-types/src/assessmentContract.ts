@@ -21,7 +21,7 @@ const baseAssessmentFieldSchema = z.object({
     .describe('Id of the presentation-only group this field belongs to; omitted means ungrouped')
 });
 
-const assessmentGroupSchema = namedGroupSchema;
+export const assessmentGroupSchema = namedGroupSchema;
 
 const ratingAssessmentFieldSchema = baseAssessmentFieldSchema.extend({
   type: z.literal('rating').describe('Numeric score field (1-5 by default)'),
@@ -86,7 +86,7 @@ const derivedAssessmentFieldSchema = baseAssessmentFieldSchema
     }
   });
 
-const assessmentFieldSchema = z
+export const assessmentFieldSchema = z
   .union([
     ratingAssessmentFieldSchema,
     enumAssessmentFieldSchema,
@@ -95,7 +95,7 @@ const assessmentFieldSchema = z
   ])
   .describe('Assessment field definition');
 
-const assessmentModeSchema = z
+export const assessmentModeSchema = z
   .enum(['fields', 'confirm'])
   .describe(
     'Whether entities are assessed by filling in fields, or by a single "confirmed accurate" action'

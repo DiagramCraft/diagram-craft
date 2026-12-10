@@ -384,3 +384,69 @@ describe('buildAssessmentResultsCsvData', () => {
     );
   });
 });
+
+describe('earlier cycle definitions', () => {
+  it('keeps recorded answers for an entity that has since left the live scope', () => {
+    const assessment = makeAssessment({ scope: ['schema-other'], current_occurrence: 2 });
+    const entities = [makeEntity({ id: 'e1', name: 'Alpha' })];
+    const responses = [
+      makeResponse({ entity_id: 'e1', occurrence: 1, values: { f1: 'Managed', f2: 'note' } })
+    ];
+
+    const { rows } = buildAssessmentResultsCsvData(entities, responses, assessment, [enumDef]);
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ Entity: 'Alpha', 'Auth maturity': 'Managed' });
+  });
+
+  it('uses the recorded fields and entities of the cycle, not the live definition', () => {
+    const live = makeAssessment({ fields: [], current_occurrence: 2 });
+    const recorded = {
+      ...live,
+      fields: makeAssessment().fields,
+      entity_ids: ['e1', 'e2']
+    };
+    const entities = [
+      makeEntity({ id: 'e1', name: 'Alpha' }),
+      makeEntity({ id: 'e2', name: 'Beta' })
+    ];
+    const responses = [makeResponse({ entity_id: 'e1', values: { f1: 'Defined' } })];
+
+    const { columns, rows } = buildAssessmentResultsCsvData(entities, responses, recorded, [
+      enumDef
+    ]);
+
+    expect(columns).toContain('Auth maturity');
+    expect(rows.map(r => [r['Entity'], r['Auth maturity'], r['Status']])).toEqual([
+      ['Alpha', 'Defined', 'complete'],
+      ['Beta', '', 'not_started']
+    ]);
+  });
+
+  it('keeps the completion state of a cycle when required fields change later', () => {
+    const recorded = makeAssessment();
+    const row = makeResponse({ values: { f1: 'Managed' } });
+    const relaxedLive = makeAssessment({
+      fields: [
+        { id: 'f1', label: 'Auth maturity', type: 'text', requirementLevel: 'optional' },
+        { id: 'f3', label: 'New', type: 'text', requirementLevel: 'required' }
+      ]
+    });
+
+    expect(toApiAssessmentResponse(row, recorded).status).toBe('complete');
+    expect(toApiAssessmentResponse(row, relaxedLive).status).not.toBe('complete');
+  });
+
+  it('includes an entity that left scope even when the cycle was recorded without it', () => {
+    const recorded = { ...makeAssessment({ current_occurrence: 2 }), entity_ids: ['e1'] };
+    const entities = [
+      makeEntity({ id: 'e1', name: 'Alpha' }),
+      makeEntity({ id: 'e2', name: 'Beta' })
+    ];
+    const responses = [makeResponse({ entity_id: 'e2', values: { f1: 'Managed' } })];
+
+    const { rows } = buildAssessmentResultsCsvData(entities, responses, recorded, [enumDef]);
+
+    expect(rows.map(r => r['Entity'])).toEqual(['Alpha', 'Beta']);
+  });
+});

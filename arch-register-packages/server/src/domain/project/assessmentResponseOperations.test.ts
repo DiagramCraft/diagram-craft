@@ -116,6 +116,9 @@ const makeDb = (
       assessments: {
         getAssessmentById: vi.fn(async () => assessment)
       },
+      assessmentCycles: {
+        getAssessmentCycle: vi.fn(async () => null)
+      },
       assessmentResponses: {
         getAssessmentResponse: vi.fn(async () => null),
         upsertAssessmentResponse: vi.fn(async () => ({
@@ -497,7 +500,10 @@ describe('upsertAssessmentResponse', () => {
 });
 
 describe('reading earlier assessment cycles', () => {
-  const makeReadDb = (assessment: AssessmentDbResult) =>
+  const makeReadDb = (
+    assessment: AssessmentDbResult,
+    cycle: Record<string, unknown> | null = null
+  ) =>
     ({
       project: {
         projects: {
@@ -505,6 +511,9 @@ describe('reading earlier assessment cycles', () => {
         },
         assessments: {
           getAssessmentById: vi.fn(async () => assessment)
+        },
+        assessmentCycles: {
+          getAssessmentCycle: vi.fn(async () => cycle)
         },
         assessmentResponses: {
           listAssessmentResponses: vi.fn(async (_ws: string, _id: string, occurrence: number) => [
@@ -536,6 +545,35 @@ describe('reading earlier assessment cycles', () => {
     vi.mocked(filterVisibleEntities).mockImplementation(
       ((_ctx: unknown, list: unknown[]) => list) as never
     );
+  });
+
+  it('derives status of an earlier cycle from its recorded fields, not the live ones', async () => {
+    const live = makeAssessment('open', {
+      current_occurrence: 3,
+      fields: [{ id: 'f9', label: 'New', type: 'text', requirementLevel: 'required' }]
+    });
+    const recorded = {
+      workspace: 'ws-1',
+      assessment_id: 'asmnt-1',
+      occurrence: 1,
+      mode: 'fields',
+      scope: live.scope,
+      scope_conditions: [],
+      fields: [{ id: 'f1', label: 'Old', type: 'number', requirementLevel: 'required' }],
+      groups: [],
+      entity_ids: ['entity-1'],
+      closed_at: now
+    };
+
+    const result = await listAssessmentResponses(
+      makeReadDb(live, recorded),
+      'ws-1',
+      'asmnt-1',
+      event,
+      1
+    );
+
+    expect(result).toMatchObject([{ occurrence: 1, status: 'complete' }]);
   });
 
   it('defaults to the current cycle', async () => {

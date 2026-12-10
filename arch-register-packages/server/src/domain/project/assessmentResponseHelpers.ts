@@ -1,4 +1,8 @@
-import type { AssessmentDbResult, AssessmentResponseDbResult } from './db/projectDatabase';
+import type {
+  AssessmentCycleDbResult,
+  AssessmentDbResult,
+  AssessmentResponseDbResult
+} from './db/projectDatabase';
 import type { EntityDbResult } from '../catalog/db/catalogDatabase';
 import type { WorkspaceEnumDbResult } from '../catalog/db/catalogDatabase';
 import { matchesFilterCondition } from '../catalog/dataHelpers';
@@ -10,9 +14,28 @@ import type { SchemaDbResult } from '../catalog/db/catalogDatabase';
 import { assessmentScopeHasRestrictedConditions } from './assessmentScopeAccess';
 import { computeEntityCompleteness } from '../../utils/completeness';
 
+/**
+ * The part of an assessment that defines how a cycle is answered, scoped and interpreted. The
+ * live assessment satisfies this for the current cycle; ended cycles use the recorded snapshot.
+ */
+export type AssessmentCycleDefinition = Pick<
+  AssessmentDbResult,
+  'mode' | 'scope' | 'scope_conditions' | 'fields' | 'groups'
+> & {
+  // Entities that were in scope when the cycle ended; undefined when no snapshot exists
+  entity_ids?: string[];
+};
+
+export const toCycleDefinition = (
+  assessment: AssessmentDbResult,
+  snapshot: AssessmentCycleDbResult | null | undefined,
+  occurrence: number
+): AssessmentCycleDefinition =>
+  snapshot && occurrence < assessment.current_occurrence ? snapshot : assessment;
+
 export const toApiAssessmentResponse = (
   row: AssessmentResponseDbResult,
-  assessment: AssessmentDbResult
+  assessment: AssessmentCycleDefinition
 ): AssessmentResponse => ({
   id: row.id,
   entity_id: row.entity_id,
@@ -26,7 +49,7 @@ export const toApiAssessmentResponse = (
 
 export const countCompletedEntities = (
   responses: AssessmentResponseDbResult[],
-  assessment: AssessmentDbResult
+  assessment: AssessmentCycleDefinition
 ): number =>
   responses.filter(
     r => computeAssessmentStatus(assessment.fields, r.values, assessment.mode) === 'complete'
@@ -37,7 +60,7 @@ const CSV_COLUMNS_STATIC_TAIL = ['Status'];
 
 export const isEntityInAssessmentScope = (
   entity: EntityDbResult,
-  assessment: AssessmentDbResult,
+  assessment: Pick<AssessmentDbResult, 'scope' | 'scope_conditions'>,
   options: {
     authCtx?: WorkspaceAuthorizationContext | null;
     schemas?: SchemaDbResult[];
@@ -69,7 +92,7 @@ export const isEntityInAssessmentScope = (
 export const buildAssessmentResultsCsvData = (
   entities: EntityDbResult[],
   responses: AssessmentResponseDbResult[],
-  assessment: AssessmentDbResult,
+  assessment: AssessmentCycleDefinition,
   enums: WorkspaceEnumDbResult[],
   options: {
     authCtx?: WorkspaceAuthorizationContext | null;
@@ -98,8 +121,20 @@ export const buildAssessmentResultsCsvData = (
       : undefined;
   const scopeOptions = { ...options, hasRestrictedConditions };
 
-  const rows = entities
-    .filter(entity => isEntityInAssessmentScope(entity, assessment, scopeOptions))
+  // With a recorded cycle, rows come from the entities that were in scope then plus every
+  // entity that has a recorded answer. Without one, the live scope is the best available.
+  const recordedEntityIds =
+    assessment.entity_ids === undefined
+      ? undefined
+      : new Set([...assessment.entity_ids, ...responses.map(r => r.entity_id)]);
+
+  const rows = (hasRestrictedConditions ? [] : entities)
+    .filter(entity =>
+      recordedEntityIds
+        ? recordedEntityIds.has(entity.id) || responseByEntity.has(entity.id)
+        : responseByEntity.has(entity.id) ||
+          isEntityInAssessmentScope(entity, assessment, scopeOptions)
+    )
     .sort((a, b) => a.name.localeCompare(b.name))
     .map(entity => {
       const response = responseByEntity.get(entity.id);

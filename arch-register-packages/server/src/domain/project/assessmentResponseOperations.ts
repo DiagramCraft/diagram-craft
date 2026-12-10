@@ -12,10 +12,12 @@ import { runAuthorizedOperation } from '../operation';
 import {
   toApiAssessmentResponse,
   buildAssessmentResultsCsvData,
-  isEntityInAssessmentScope
+  isEntityInAssessmentScope,
+  toCycleDefinition
 } from './assessmentResponseHelpers';
 import {
   ASSESSMENT_OCCURRENCE_CONFLICT,
+  AssessmentCycle,
   AssessmentResponse,
   UpsertAssessmentResponseRequest
 } from '@arch-register/api-types/assessmentResponseContract';
@@ -69,6 +71,20 @@ const resolveRequestedOccurrence = (assessment: AssessmentDbResult, occurrence?:
   return occurrence;
 };
 
+const resolveCycleDefinition = async (
+  db: DatabaseAdapter,
+  ws: string,
+  assessment: AssessmentDbResult,
+  occurrence: number
+) =>
+  toCycleDefinition(
+    assessment,
+    occurrence < assessment.current_occurrence
+      ? await db.project.assessmentCycles.getAssessmentCycle(ws, assessment.id, occurrence)
+      : null,
+    occurrence
+  );
+
 export const listAssessmentResponses = async (
   db: DatabaseAdapter,
   workspace: string,
@@ -86,8 +102,9 @@ export const listAssessmentResponses = async (
       const project = await getProjectOrThrow(db, ws, assessment.project_id);
       requireProjectAccess(authCtx, project.owner);
       const requestedOccurrence = resolveRequestedOccurrence(assessment, occurrence);
+      const definition = await resolveCycleDefinition(db, ws, assessment, requestedOccurrence);
       const schemas = await db.catalog.listSchemas(ws);
-      if (assessmentScopeHasRestrictedConditions(assessment, schemas, authCtx)) return [];
+      if (assessmentScopeHasRestrictedConditions(definition, schemas, authCtx)) return [];
       const [rows, visibleEntities] = await Promise.all([
         db.project.assessmentResponses.listAssessmentResponses(
           ws,
@@ -99,7 +116,45 @@ export const listAssessmentResponses = async (
       const visibleEntityIds = new Set(visibleEntities.map(entity => entity.id));
       return rows
         .filter(row => visibleEntityIds.has(row.entity_id))
-        .map(row => toApiAssessmentResponse(row, assessment));
+        .map(row => toApiAssessmentResponse(row, definition));
+    }
+  });
+};
+
+export const getAssessmentCycle = async (
+  db: DatabaseAdapter,
+  workspace: string,
+  assessmentId: string,
+  event: AuthenticatedEvent,
+  occurrence?: number
+): Promise<AssessmentCycle> => {
+  return runAuthorizedOperation({
+    db: db,
+    event: event,
+    scope: { kind: 'entity', workspace: workspace },
+    fallback: 'Failed to retrieve assessment cycle',
+    operation: async ({ ws, authCtx }) => {
+      const assessment = await getAssessmentOrThrow(db, ws, assessmentId);
+      const project = await getProjectOrThrow(db, ws, assessment.project_id);
+      requireProjectAccess(authCtx, project.owner);
+      const requestedOccurrence = resolveRequestedOccurrence(assessment, occurrence);
+      const definition = await resolveCycleDefinition(db, ws, assessment, requestedOccurrence);
+      const schemas = await db.catalog.listSchemas(ws);
+      const restricted = assessmentScopeHasRestrictedConditions(definition, schemas, authCtx);
+      let entityIds: string[] | null = null;
+      if (definition.entity_ids) {
+        const visible = new Set((await listVisibleEntities(db, ws, authCtx)).map(e => e.id));
+        entityIds = restricted ? [] : definition.entity_ids.filter(id => visible.has(id));
+      }
+      return {
+        occurrence: requestedOccurrence,
+        mode: definition.mode,
+        fields: definition.fields,
+        groups: definition.groups,
+        scope: definition.scope,
+        entity_ids: entityIds,
+        recorded: definition.entity_ids !== undefined
+      };
     }
   });
 };
@@ -252,6 +307,7 @@ export const exportAssessmentResponsesCsv = async (
       const project = await getProjectOrThrow(db, ws, assessment.project_id);
       requireProjectAccess(authCtx, project.owner);
       const requestedOccurrence = resolveRequestedOccurrence(assessment, occurrence);
+      const definition = await resolveCycleDefinition(db, ws, assessment, requestedOccurrence);
       const [allEntities, responses, enums, schemas] = await Promise.all([
         listVisibleEntities(db, ws, authCtx),
         db.project.assessmentResponses.listAssessmentResponses(
@@ -266,7 +322,7 @@ export const exportAssessmentResponsesCsv = async (
       const { columns, rows } = buildAssessmentResultsCsvData(
         allEntities,
         responses,
-        assessment,
+        definition,
         enums,
         { authCtx, schemas }
       );
