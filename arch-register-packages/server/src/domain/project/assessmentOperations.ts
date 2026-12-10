@@ -19,7 +19,6 @@ import {
 import { countCompletedEntities, isEntityInAssessmentScope } from './assessmentResponseHelpers';
 import type { AssessmentDbResult } from './db/projectDatabase';
 import type { EntityDbResult, SchemaDbResult } from '../catalog/db/catalogDatabase';
-import type { WorkspaceAuthorizationContext } from '@arch-register/permissions';
 import { listAllCatalogEntities } from '../catalog/entityLoader';
 import {
   Assessment,
@@ -142,7 +141,7 @@ const assertAssessmentType = async (
 const listVisibleAssessments = async (
   db: DatabaseAdapter,
   ws: string,
-  authCtx: WorkspaceAuthorizationContext,
+  authCtx: AuthorizationContext,
   schemas: SchemaDbResult[],
   entities: EntityDbResult[],
   include: (row: AssessmentDbResult) => boolean = () => true
@@ -207,7 +206,7 @@ export const listAssessmentsForEntity = async (
   return runAuthorizedOperation({
     db: db,
     event: event,
-    scope: { kind: 'workspace', workspace: workspace },
+    scope: { kind: 'entity', workspace: workspace },
     fallback: 'Failed to retrieve assessments for entity',
     operation: async ({ ws, authCtx }) => {
       const [entities, schemas] = await Promise.all([
