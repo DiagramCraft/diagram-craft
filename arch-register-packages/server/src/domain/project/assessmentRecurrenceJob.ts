@@ -1,5 +1,6 @@
 import type { DatabaseAdapter } from '../../db/database';
 import { enqueueOneOffJobRun } from '../jobs/jobOperations';
+import { RetryableJobError } from '../jobs/jobRetry';
 import { logAudit, extractEntityFields, computeChanges } from '../audit/db/auditLogging';
 import { getSystemUserId } from '../auth/systemUsers';
 import { computeNextOccurrenceAt } from './assessmentRecurrence';
@@ -10,6 +11,7 @@ import {
 import type { AssessmentDbResult, AssessmentDbUpdate } from './db/projectDatabase';
 
 export const ASSESSMENT_RECURRENCE_JOB_TYPE = 'assessment.recurrence';
+export const ASSESSMENT_RECURRENCE_MAX_ATTEMPTS = 4;
 export const ASSESSMENT_RECURRENCE_SYSTEM_IDENTITY = 'assessment-recurrence';
 // See domain/auth/systemUsers.ts for the registry.
 export const ASSESSMENT_RECURRENCE_SYSTEM_USER_ID = getSystemUserId('assessment-recurrence-job');
@@ -52,7 +54,8 @@ export const scheduleNextAssessmentOccurrence = async (
       workspace,
       jobType: ASSESSMENT_RECURRENCE_JOB_TYPE,
       systemIdentity: ASSESSMENT_RECURRENCE_SYSTEM_IDENTITY,
-      payload: { assessmentId: row.id }
+      payload: { assessmentId: row.id },
+      maxAttempts: ASSESSMENT_RECURRENCE_MAX_ATTEMPTS
     },
     nextOccurrenceAt
   );
@@ -88,6 +91,54 @@ export const cancelPendingAssessmentOccurrence = async (
   return updated ?? row;
 };
 
+export type AssessmentRecurrenceStatus = 'none' | 'active' | 'stalled';
+
+// An open recurring assessment is "stalled" when nothing will reopen it: no pending run, or the
+// pending run ended up failed/cancelled/missing (#4012).
+export const getAssessmentRecurrenceStatus = async (
+  tx: DatabaseAdapter,
+  row: AssessmentDbResult
+): Promise<AssessmentRecurrenceStatus> => {
+  if (row.status !== 'open' || row.recurrence.type === 'none') return 'none';
+  if (!row.pending_occurrence_job_run_id) return 'stalled';
+  const run = await tx.jobs.getRun(row.pending_occurrence_job_run_id);
+  return run?.status === 'queued' || run?.status === 'running' ? 'active' : 'stalled';
+};
+
+// Re-creates the successor run for a stalled assessment. An overdue next date runs immediately.
+export const resumeAssessmentRecurrence = async (
+  tx: DatabaseAdapter,
+  workspace: string,
+  row: AssessmentDbResult,
+  now: Date
+): Promise<AssessmentDbResult | null> => {
+  if ((await getAssessmentRecurrenceStatus(tx, row)) !== 'stalled') return null;
+
+  const nextOccurrenceAt = computeNextOccurrenceAt(row.recurrence, now);
+  const planned =
+    row.next_occurrence_at && row.next_occurrence_at.getTime() < nextOccurrenceAt.getTime()
+      ? new Date(Math.max(row.next_occurrence_at.getTime(), now.getTime()))
+      : nextOccurrenceAt;
+  const run = await enqueueOneOffJobRun(
+    tx,
+    {
+      workspace,
+      jobType: ASSESSMENT_RECURRENCE_JOB_TYPE,
+      systemIdentity: ASSESSMENT_RECURRENCE_SYSTEM_IDENTITY,
+      payload: { assessmentId: row.id },
+      maxAttempts: ASSESSMENT_RECURRENCE_MAX_ATTEMPTS
+    },
+    planned
+  );
+  const updated = await tx.project.assessments.updateAssessment(
+    workspace,
+    row.project_id,
+    row.id,
+    toUpdateInput(row, { pending_occurrence_job_run_id: run.id, next_occurrence_at: planned })
+  );
+  return updated ?? row;
+};
+
 const isAssessmentRecurrencePayload = (
   value: Record<string, unknown>
 ): value is { assessmentId: string } => typeof value['assessmentId'] === 'string';
@@ -105,7 +156,21 @@ export const createAssessmentRecurrenceJobHandler =
     }
     const { assessmentId } = context.payload;
 
-    return db.core.transaction(async tx => {
+    try {
+      return await rollover(db, context, assessmentId);
+    } catch (error) {
+      throw error instanceof RetryableJobError
+        ? error
+        : new RetryableJobError(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+const rollover = (
+  db: DatabaseAdapter,
+  context: { jobId: string; workspace: string },
+  assessmentId: string
+) =>
+  db.core.transaction(async tx => {
       const row = await tx.project.assessments.getAssessmentById(context.workspace, assessmentId);
       if (row?.status !== 'open' || row.recurrence.type === 'none') {
         return { skipped: true };
@@ -165,4 +230,3 @@ export const createAssessmentRecurrenceJobHandler =
         nextOccurrenceAt: scheduled.next_occurrence_at?.toISOString() ?? null
       };
     });
-  };
