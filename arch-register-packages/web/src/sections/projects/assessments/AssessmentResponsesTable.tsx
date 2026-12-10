@@ -58,11 +58,14 @@ const STATUS_FILTERS: { key: AssessmentStatusFilter; label: string }[] = [
 export const AssessmentResponsesTable = ({
   assessment,
   entities,
-  overview
+  overview,
+  readOnly = false
 }: {
   assessment: Assessment;
   entities: EntitySummary[];
   overview: AssessmentOverview;
+  // Set while an earlier cycle is shown: its responses can be inspected but not changed
+  readOnly?: boolean;
 }) => {
   const { workspaceSlug, schemas, enums, permissions } = useWorkspaceContext();
   const upsertResponse = useUpsertAssessmentResponse(
@@ -92,7 +95,7 @@ export const AssessmentResponsesTable = ({
   const { sorted, sort, toggleSort } = useTableSort(filtered, comparators);
 
   const columns = useMemo((): DataTableColumn<EntitySummary>[] => {
-    const isOpen = assessment.status === 'open';
+    const isOpen = assessment.status === 'open' && !readOnly;
     return [
       {
         id: '_name',
@@ -221,7 +224,7 @@ export const AssessmentResponsesTable = ({
         }
       }
     ];
-  }, [assessment, overview, schemas, permissions.canViewAudit, upsertResponse]);
+  }, [assessment, overview, schemas, permissions.canViewAudit, upsertResponse, readOnly]);
 
   const renderToolbar = (chooser: ReactNode) => (
     <div className={styles.toolbar}>

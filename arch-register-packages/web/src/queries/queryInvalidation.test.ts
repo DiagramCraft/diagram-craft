@@ -440,6 +440,7 @@ describe('optimistic cache helpers', () => {
       {
         id: 'response-1',
         entity_id: 'entity-1',
+        occurrence: 1,
         values: {},
         status: 'not_started' as const,
         updated_at: '2026-08-11T00:00:00.000Z',
@@ -457,7 +458,8 @@ describe('optimistic cache helpers', () => {
       'fields',
       { id: 'user-1', display_name: 'User One' },
       'entity-1',
-      { rating: 5 }
+      { rating: 5 },
+      1
     );
     expect(queryClient.getQueryData(key)).toMatchObject([
       {

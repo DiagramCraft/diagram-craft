@@ -26,7 +26,8 @@ export const assessmentResponseORPCRouter = assessmentResponseRouter.router({
         context.db,
         input.params.workspace,
         input.params.assessmentId,
-        context.event
+        context.event,
+        input.query?.occurrence
       );
     }),
     upsert: assessmentResponseRouter.assessmentResponses.upsert.handler(
@@ -47,7 +48,8 @@ export const assessmentResponseORPCRouter = assessmentResponseRouter.router({
           context.db,
           input.params.workspace,
           input.params.assessmentId,
-          context.event
+          context.event,
+          input.query?.occurrence
         );
       }
     )

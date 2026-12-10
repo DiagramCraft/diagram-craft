@@ -17,6 +17,7 @@ const assessmentResponseStatusSchema = z
 const assessmentResponseSchema = z.object({
   id: z.string().describe('Response identifier'),
   entity_id: z.string().describe('Entity this response belongs to'),
+  occurrence: z.number().int().min(1).describe('Assessment cycle this response was recorded in'),
   values: z
     .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
     .describe('Recorded field values, keyed by assessment field id'),
@@ -28,6 +29,17 @@ const assessmentResponseSchema = z.object({
     .nullable()
     .describe('Display name of the user who last updated this response')
 });
+
+const occurrenceQuerySchema = z
+  .object({
+    occurrence: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .optional()
+      .describe('Assessment cycle to read. Defaults to the current cycle.')
+  })
+  .optional();
 
 export const ASSESSMENT_OCCURRENCE_CONFLICT = 'assessment_occurrence_conflict';
 
@@ -63,10 +75,11 @@ export const assessmentResponseContract = oc.tag('Assessments').router({
         path: '/{workspace}/assessments/{assessmentId}/responses',
         inputStructure: 'detailed',
         summary: 'List assessment responses',
-        description: 'Retrieves all recorded responses for the assessment, one per entity.',
+        description:
+          'Retrieves the recorded responses for one cycle of the assessment, one per entity. Defaults to the current cycle.',
         tags: ['Assessments']
       })
-      .input(z.object({ params: wsAndAssessmentId }))
+      .input(z.object({ params: wsAndAssessmentId, query: occurrenceQuerySchema }))
       .output(z.array(assessmentResponseSchema)),
     upsert: oc
       .route({
@@ -94,10 +107,10 @@ export const assessmentResponseContract = oc.tag('Assessments').router({
         outputStructure: 'detailed',
         summary: 'Export assessment results to CSV',
         description:
-          'Exports the full results table for the assessment to a CSV file: one row per in-scope entity, one column per assessment field, plus standard entity columns.',
+          'Exports the full results table for one cycle of the assessment (default: current) to a CSV file: one row per in-scope entity, one column per assessment field, plus standard entity columns.',
         tags: ['Assessments']
       })
-      .input(z.object({ params: wsAndAssessmentId }))
+      .input(z.object({ params: wsAndAssessmentId, query: occurrenceQuerySchema }))
       .output(
         z.object({
           headers: z

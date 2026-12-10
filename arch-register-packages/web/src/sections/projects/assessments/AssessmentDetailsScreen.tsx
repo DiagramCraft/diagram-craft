@@ -5,6 +5,7 @@ import { TbEdit, TbTrash, TbDownload } from 'react-icons/tb';
 import { Button } from '@diagram-craft/app-components/Button';
 import { DeleteConfirmationDialog } from '@diagram-craft/app-components/DeleteConfirmationDialog';
 import { Tabs } from '@diagram-craft/app-components/Tabs';
+import { Select } from '@diagram-craft/app-components/Select';
 import type { ProjectDetail as ProjectDetailData } from '@arch-register/api-types/projectCrudContract';
 import type {
   Assessment,
@@ -80,7 +81,24 @@ export const AssessmentDetailsScreen = ({
     [scopeQueries]
   );
 
-  const { data: responses = [] } = useAssessmentResponses(workspaceSlug, assessmentId);
+  // undefined = the current cycle; a stale or out-of-range pick falls back to current
+  const [selectedCycle, setSelectedCycle] = useState<{
+    assessmentId: string;
+    occurrence: number;
+  }>();
+  const currentOccurrence = assessment?.current_occurrence ?? 1;
+  const historicalOccurrence =
+    selectedCycle?.assessmentId === assessmentId && selectedCycle.occurrence < currentOccurrence
+      ? selectedCycle.occurrence
+      : undefined;
+  const isHistorical = historicalOccurrence !== undefined;
+  const viewedOccurrence = historicalOccurrence ?? currentOccurrence;
+
+  const { data: responses = [] } = useAssessmentResponses(
+    workspaceSlug,
+    assessmentId,
+    historicalOccurrence
+  );
   const [tab, setTab] = useState<'details' | 'summary' | 'discussion'>(initialTab ?? 'details');
 
   const overview = useMemo(
@@ -97,10 +115,15 @@ export const AssessmentDetailsScreen = ({
 
   const handleExport = async () => {
     try {
-      const blob = await exportAssessmentResponsesToCSV(workspaceSlug, assessmentId);
+      const blob = await exportAssessmentResponsesToCSV(
+        workspaceSlug,
+        assessmentId,
+        historicalOccurrence
+      );
+      const cycleSuffix = currentOccurrence > 1 ? `-cycle-${viewedOccurrence}` : '';
       downloadBlob(
         blob,
-        `${assessment?.name ?? 'assessment'}-results-${new Date().toISOString().split('T')[0]}.csv`
+        `${assessment?.name ?? 'assessment'}-results${cycleSuffix}-${new Date().toISOString().split('T')[0]}.csv`
       );
     } catch (error) {
       console.error('Export failed:', error);
@@ -178,6 +201,25 @@ export const AssessmentDetailsScreen = ({
         }
         meta={
           <div className={styles.metaGroup}>
+            {currentOccurrence > 1 && (
+              <Select.Root
+                aria-label="Assessment cycle"
+                value={String(viewedOccurrence)}
+                onChange={v =>
+                  setSelectedCycle(
+                    v === undefined ? undefined : { assessmentId, occurrence: Number(v) }
+                  )
+                }
+              >
+                {Array.from({ length: currentOccurrence }, (_, i) => currentOccurrence - i).map(
+                  n => (
+                    <Select.Item key={n} value={String(n)}>
+                      {n === currentOccurrence ? `Cycle ${n} (current)` : `Cycle ${n}`}
+                    </Select.Item>
+                  )
+                )}
+              </Select.Root>
+            )}
             {assessors.length > 0 && (
               <div className={styles.assessors}>
                 {assessors.map(a => (
@@ -211,10 +253,16 @@ export const AssessmentDetailsScreen = ({
               <Tabs.Trigger value="discussion">Discussion</Tabs.Trigger>
             </Tabs.List>
             <Tabs.Content value="details">
+              {isHistorical && (
+                <div className={styles.historicalNotice}>
+                  Viewing responses from cycle {viewedOccurrence}. Earlier cycles are read-only.
+                </div>
+              )}
               <AssessmentResponsesTable
                 assessment={assessment}
                 entities={entities}
                 overview={overview}
+                readOnly={isHistorical}
               />
             </Tabs.Content>
             <Tabs.Content value="summary">
