@@ -32,6 +32,7 @@ import { AssessmentEditorDialog } from './AssessmentEditorDialog';
 import { AssessmentResponsesTable } from './AssessmentResponsesTable';
 import { AssessmentSummaryTab } from './AssessmentSummaryTab';
 import { EmptyState } from '../../../components/EmptyState';
+import { getErrorMessage } from '../../../lib/http';
 import styles from './AssessmentDetailsScreen.module.css';
 
 import { deriveAssessmentOverview } from './assessmentDetailsViewModel';
@@ -67,6 +68,7 @@ export const AssessmentDetailsScreen = ({
   const deleteMutation = useDeleteAssessment(workspaceSlug, projectId);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
 
   const scopeQueries = useEntitiesBySchema(
     workspaceSlug,
@@ -251,20 +253,28 @@ export const AssessmentDetailsScreen = ({
         title="Delete assessment?"
         message={
           <>
-            <b>{assessment.name}</b> will be permanently deleted
-            {assessment.response_count > 0
-              ? `, along with ${assessment.response_count} recorded response${assessment.response_count !== 1 ? 's' : ''}.`
-              : '.'}
+            <b>{assessment.name}</b> will be permanently deleted.
           </>
         }
-        detail="This can't be undone."
+        detail={
+          deleteError ||
+          "This can't be undone. Assessments with recorded responses can't be deleted."
+        }
         confirmLabel="Delete assessment"
         onConfirm={() => {
-          deleteMutation.mutate(assessment.id);
-          setDeleting(false);
-          onBack();
+          setDeleteError('');
+          deleteMutation.mutate(assessment.id, {
+            onSuccess: () => {
+              setDeleting(false);
+              onBack();
+            },
+            onError: err => setDeleteError(getErrorMessage(err, 'Could not delete assessment'))
+          });
         }}
-        onCancel={() => setDeleting(false)}
+        onCancel={() => {
+          setDeleting(false);
+          setDeleteError('');
+        }}
       />
     </>
   );
