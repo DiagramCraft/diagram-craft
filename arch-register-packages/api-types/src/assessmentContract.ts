@@ -279,6 +279,22 @@ export const assessmentContract = oc.tag('Assessments').router({
       })
       .input(z.object({ params: ws }))
       .output(z.array(assessmentSchema)),
+    listForEntity: oc
+      .route({
+        method: 'GET',
+        path: '/{workspace}/entities/{entityId}/assessments',
+        inputStructure: 'detailed',
+        summary: 'List assessments applicable to an entity',
+        description:
+          'Retrieves open and closed assessments whose scope, including scope conditions, includes the entity. Uses the same eligibility rules as recording responses.',
+        tags: ['Assessments']
+      })
+      .input(
+        z.object({
+          params: ws.extend({ entityId: z.string().describe('Entity identifier') })
+        })
+      )
+      .output(z.array(assessmentSchema)),
     get: oc
       .route({
         method: 'GET',

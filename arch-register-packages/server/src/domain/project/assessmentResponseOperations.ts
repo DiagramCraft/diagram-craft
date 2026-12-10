@@ -6,7 +6,8 @@ import { httpAssert } from '../../utils/httpAssert';
 import { runAuthorizedOperation } from '../operation';
 import {
   toApiAssessmentResponse,
-  buildAssessmentResultsCsvData
+  buildAssessmentResultsCsvData,
+  isEntityInAssessmentScope
 } from './assessmentResponseHelpers';
 import {
   AssessmentResponse,
@@ -98,6 +99,14 @@ export const upsertAssessmentResponse = async (
           message: error instanceof Error ? error.message : String(error)
         });
       }
+      const entity = await db.catalog.getEntityById(ws, entityId);
+      httpAssert.present(entity, { status: 404, message: `Entity '${entityId}' not found` });
+      const schemas = await db.catalog.listSchemas(ws);
+      httpAssert.true(isEntityInAssessmentScope(entity, assessment, { authCtx, schemas }), {
+        status: 400,
+        message: `Entity '${entityId}' is not in the scope of this assessment`
+      });
+
       const existing = await db.project.assessmentResponses.getAssessmentResponse(
         ws,
         assessmentId,

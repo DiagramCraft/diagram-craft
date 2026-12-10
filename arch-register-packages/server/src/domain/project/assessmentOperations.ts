@@ -16,7 +16,8 @@ import {
 } from './assessmentHelpers';
 import { countCompletedEntities, isEntityInAssessmentScope } from './assessmentResponseHelpers';
 import type { AssessmentDbResult } from './db/projectDatabase';
-import type { EntityDbResult } from '../catalog/db/catalogDatabase';
+import type { EntityDbResult, SchemaDbResult } from '../catalog/db/catalogDatabase';
+import type { WorkspaceAuthorizationContext } from '@arch-register/permissions';
 import { listAllCatalogEntities } from '../catalog/entityLoader';
 import {
   Assessment,
@@ -130,6 +131,38 @@ const assertAssessmentType = async (
   });
 };
 
+const listVisibleAssessments = async (
+  db: DatabaseAdapter,
+  ws: string,
+  authCtx: WorkspaceAuthorizationContext,
+  schemas: SchemaDbResult[],
+  entities: EntityDbResult[],
+  include: (row: AssessmentDbResult) => boolean = () => true
+): Promise<Assessment[]> => {
+  const [rows, projects] = await Promise.all([
+    db.project.assessments.listAssessments(ws),
+    db.project.projects.listProjects(ws)
+  ]);
+  const visibleProjects = new Map(
+    projects
+      .filter(project => canAccessProject(authCtx, project.owner))
+      .map(project => [project.id, project])
+  );
+  return await Promise.all(
+    rows
+      .filter(row => visibleProjects.has(row.project_id) && include(row))
+      .map(async row =>
+        toApiAssessment(
+          row,
+          await getAssessmentStats(db, ws, row, authCtx, schemas, entities),
+          row.project_id,
+          authCtx,
+          schemas
+        )
+      )
+  );
+};
+
 export const listAssessments = async (
   db: DatabaseAdapter,
   workspace: string,
@@ -144,29 +177,46 @@ export const listAssessments = async (
       unique: 'An assessment with that name already exists in this project'
     },
     operation: async ({ ws, authCtx }) => {
-      const [rows, projects, entities, schemas] = await Promise.all([
-        db.project.assessments.listAssessments(ws),
-        db.project.projects.listProjects(ws),
+      const [entities, schemas] = await Promise.all([
         listAllCatalogEntities(db, ws),
         db.catalog.listSchemas(ws)
       ]);
-      const visibleProjects = new Map(
-        projects
-          .filter(project => canAccessProject(authCtx, project.owner))
-          .map(project => [project.id, project])
-      );
-      return await Promise.all(
-        rows
-          .filter(row => visibleProjects.has(row.project_id))
-          .map(async row =>
-            toApiAssessment(
-              row,
-              await getAssessmentStats(db, ws, row, authCtx, schemas, entities),
-              row.project_id,
-              authCtx,
-              schemas
-            )
-          )
+      return listVisibleAssessments(db, ws, authCtx, schemas, entities);
+    }
+  });
+};
+
+/**
+ * Open and closed assessments whose scope (schemas and conditions) includes the entity.
+ * Uses the same eligibility rule as the response upsert and the assessment grid.
+ */
+export const listAssessmentsForEntity = async (
+  db: DatabaseAdapter,
+  workspace: string,
+  entityId: string,
+  event: AuthenticatedEvent
+): Promise<Assessment[]> => {
+  return runAuthorizedOperation({
+    db: db,
+    event: event,
+    scope: { kind: 'workspace', workspace: workspace },
+    fallback: 'Failed to retrieve assessments for entity',
+    operation: async ({ ws, authCtx }) => {
+      const [entities, schemas] = await Promise.all([
+        listAllCatalogEntities(db, ws),
+        db.catalog.listSchemas(ws)
+      ]);
+      const entity = entities.find(candidate => candidate.id === entityId);
+      httpAssert.present(entity, { status: 404, message: `Entity '${entityId}' not found` });
+      return listVisibleAssessments(
+        db,
+        ws,
+        authCtx,
+        schemas,
+        entities,
+        row =>
+          (row.status === 'open' || row.status === 'closed') &&
+          isEntityInAssessmentScope(entity, row, { authCtx, schemas })
       );
     }
   });

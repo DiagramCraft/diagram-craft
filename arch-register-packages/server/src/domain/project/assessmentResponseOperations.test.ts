@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { DatabaseAdapter } from '../../db/database';
 import type { AuthenticatedEvent } from '../../middleware/auth';
 import type { AssessmentDbResult } from './db/projectDatabase';
+import type { EntityDbResult } from '../catalog/db/catalogDatabase';
 import { listAssessmentResponses, upsertAssessmentResponse } from './assessmentResponseOperations';
 import { logAudit } from '../audit/db/auditLogging';
 
@@ -61,7 +62,23 @@ const makeAssessment = (
 
 const event = { context: { user: { id: 'user-1' } } } as unknown as AuthenticatedEvent;
 
-const makeDb = (assessment: AssessmentDbResult): DatabaseAdapter =>
+const makeEntity = (overrides: Partial<EntityDbResult> = {}): EntityDbResult =>
+  ({
+    id: 'entity-1',
+    workspace: 'ws-1',
+    schema_id: 'schema-service',
+    owner: 'owner-1',
+    lifecycle: null,
+    tags: [],
+    data: {},
+    completeness: 0,
+    ...overrides
+  }) as unknown as EntityDbResult;
+
+const makeDb = (
+  assessment: AssessmentDbResult,
+  entity: EntityDbResult | null = makeEntity()
+): DatabaseAdapter =>
   ({
     project: {
       projects: {
@@ -86,6 +103,8 @@ const makeDb = (assessment: AssessmentDbResult): DatabaseAdapter =>
       }
     },
     catalog: {
+      getEntityById: vi.fn(async () => entity),
+      listSchemas: vi.fn(async () => []),
       touchEntityAttestation: vi.fn(async () => {})
     }
   }) as unknown as DatabaseAdapter;
@@ -103,6 +122,65 @@ describe('upsertAssessmentResponse', () => {
       expect(db.project.assessmentResponses.upsertAssessmentResponse).not.toHaveBeenCalled();
     }
   );
+
+  describe('scope enforcement', () => {
+    const conditioned = { scope_conditions: [{ fieldId: '_owner', op: 'equals', value: 'owner-2' }] };
+
+    it('rejects an accessible entity of the right schema that fails a scope condition', async () => {
+      const db = makeDb(makeAssessment('open', conditioned as Partial<AssessmentDbResult>));
+
+      await expect(
+        upsertAssessmentResponse(db, 'ws-1', 'asmnt-1', 'entity-1', { values: { f1: 5 } }, event)
+      ).rejects.toMatchObject({ status: 400 });
+
+      expect(db.project.assessmentResponses.upsertAssessmentResponse).not.toHaveBeenCalled();
+      expect(logAudit).not.toHaveBeenCalled();
+    });
+
+    it('does not record an attestation when a confirm fails a scope condition', async () => {
+      const db = makeDb(
+        makeAssessment('open', {
+          ...conditioned,
+          mode: 'confirm',
+          fields: []
+        } as Partial<AssessmentDbResult>)
+      );
+
+      await expect(
+        upsertAssessmentResponse(db, 'ws-1', 'asmnt-1', 'entity-1', { values: {} }, event)
+      ).rejects.toMatchObject({ status: 400 });
+
+      expect(db.catalog.touchEntityAttestation).not.toHaveBeenCalled();
+    });
+
+    it('accepts an entity that satisfies the scope condition', async () => {
+      const db = makeDb(
+        makeAssessment('open', {
+          scope_conditions: [{ fieldId: '_owner', op: 'equals', value: 'owner-1' }]
+        } as Partial<AssessmentDbResult>)
+      );
+
+      await upsertAssessmentResponse(db, 'ws-1', 'asmnt-1', 'entity-1', { values: { f1: 5 } }, event);
+
+      expect(db.project.assessmentResponses.upsertAssessmentResponse).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects an entity of a schema outside the assessment scope', async () => {
+      const db = makeDb(makeAssessment('open'), makeEntity({ schema_id: 'schema-other' }));
+
+      await expect(
+        upsertAssessmentResponse(db, 'ws-1', 'asmnt-1', 'entity-1', { values: { f1: 5 } }, event)
+      ).rejects.toMatchObject({ status: 400 });
+    });
+
+    it('rejects an unknown entity with a 404', async () => {
+      const db = makeDb(makeAssessment('open'), null);
+
+      await expect(
+        upsertAssessmentResponse(db, 'ws-1', 'asmnt-1', 'entity-1', { values: { f1: 5 } }, event)
+      ).rejects.toMatchObject({ status: 404 });
+    });
+  });
 
   it('succeeds when the assessment is open', async () => {
     const db = makeDb(makeAssessment('open'));

@@ -12,6 +12,8 @@ export const assessmentKeys = {
   all: ['assessments'] as const,
   lists: () => [...assessmentKeys.all, 'list'] as const,
   list: (workspaceId: string) => [...assessmentKeys.lists(), workspaceId] as const,
+  forEntity: (workspaceId: string, entityId: string) =>
+    [...assessmentKeys.all, 'for-entity', workspaceId, entityId] as const,
   details: () => [...assessmentKeys.all, 'detail'] as const,
   detail: (workspaceId: string, assessmentId: string) =>
     [...assessmentKeys.details(), workspaceId, assessmentId] as const
@@ -31,6 +33,14 @@ export const assessmentsQuery = (workspaceId: string, enabled = true) =>
     enabled: enabled && !!workspaceId
   });
 
+export const entityAssessmentsQuery = (workspaceId: string, entityId: string) =>
+  queryOptions({
+    queryKey: assessmentKeys.forEntity(workspaceId, entityId),
+    queryFn: () =>
+      orpcClient.assessments.listForEntity({ params: { workspace: workspaceId, entityId } }),
+    enabled: !!workspaceId && !!entityId
+  });
+
 export const assessmentResponsesQuery = (workspaceId: string, assessmentId: string) =>
   queryOptions({
     queryKey: assessmentResponseKeys.list(workspaceId, assessmentId),
@@ -48,6 +58,7 @@ export const invalidateAssessmentQueries = async (
 ) => {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: assessmentKeys.list(workspaceId) }),
+    queryClient.invalidateQueries({ queryKey: [...assessmentKeys.all, 'for-entity', workspaceId] }),
     ...(assessmentId
       ? [
           queryClient.invalidateQueries({
