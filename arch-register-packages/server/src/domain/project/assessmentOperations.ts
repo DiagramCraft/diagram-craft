@@ -1,7 +1,9 @@
 import type { DatabaseAdapter } from '../../db/database';
 import type { AuthenticatedEvent } from '../../middleware/auth';
+import type { AuthorizationContext } from '@arch-register/permissions';
 import {
   canAccessProject,
+  filterVisibleEntities,
   requireProjectAccess,
   requireProjectAction
 } from '../auth/authorization';
@@ -16,7 +18,7 @@ import {
 } from './assessmentHelpers';
 import { countCompletedEntities, isEntityInAssessmentScope } from './assessmentResponseHelpers';
 import type { AssessmentDbResult } from './db/projectDatabase';
-import type { EntityDbResult } from '../catalog/db/catalogDatabase';
+import type { EntityDbResult, SchemaDbResult } from '../catalog/db/catalogDatabase';
 import { listAllCatalogEntities } from '../catalog/entityLoader';
 import {
   Assessment,
@@ -86,7 +88,7 @@ const getAssessmentStats = async (
   db: DatabaseAdapter,
   ws: string,
   row: AssessmentDbResult,
-  authCtx: Parameters<typeof assessmentScopeHasRestrictedConditions>[2],
+  authCtx: AuthorizationContext,
   schemas: Awaited<ReturnType<DatabaseAdapter['catalog']['listSchemas']>>,
   entities?: EntityDbResult[]
 ) => {
@@ -96,16 +98,21 @@ const getAssessmentStats = async (
     getTeamAcknowledgeStatus(db, ws, row)
   ]);
   const hasRestrictedConditions = assessmentScopeHasRestrictedConditions(row, schemas, authCtx);
+  const visibleEntities = filterVisibleEntities(authCtx, scopedEntities);
+  const visibleEntityIds = new Set(visibleEntities.map(entity => entity.id));
+  const visibleResponses = responses.filter(response => visibleEntityIds.has(response.entity_id));
   const scopedEntityIds = new Set(
-    scopedEntities
+    visibleEntities
       .filter(entity =>
         isEntityInAssessmentScope(entity, row, { authCtx, schemas, hasRestrictedConditions })
       )
       .map(entity => entity.id)
   );
-  const scopedResponses = responses.filter(response => scopedEntityIds.has(response.entity_id));
+  const scopedResponses = visibleResponses.filter(response =>
+    scopedEntityIds.has(response.entity_id)
+  );
   return {
-    response_count: hasRestrictedConditions ? 0 : responses.length,
+    response_count: hasRestrictedConditions ? 0 : visibleResponses.length,
     completed_entity_count: countCompletedEntities(scopedResponses, row),
     team_acknowledge_status
   };
@@ -130,6 +137,38 @@ const assertAssessmentType = async (
   });
 };
 
+const listVisibleAssessments = async (
+  db: DatabaseAdapter,
+  ws: string,
+  authCtx: AuthorizationContext,
+  schemas: SchemaDbResult[],
+  entities: EntityDbResult[],
+  include: (row: AssessmentDbResult) => boolean = () => true
+): Promise<Assessment[]> => {
+  const [rows, projects] = await Promise.all([
+    db.project.assessments.listAssessments(ws),
+    db.project.projects.listProjects(ws)
+  ]);
+  const visibleProjects = new Map(
+    projects
+      .filter(project => canAccessProject(authCtx, project.owner))
+      .map(project => [project.id, project])
+  );
+  return await Promise.all(
+    rows
+      .filter(row => visibleProjects.has(row.project_id) && include(row))
+      .map(async row =>
+        toApiAssessment(
+          row,
+          await getAssessmentStats(db, ws, row, authCtx, schemas, entities),
+          row.project_id,
+          authCtx,
+          schemas
+        )
+      )
+  );
+};
+
 export const listAssessments = async (
   db: DatabaseAdapter,
   workspace: string,
@@ -138,35 +177,54 @@ export const listAssessments = async (
   return runAuthorizedOperation({
     db: db,
     event: event,
-    scope: { kind: 'workspace', workspace: workspace },
+    scope: { kind: 'entity', workspace: workspace },
     fallback: 'Failed to retrieve assessments',
     dbErrorMessages: {
       unique: 'An assessment with that name already exists in this project'
     },
     operation: async ({ ws, authCtx }) => {
-      const [rows, projects, entities, schemas] = await Promise.all([
-        db.project.assessments.listAssessments(ws),
-        db.project.projects.listProjects(ws),
+      const [entities, schemas] = await Promise.all([
         listAllCatalogEntities(db, ws),
         db.catalog.listSchemas(ws)
       ]);
-      const visibleProjects = new Map(
-        projects
-          .filter(project => canAccessProject(authCtx, project.owner))
-          .map(project => [project.id, project])
+      return listVisibleAssessments(db, ws, authCtx, schemas, entities);
+    }
+  });
+};
+
+/**
+ * Open and closed assessments whose scope (schemas and conditions) includes the entity.
+ * Uses the same eligibility rule as the response upsert and the assessment grid.
+ */
+export const listAssessmentsForEntity = async (
+  db: DatabaseAdapter,
+  workspace: string,
+  entityId: string,
+  event: AuthenticatedEvent
+): Promise<Assessment[]> => {
+  return runAuthorizedOperation({
+    db: db,
+    event: event,
+    scope: { kind: 'entity', workspace: workspace },
+    fallback: 'Failed to retrieve assessments for entity',
+    operation: async ({ ws, authCtx }) => {
+      const [entities, schemas] = await Promise.all([
+        listAllCatalogEntities(db, ws),
+        db.catalog.listSchemas(ws)
+      ]);
+      const entity = filterVisibleEntities(authCtx, entities).find(
+        candidate => candidate.id === entityId
       );
-      return await Promise.all(
-        rows
-          .filter(row => visibleProjects.has(row.project_id))
-          .map(async row =>
-            toApiAssessment(
-              row,
-              await getAssessmentStats(db, ws, row, authCtx, schemas, entities),
-              row.project_id,
-              authCtx,
-              schemas
-            )
-          )
+      httpAssert.present(entity, { status: 404, message: `Entity '${entityId}' not found` });
+      return listVisibleAssessments(
+        db,
+        ws,
+        authCtx,
+        schemas,
+        entities,
+        row =>
+          (row.status === 'open' || row.status === 'closed') &&
+          isEntityInAssessmentScope(entity, row, { authCtx, schemas })
       );
     }
   });
@@ -181,7 +239,7 @@ export const getAssessment = async (
   return runAuthorizedOperation({
     db: db,
     event: event,
-    scope: { kind: 'workspace', workspace: workspace },
+    scope: { kind: 'entity', workspace: workspace },
     fallback: 'Failed to retrieve assessment',
     dbErrorMessages: {
       unique: 'An assessment with that name already exists in this project'
@@ -268,7 +326,7 @@ export const updateAssessment = async (
   return runAuthorizedOperation({
     db: db,
     event: event,
-    scope: { kind: 'workspace', workspace: workspace },
+    scope: { kind: 'entity', workspace: workspace },
     fallback: 'Failed to update assessment',
     dbErrorMessages: {
       unique: 'An assessment with that name already exists in this project'
@@ -385,7 +443,7 @@ export const updateAssessmentStatus = async (
   return runAuthorizedOperation({
     db: db,
     event: event,
-    scope: { kind: 'workspace', workspace: workspace },
+    scope: { kind: 'entity', workspace: workspace },
     fallback: 'Failed to update assessment status',
     dbErrorMessages: {
       unique: 'An assessment with that name already exists in this project'

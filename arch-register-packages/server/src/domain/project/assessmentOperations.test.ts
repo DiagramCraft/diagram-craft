@@ -7,14 +7,18 @@ import {
   createAssessmentGovernanceRegistry,
   getAssessment,
   listAssessments,
+  listAssessmentsForEntity,
   updateAssessmentStatus
 } from './assessmentOperations';
 import type { GovernanceCaseDbResult } from '../governance/db/governanceDatabase';
 import { listAllCatalogEntities } from '../catalog/entityLoader';
+import { filterVisibleEntities } from '../auth/authorization';
 
 vi.mock('../auth/authorization', () => ({
   buildApiAuthCtx: vi.fn(async () => ({ userId: 'user-1' })),
+  buildApiEntityAuthCtx: vi.fn(async () => ({ userId: 'user-1' })),
   canAccessProject: vi.fn((_context, owner) => owner === 'allowed'),
+  filterVisibleEntities: vi.fn((_context, entities) => entities),
   requireProjectAccess: vi.fn(),
   requireProjectAction: vi.fn()
 }));
@@ -107,6 +111,71 @@ describe('listAssessments', () => {
       id: 'visible-assessment',
       project_id: 'project-visible'
     });
+  });
+});
+
+describe('listAssessmentsForEntity', () => {
+  const entity = {
+    id: 'entity-1',
+    schema_id: 'schema-service',
+    owner: 'owner-1',
+    lifecycle: null,
+    tags: [],
+    data: {},
+    completeness: 0
+  };
+
+  const run = async (rows: AssessmentDbResult[], entityId = 'entity-1') => {
+    vi.mocked(listAllCatalogEntities).mockResolvedValueOnce([entity] as never);
+    const db = {
+      project: {
+        assessments: { listAssessments: vi.fn(async () => rows) },
+        projects: {
+          listProjects: vi.fn(async () => [{ id: 'project-1', name: 'P', owner: 'allowed' }])
+        },
+        assessmentResponses: { listAssessmentResponses: vi.fn(async () => []) }
+      },
+      catalog: { listSchemas: vi.fn(async () => []) }
+    } as unknown as DatabaseAdapter;
+    return listAssessmentsForEntity(db, 'ws-1', entityId, event);
+  };
+
+  const scoped = (id: string, overrides: Partial<AssessmentDbResult> = {}) => ({
+    ...assessment(id, 'project-1'),
+    scope: ['schema-service'],
+    ...overrides
+  });
+
+  it('excludes an assessment of the right schema whose scope condition the entity fails', async () => {
+    const result = await run([
+      scoped('matching'),
+      scoped('wrong-owner', {
+        scope_conditions: [{ fieldId: '_owner', op: 'equals', value: 'owner-2' }]
+      } as Partial<AssessmentDbResult>)
+    ]);
+
+    expect(result.map(a => a.id)).toEqual(['matching']);
+  });
+
+  it('excludes other schemas and draft/archived assessments', async () => {
+    const result = await run([
+      scoped('other-schema', { scope: ['schema-other'] }),
+      scoped('draft', { status: 'draft' }),
+      scoped('archived', { status: 'archived' }),
+      scoped('closed', { status: 'closed' })
+    ]);
+
+    expect(result.map(a => a.id)).toEqual(['closed']);
+  });
+
+  it('rejects an unknown entity with a 404', async () => {
+    await expect(run([scoped('a')], 'missing')).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('rejects an entity the caller cannot view with a 404', async () => {
+    vi.mocked(filterVisibleEntities).mockReturnValueOnce([]);
+
+    await expect(run([scoped('a')])).rejects.toMatchObject({ status: 404 });
   });
 });
 
@@ -382,5 +451,51 @@ describe('getAssessment team_acknowledge_status', () => {
     expect(result.scope_conditions).toEqual([]);
     expect(result.response_count).toBe(0);
     expect(result.completed_entity_count).toBe(0);
+  });
+
+  it('only counts responses for entities the caller can view', async () => {
+    const row = assessment('assessment-1', project.id);
+    const response = (id: string, entityId: string) => ({
+      id,
+      workspace: 'ws-1',
+      assessment_id: row.id,
+      entity_id: entityId,
+      occurrence: 1,
+      values: {},
+      created_at: now,
+      updated_at: now,
+      updated_by: null,
+      updated_by_name: null
+    });
+    const db = {
+      project: {
+        assessments: {
+          getAssessmentById: vi.fn(async () => row)
+        },
+        projects: {
+          getProject: vi.fn(async () => project)
+        },
+        assessmentResponses: {
+          listAssessmentResponses: vi.fn(async () => [
+            response('response-visible', 'entity-visible'),
+            response('response-hidden', 'entity-hidden')
+          ])
+        }
+      },
+      catalog: { listSchemas: vi.fn(async () => []) },
+      governance: { listCases: vi.fn(async () => []) },
+      workspace: { listTeams: vi.fn(async () => []) }
+    } as unknown as DatabaseAdapter;
+    vi.mocked(listAllCatalogEntities).mockResolvedValueOnce([
+      { id: 'entity-visible', schema_id: 'schema-1', data: {} },
+      { id: 'entity-hidden', schema_id: 'schema-1', data: {} }
+    ] as never);
+    vi.mocked(filterVisibleEntities).mockImplementationOnce((_context, entities) =>
+      entities.filter(entity => entity.id !== 'entity-hidden')
+    );
+
+    const result = await getAssessment(db, 'ws-1', row.id, event);
+
+    expect(result.response_count).toBe(1);
   });
 });

@@ -5,6 +5,7 @@ import { createOrpcHandler } from '../../utils/orpcHandler';
 import { orpcErrorMiddleware } from '../../utils/orpcErrors';
 import {
   listAssessments,
+  listAssessmentsForEntity,
   getAssessment,
   createAssessment,
   updateAssessment,
@@ -27,6 +28,16 @@ export const assessmentORPCRouter = assessmentRouter.router({
     list: assessmentRouter.assessments.list.handler(async ({ input, context }) => {
       return await listAssessments(context.db, input.params.workspace, context.event);
     }),
+    listForEntity: assessmentRouter.assessments.listForEntity.handler(
+      async ({ input, context }) => {
+        return await listAssessmentsForEntity(
+          context.db,
+          input.params.workspace,
+          input.params.entityId,
+          context.event
+        );
+      }
+    ),
     get: assessmentRouter.assessments.get.handler(async ({ input, context }) => {
       return await getAssessment(
         context.db,

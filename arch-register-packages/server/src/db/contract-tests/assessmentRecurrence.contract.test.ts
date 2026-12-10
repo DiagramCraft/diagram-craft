@@ -22,8 +22,9 @@ import {
 const mocks = vi.hoisted(() => ({ workspace: '', userId: '' }));
 
 vi.mock('../../domain/auth/authorization', () => ({
-  buildApiAuthCtx: vi.fn(async () => ({ userId: mocks.userId })),
+  buildApiEntityAuthCtx: vi.fn(async () => ({ userId: mocks.userId })),
   canAccessProject: vi.fn(() => true),
+  filterVisibleEntities: vi.fn((_context, entities) => entities),
   requireProjectAccess: vi.fn(),
   requireProjectAction: vi.fn()
 }));

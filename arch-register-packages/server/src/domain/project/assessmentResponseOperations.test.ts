@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { DatabaseAdapter } from '../../db/database';
 import type { AuthenticatedEvent } from '../../middleware/auth';
 import type { AssessmentDbResult } from './db/projectDatabase';
+import type { EntityDbResult } from '../catalog/db/catalogDatabase';
 import { listAssessmentResponses, upsertAssessmentResponse } from './assessmentResponseOperations';
 import { logAudit } from '../audit/db/auditLogging';
 
@@ -61,8 +62,27 @@ const makeAssessment = (
 
 const event = { context: { user: { id: 'user-1' } } } as unknown as AuthenticatedEvent;
 
-const makeDb = (assessment: AssessmentDbResult): DatabaseAdapter =>
+const makeEntity = (overrides: Partial<EntityDbResult> = {}): EntityDbResult =>
   ({
+    id: 'entity-1',
+    workspace: 'ws-1',
+    schema_id: 'schema-service',
+    owner: 'owner-1',
+    lifecycle: null,
+    tags: [],
+    data: {},
+    completeness: 0,
+    ...overrides
+  }) as unknown as EntityDbResult;
+
+const makeDb = (
+  assessment: AssessmentDbResult,
+  entity: EntityDbResult | null = makeEntity()
+): DatabaseAdapter => {
+  const db = {
+    core: {
+      transaction: vi.fn(async (cb: (tx: DatabaseAdapter) => Promise<unknown>) => cb(db))
+    },
     project: {
       projects: {
         getProject: vi.fn(async () => ({ id: 'proj-1', owner: null }))
@@ -86,9 +106,13 @@ const makeDb = (assessment: AssessmentDbResult): DatabaseAdapter =>
       }
     },
     catalog: {
+      getEntityById: vi.fn(async () => entity),
+      listSchemas: vi.fn(async () => []),
       touchEntityAttestation: vi.fn(async () => {})
     }
-  }) as unknown as DatabaseAdapter;
+  } as unknown as DatabaseAdapter;
+  return db;
+};
 
 describe('upsertAssessmentResponse', () => {
   it.each(['draft', 'closed', 'archived'] as const)(
@@ -97,12 +121,173 @@ describe('upsertAssessmentResponse', () => {
       const db = makeDb(makeAssessment(status));
 
       await expect(
-        upsertAssessmentResponse(db, 'ws-1', 'asmnt-1', 'entity-1', { values: { f1: 5 } }, event)
+        upsertAssessmentResponse(
+          db,
+          'ws-1',
+          'asmnt-1',
+          'entity-1',
+          { expected_occurrence: 1, values: { f1: 5 } },
+          event
+        )
       ).rejects.toMatchObject({ status: 409 });
 
       expect(db.project.assessmentResponses.upsertAssessmentResponse).not.toHaveBeenCalled();
     }
   );
+
+  describe('scope enforcement', () => {
+    const conditioned: Partial<AssessmentDbResult> = {
+      scope_conditions: [{ fieldId: '_owner', op: 'equals', value: 'owner-2' }]
+    };
+
+    it('rejects an accessible entity of the right schema that fails a scope condition', async () => {
+      const db = makeDb(makeAssessment('open', conditioned));
+
+      await expect(
+        upsertAssessmentResponse(
+          db,
+          'ws-1',
+          'asmnt-1',
+          'entity-1',
+          { expected_occurrence: 1, values: { f1: 5 } },
+          event
+        )
+      ).rejects.toMatchObject({ status: 400 });
+
+      expect(db.project.assessmentResponses.upsertAssessmentResponse).not.toHaveBeenCalled();
+      expect(logAudit).not.toHaveBeenCalled();
+    });
+
+    it('does not record an attestation when a confirm fails a scope condition', async () => {
+      const db = makeDb(
+        makeAssessment('open', {
+          ...conditioned,
+          mode: 'confirm',
+          fields: []
+        })
+      );
+
+      await expect(
+        upsertAssessmentResponse(
+          db,
+          'ws-1',
+          'asmnt-1',
+          'entity-1',
+          { expected_occurrence: 1, values: {} },
+          event
+        )
+      ).rejects.toMatchObject({ status: 400 });
+
+      expect(db.catalog.touchEntityAttestation).not.toHaveBeenCalled();
+    });
+
+    it('accepts an entity that satisfies the scope condition', async () => {
+      const db = makeDb(
+        makeAssessment('open', {
+          scope_conditions: [{ fieldId: '_owner', op: 'equals', value: 'owner-1' }]
+        })
+      );
+
+      await upsertAssessmentResponse(
+        db,
+        'ws-1',
+        'asmnt-1',
+        'entity-1',
+        { expected_occurrence: 1, values: { f1: 5 } },
+        event
+      );
+
+      expect(db.project.assessmentResponses.upsertAssessmentResponse).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects an entity of a schema outside the assessment scope', async () => {
+      const db = makeDb(makeAssessment('open'), makeEntity({ schema_id: 'schema-other' }));
+
+      await expect(
+        upsertAssessmentResponse(
+          db,
+          'ws-1',
+          'asmnt-1',
+          'entity-1',
+          { expected_occurrence: 1, values: { f1: 5 } },
+          event
+        )
+      ).rejects.toMatchObject({ status: 400 });
+    });
+
+    it('rejects an unknown entity with a 404', async () => {
+      const db = makeDb(makeAssessment('open'), null);
+
+      await expect(
+        upsertAssessmentResponse(
+          db,
+          'ws-1',
+          'asmnt-1',
+          'entity-1',
+          { expected_occurrence: 1, values: { f1: 5 } },
+          event
+        )
+      ).rejects.toMatchObject({ status: 404 });
+    });
+  });
+
+  it('rejects a stale expected occurrence without writing', async () => {
+    const db = makeDb(makeAssessment('open', { current_occurrence: 2 }));
+
+    await expect(
+      upsertAssessmentResponse(
+        db,
+        'ws-1',
+        'asmnt-1',
+        'entity-1',
+        { expected_occurrence: 1, values: { f1: 5 } },
+        event
+      )
+    ).rejects.toMatchObject({
+      status: 409,
+      data: { reason: 'assessment_occurrence_conflict', expected: true, current_occurrence: 2 }
+    });
+
+    expect(db.project.assessmentResponses.upsertAssessmentResponse).not.toHaveBeenCalled();
+  });
+
+  it('rejects when rollover commits between the initial check and the write', async () => {
+    const db = makeDb(makeAssessment('open'));
+    // First read (pre-check) sees cycle 1, the in-transaction re-read sees cycle 2
+    vi.mocked(db.project.assessments.getAssessmentById)
+      .mockResolvedValueOnce(makeAssessment('open'))
+      .mockResolvedValueOnce(makeAssessment('open', { current_occurrence: 2 }));
+
+    await expect(
+      upsertAssessmentResponse(
+        db,
+        'ws-1',
+        'asmnt-1',
+        'entity-1',
+        { expected_occurrence: 1, values: { f1: 5 } },
+        event
+      )
+    ).rejects.toMatchObject({ status: 409 });
+
+    expect(db.project.assessmentResponses.upsertAssessmentResponse).not.toHaveBeenCalled();
+  });
+
+  it('writes to the occurrence the caller was editing', async () => {
+    const db = makeDb(makeAssessment('open', { current_occurrence: 3 }));
+
+    await upsertAssessmentResponse(
+      db,
+      'ws-1',
+      'asmnt-1',
+      'entity-1',
+      { expected_occurrence: 3, values: { f1: 5 } },
+      event
+    );
+
+    expect(db.project.assessmentResponses.upsertAssessmentResponse).toHaveBeenCalledWith(
+      expect.objectContaining({ occurrence: 3 })
+    );
+  });
 
   it('succeeds when the assessment is open', async () => {
     const db = makeDb(makeAssessment('open'));
@@ -112,7 +297,7 @@ describe('upsertAssessmentResponse', () => {
       'ws-1',
       'asmnt-1',
       'entity-1',
-      { values: { f1: 5 } },
+      { expected_occurrence: 1, values: { f1: 5 } },
       event
     );
 
@@ -148,7 +333,14 @@ describe('upsertAssessmentResponse', () => {
       })
     );
 
-    await upsertAssessmentResponse(db, 'ws-1', 'asmnt-1', 'entity-1', { values: { f1: 5 } }, event);
+    await upsertAssessmentResponse(
+      db,
+      'ws-1',
+      'asmnt-1',
+      'entity-1',
+      { expected_occurrence: 1, values: { f1: 5 } },
+      event
+    );
 
     expect(db.project.assessmentResponses.upsertAssessmentResponse).toHaveBeenCalledWith(
       expect.objectContaining({ values: { f1: 5, f2: 10 } })
@@ -173,7 +365,14 @@ describe('upsertAssessmentResponse', () => {
     );
 
     await expect(
-      upsertAssessmentResponse(db, 'ws-1', 'asmnt-1', 'entity-1', { values: { f2: 10 } }, event)
+      upsertAssessmentResponse(
+        db,
+        'ws-1',
+        'asmnt-1',
+        'entity-1',
+        { expected_occurrence: 1, values: { f2: 10 } },
+        event
+      )
     ).rejects.toMatchObject({ status: 400 });
     expect(db.project.assessmentResponses.upsertAssessmentResponse).not.toHaveBeenCalled();
   });
@@ -182,7 +381,14 @@ describe('upsertAssessmentResponse', () => {
     const db = makeDb(makeAssessment('open', { mode: 'confirm', fields: [] }));
 
     await expect(
-      upsertAssessmentResponse(db, 'ws-1', 'asmnt-1', 'entity-1', { values: { f1: 5 } }, event)
+      upsertAssessmentResponse(
+        db,
+        'ws-1',
+        'asmnt-1',
+        'entity-1',
+        { expected_occurrence: 1, values: { f1: 5 } },
+        event
+      )
     ).rejects.toMatchObject({ status: 400 });
 
     expect(db.project.assessmentResponses.upsertAssessmentResponse).not.toHaveBeenCalled();
@@ -196,7 +402,7 @@ describe('upsertAssessmentResponse', () => {
       'ws-1',
       'asmnt-1',
       'entity-1',
-      { values: {} },
+      { expected_occurrence: 1, values: {} },
       event
     );
 

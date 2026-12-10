@@ -1,5 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { assessmentsQuery, invalidateAssessmentQueries } from '../queries/assessments';
+import {
+  assessmentsQuery,
+  entityAssessmentsQuery,
+  invalidateAssessmentQueries
+} from '../queries/assessments';
 import type {
   Assessment,
   CreateAssessmentRequest,
@@ -10,6 +14,9 @@ import { useProject } from './useProjects';
 
 export const useAssessments = (workspaceId: string, enabled = true) =>
   useQuery(assessmentsQuery(workspaceId, enabled));
+
+export const useEntityAssessments = (workspaceId: string, entityId: string) =>
+  useQuery(entityAssessmentsQuery(workspaceId, entityId));
 
 export const useProjectAssessments = (workspaceId: string, projectId: string) => {
   const projectQuery = useProject(workspaceId, projectId);
