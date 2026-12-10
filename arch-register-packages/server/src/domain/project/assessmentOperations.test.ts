@@ -171,6 +171,12 @@ describe('listAssessmentsForEntity', () => {
   it('rejects an unknown entity with a 404', async () => {
     await expect(run([scoped('a')], 'missing')).rejects.toMatchObject({ status: 404 });
   });
+
+  it('rejects an entity the caller cannot view with a 404', async () => {
+    vi.mocked(filterVisibleEntities).mockReturnValueOnce([]);
+
+    await expect(run([scoped('a')])).rejects.toMatchObject({ status: 404 });
+  });
 });
 
 describe('updateAssessmentStatus', () => {
@@ -218,7 +224,10 @@ describe('updateAssessmentStatus', () => {
       },
       catalog: { listSchemas: vi.fn(async () => []) },
       workspace: {
-        listTeams: vi.fn(async () => [])
+        listTeams: vi.fn(async () => [
+          { id: 'team-a', name: 'Team A' },
+          { id: 'team-b', name: 'Team B' }
+        ])
       },
       governance: governance,
       jobs: {

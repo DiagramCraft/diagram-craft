@@ -93,6 +93,9 @@ const makeDb = (row: AssessmentDbResult) => {
         ...assessments
       }
     },
+    workspace: {
+      listTeams: vi.fn(async () => [{ id: 'team-a' }])
+    },
     governance,
     notification: {
       markReadByAssignmentIds: vi.fn(async () => {}),

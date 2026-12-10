@@ -36,13 +36,25 @@ export const createAssessmentGovernanceRegistry = (): GovernanceRegistry =>
     ]
   ]);
 
+export const filterExistingTeamIds = async (
+  tx: DatabaseAdapter,
+  workspace: string,
+  teamIds: string[]
+): Promise<string[]> => {
+  if (teamIds.length === 0) return teamIds;
+  const existing = new Set((await tx.workspace.listTeams(workspace)).map(t => t.id));
+  return teamIds.filter(id => existing.has(id));
+};
+
 export const openAssessmentGovernanceCase = async (
   tx: DatabaseAdapter,
   workspace: string,
   initiatorUserId: string,
   row: AssessmentDbResult
 ): Promise<void> => {
-  if (row.assigned_team_ids.length === 0) return;
+  // Teams may have been removed since the assessment was assigned; skip them
+  const teamIds = await filterExistingTeamIds(tx, workspace, row.assigned_team_ids);
+  if (teamIds.length === 0) return;
   await createGovernanceCaseInTransaction(tx, workspace, initiatorUserId, {
     caseKind: ASSESSMENT_RESPONSE_CASE_KIND,
     subjectType: 'assessment',
@@ -50,7 +62,7 @@ export const openAssessmentGovernanceCase = async (
     selfApprovalAllowed: true,
     dueAt: row.due_at,
     payload: { projectId: row.project_id, name: row.name },
-    assignments: row.assigned_team_ids.map(teamId => ({
+    assignments: teamIds.map(teamId => ({
       action: 'acknowledge' as const,
       target: { type: 'team' as const, teamId }
     }))

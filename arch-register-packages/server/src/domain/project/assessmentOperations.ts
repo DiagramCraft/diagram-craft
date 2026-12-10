@@ -213,7 +213,9 @@ export const listAssessmentsForEntity = async (
         listAllCatalogEntities(db, ws),
         db.catalog.listSchemas(ws)
       ]);
-      const entity = entities.find(candidate => candidate.id === entityId);
+      const entity = filterVisibleEntities(authCtx, entities).find(
+        candidate => candidate.id === entityId
+      );
       httpAssert.present(entity, { status: 404, message: `Entity '${entityId}' not found` });
       return listVisibleAssessments(
         db,
