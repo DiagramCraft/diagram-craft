@@ -10,12 +10,18 @@ import type {
   UpdateAssessmentRequest
 } from '@arch-register/api-types/assessmentContract';
 import type { AssessmentDbResult } from './db/projectDatabase';
-import { buildApiAuthCtx, requireProjectAction } from '../auth/authorization';
+import {
+  buildApiAuthCtx,
+  buildApiEntityAuthCtx,
+  requireProjectAction
+} from '../auth/authorization';
 import { createAssessment, updateAssessment } from './assessmentOperations';
 
 vi.mock('../auth/authorization', () => ({
   buildApiAuthCtx: vi.fn(),
+  buildApiEntityAuthCtx: vi.fn(),
   canAccessProject: vi.fn(() => true),
+  filterVisibleEntities: vi.fn((_context, entities) => entities),
   requireProjectAccess: vi.fn(),
   requireProjectAction: vi.fn()
 }));
@@ -124,6 +130,12 @@ const makeDb = (existing = makeAssessment()) => {
 
 const setAuthContext = (context: WorkspaceAuthorizationContext) => {
   vi.mocked(buildApiAuthCtx).mockResolvedValue(context);
+  vi.mocked(buildApiEntityAuthCtx).mockResolvedValue({
+    ...context,
+    schemas: new Map(),
+    entities: new Map(),
+    grants: []
+  });
   vi.mocked(requireProjectAction).mockImplementation(() => undefined);
 };
 
