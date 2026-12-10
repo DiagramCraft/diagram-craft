@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  getAssessmentRecurrenceError,
   minRecurrenceIntervalDays,
   type Assessment,
   type AssessmentField,
@@ -178,9 +179,9 @@ export const getRecurrenceErrors = (
   if (!isPositiveInteger(windowDays)) {
     errors.responseWindow = 'Enter a whole number of days, 1 or more';
   } else if (!errors.interval) {
-    const maxDays = minRecurrenceIntervalDays(getAssessmentRecurrence(draft));
-    if (maxDays !== null && windowDays > maxDays) {
-      errors.responseWindow = `Must not be longer than the interval (at most ${maxDays} days)`;
+    const recurrence = getAssessmentRecurrence(draft);
+    if (getAssessmentRecurrenceError(recurrence, windowDays)) {
+      errors.responseWindow = `Must not be longer than the interval (at most ${minRecurrenceIntervalDays(recurrence)} days)`;
     }
   }
   return errors;

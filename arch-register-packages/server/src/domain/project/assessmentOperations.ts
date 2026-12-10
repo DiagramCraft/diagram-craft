@@ -26,7 +26,7 @@ import {
   Assessment,
   AssessmentRecurrence,
   CreateAssessmentRequest,
-  minRecurrenceIntervalDays,
+  getAssessmentRecurrenceError,
   UpdateAssessmentRequest,
   UpdateAssessmentStatusRequest
 } from '@arch-register/api-types/assessmentContract';
@@ -153,16 +153,8 @@ const assertEffectiveRecurrenceValid = (
   recurrence: AssessmentRecurrence,
   responseWindowDays: number | null
 ) => {
-  if (recurrence.type === 'none') return;
-  httpAssert.true((responseWindowDays ?? 0) > 0, {
-    status: 400,
-    message: 'Recurring assessments require a positive response_window_days'
-  });
-  const minDays = minRecurrenceIntervalDays(recurrence);
-  httpAssert.true(minDays === null || (responseWindowDays ?? 0) <= minDays, {
-    status: 400,
-    message: 'The response window cannot be longer than the recurrence interval'
-  });
+  const error = getAssessmentRecurrenceError(recurrence, responseWindowDays);
+  httpAssert.true(error === null, { status: 400, message: error?.message ?? '' });
 };
 
 const listVisibleAssessments = async (
@@ -319,9 +311,9 @@ export const createAssessment = async (
       await assertAssessmentType(db, ws, body.assessment_type_id);
 
       const timestamp = new Date();
-      const row = await db.project.assessments.createAssessment(
-        buildCreateAssessmentInput(ws, { ...body, project_id: project.id }, timestamp)
-      );
+      const input = buildCreateAssessmentInput(ws, { ...body, project_id: project.id }, timestamp);
+      assertEffectiveRecurrenceValid(input.recurrence, input.response_window_days);
+      const row = await db.project.assessments.createAssessment(input);
 
       await logAudit(db, {
         userId: authCtx.userId,
