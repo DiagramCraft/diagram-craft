@@ -3,7 +3,8 @@ import {
   buildCreateAssessmentInput,
   buildUpdateAssessmentInput,
   derivedFieldsChanged,
-  toApiAssessment
+  toApiAssessment,
+  toAssessmentUpdateInput
 } from './assessmentHelpers';
 import type { AssessmentDbResult } from './db/projectDatabase';
 
@@ -204,6 +205,26 @@ describe('buildUpdateAssessmentInput', () => {
     const input = buildUpdateAssessmentInput({ name: 'Renamed', groups: [] }, existing, now);
     expect(input.groups).toEqual([]);
     expect(input.fields[0]!.groupId).toBeUndefined();
+  });
+
+  it('keeps the assessment type unless it is explicitly changed or removed', () => {
+    const existing = makeRow({ assessment_type_id: 'type-1' });
+    const update = (body: Record<string, unknown>) =>
+      buildUpdateAssessmentInput({ name: 'Renamed', ...body }, existing, now).assessment_type_id;
+
+    expect(update({})).toBe('type-1');
+    expect(update({ assessment_type_id: 42 })).toBe('type-1');
+    expect(update({ assessment_type_id: 'type-2' })).toBe('type-2');
+    expect(update({ assessment_type_id: null })).toBeNull();
+  });
+});
+
+describe('toAssessmentUpdateInput', () => {
+  it('carries every column over, including the assessment type', () => {
+    const row = makeRow({ assessment_type_id: 'type-1' });
+    const input = toAssessmentUpdateInput(row, { status: 'closed' });
+    const { id: _id, workspace: _ws, project_id: _pid, created_at: _created, ...rest } = row;
+    expect(input).toEqual({ ...rest, status: 'closed' });
   });
 });
 
