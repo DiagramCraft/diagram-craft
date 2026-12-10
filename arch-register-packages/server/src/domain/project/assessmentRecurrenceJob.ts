@@ -5,7 +5,8 @@ import { getSystemUserId } from '../auth/systemUsers';
 import { computeNextOccurrenceAt } from './assessmentRecurrence';
 import {
   openAssessmentGovernanceCase,
-  closeAssessmentGovernanceCase
+  closeAssessmentGovernanceCase,
+  filterExistingTeamIds
 } from './assessmentGovernance';
 import type { AssessmentDbResult, AssessmentDbUpdate } from './db/projectDatabase';
 
@@ -121,11 +122,17 @@ export const createAssessmentRecurrenceJobHandler =
       const now = new Date();
       await closeAssessmentGovernanceCase(tx, context.workspace, consumed.id);
 
+      const assignedTeamIds = await filterExistingTeamIds(
+        tx,
+        context.workspace,
+        consumed.assigned_team_ids
+      );
       const reopened = await tx.project.assessments.updateAssessment(
         context.workspace,
         consumed.project_id,
         consumed.id,
         toUpdateInput(consumed, {
+          assigned_team_ids: assignedTeamIds,
           current_occurrence: consumed.current_occurrence + 1,
           due_at: consumed.response_window_days
             ? new Date(now.getTime() + consumed.response_window_days * 24 * 60 * 60 * 1000)

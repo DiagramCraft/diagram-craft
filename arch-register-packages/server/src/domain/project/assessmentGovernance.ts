@@ -52,7 +52,9 @@ export const openAssessmentGovernanceCase = async (
   initiatorUserId: string,
   row: AssessmentDbResult
 ): Promise<void> => {
-  if (row.assigned_team_ids.length === 0) return;
+  // Teams may have been removed since the assessment was assigned; skip them
+  const teamIds = await filterExistingTeamIds(tx, workspace, row.assigned_team_ids);
+  if (teamIds.length === 0) return;
   await createGovernanceCaseInTransaction(tx, workspace, initiatorUserId, {
     caseKind: ASSESSMENT_RESPONSE_CASE_KIND,
     subjectType: 'assessment',
