@@ -155,7 +155,10 @@ describe('updateAssessmentStatus', () => {
       },
       catalog: { listSchemas: vi.fn(async () => []) },
       workspace: {
-        listTeams: vi.fn(async () => [])
+        listTeams: vi.fn(async () => [
+          { id: 'team-a', name: 'Team A' },
+          { id: 'team-b', name: 'Team B' }
+        ])
       },
       governance: governance,
       notification: {
