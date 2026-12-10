@@ -9,6 +9,7 @@ import {
   getAssessment,
   createAssessment,
   updateAssessment,
+  resumeAssessmentRecurrenceOperation,
   updateAssessmentStatus,
   deleteAssessment
 } from './assessmentOperations';
@@ -67,6 +68,16 @@ export const assessmentORPCRouter = assessmentRouter.router({
         context.event
       );
     }),
+    resumeRecurrence: assessmentRouter.assessments.resumeRecurrence.handler(
+      async ({ input, context }) => {
+        return await resumeAssessmentRecurrenceOperation(
+          context.db,
+          input.params.workspace,
+          input.params.assessmentId,
+          context.event
+        );
+      }
+    ),
     remove: assessmentRouter.assessments.remove.handler(async ({ input, context }) => {
       return await deleteAssessment(
         context.db,

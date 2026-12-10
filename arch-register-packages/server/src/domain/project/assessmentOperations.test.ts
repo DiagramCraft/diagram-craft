@@ -9,6 +9,7 @@ import {
   getAssessment,
   listAssessments,
   listAssessmentsForEntity,
+  resumeAssessmentRecurrenceOperation,
   updateAssessment,
   updateAssessmentStatus
 } from './assessmentOperations';
@@ -238,7 +239,8 @@ describe('updateAssessmentStatus', () => {
           ...input,
           id: 'run-1'
         })),
-        cancelQueuedRun: vi.fn(async () => null)
+        cancelQueuedRun: vi.fn(async () => null),
+        getRun: vi.fn(async () => null)
       },
       notification: {
         markReadByAssignmentIds: vi.fn(async () => {}),
@@ -393,7 +395,8 @@ describe('updateAssessment recurrence', () => {
         ...input,
         id: 'run-new'
       })),
-      cancelQueuedRun: vi.fn(async () => null)
+      cancelQueuedRun: vi.fn(async () => null),
+      getRun: vi.fn(async () => null)
     };
     const db = {
       project: {
@@ -769,5 +772,96 @@ describe('deleteAssessment', () => {
       success: true
     });
     expect(deleteRow).toHaveBeenCalledOnce();
+  });
+});
+
+describe('resumeAssessmentRecurrenceOperation', () => {
+  const project = { id: 'project-1', owner: 'allowed' };
+
+  const makeDb = (runStatus: string | null, overrides: Partial<AssessmentDbResult> = {}) => {
+    let stored: AssessmentDbResult = {
+      ...assessment('assessment-1', project.id),
+      status: 'open',
+      recurrence: { type: 'weekly', intervalWeeks: 1 },
+      response_window_days: 5,
+      pending_occurrence_job_run_id: 'run-old',
+      next_occurrence_at: new Date('2026-06-08T12:00:00.000Z'),
+      ...overrides
+    };
+    const jobs = {
+      enqueueOneOffRun: vi.fn(async (input: Record<string, unknown>) => ({
+        ...input,
+        id: 'run-new'
+      })),
+      cancelQueuedRun: vi.fn(async () => null),
+      getRun: vi.fn(async (id: string) =>
+        id === 'run-new' ? { status: 'queued' } : runStatus ? { status: runStatus } : null
+      )
+    };
+    const db = {
+      project: {
+        assessments: {
+          getAssessmentById: vi.fn(async () => stored),
+          updateAssessment: vi.fn(
+            async (_ws: string, _pid: string, _id: string, patch: unknown) => {
+              stored = { ...stored, ...(patch as Partial<AssessmentDbResult>) };
+              return stored;
+            }
+          )
+        },
+        projects: { getProject: vi.fn(async () => project) },
+        assessmentResponses: { listAssessmentResponses: vi.fn(async () => []) }
+      },
+      catalog: { listSchemas: vi.fn(async () => []) },
+      workspace: { listTeams: vi.fn(async () => []) },
+      governance: { listCases: vi.fn(async () => []) },
+      jobs,
+      core: {
+        transaction: vi.fn((fn: (tx: DatabaseAdapter) => Promise<unknown>) =>
+          fn(db as unknown as DatabaseAdapter)
+        )
+      }
+    };
+    return { db: db as unknown as DatabaseAdapter, jobs };
+  };
+
+  it.each(['cancelled', 'failed'])(
+    'schedules a successor for a %s run and reports recurrence as active',
+    async runStatus => {
+      const { db, jobs } = makeDb(runStatus);
+
+      const result = await resumeAssessmentRecurrenceOperation(db, 'ws-1', 'assessment-1', event);
+
+      expect(jobs.enqueueOneOffRun).toHaveBeenCalledTimes(1);
+      expect(result.recurrence_status).toBe('active');
+    }
+  );
+
+  it('rejects with 409 and enqueues nothing when recurrence is not stalled', async () => {
+    const { db, jobs } = makeDb('queued');
+
+    await expect(
+      resumeAssessmentRecurrenceOperation(db, 'ws-1', 'assessment-1', event)
+    ).rejects.toMatchObject({ status: 409 });
+    expect(jobs.enqueueOneOffRun).not.toHaveBeenCalled();
+  });
+
+  it('creates a single successor when resume is repeated', async () => {
+    const { db, jobs } = makeDb('failed');
+
+    await resumeAssessmentRecurrenceOperation(db, 'ws-1', 'assessment-1', event);
+    await expect(
+      resumeAssessmentRecurrenceOperation(db, 'ws-1', 'assessment-1', event)
+    ).rejects.toMatchObject({ status: 409 });
+
+    expect(jobs.enqueueOneOffRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports stalled recurrence on a normal read', async () => {
+    const { db } = makeDb('cancelled');
+
+    const result = await getAssessment(db, 'ws-1', 'assessment-1', event);
+
+    expect(result.recurrence_status).toBe('stalled');
   });
 });

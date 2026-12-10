@@ -1402,6 +1402,11 @@
           the governance inbox; closing the assessment resolves those tasks. Assigned teams and the due date are
           fixed while the assessment is open and can only be changed by returning it to draft.
 
+        - @id:ar.assessments.recurrence.resume When an open recurring assessment's scheduled reopening was
+          cancelled or failed after exhausting its retries, the assessment screen shows a warning that recurrence has
+          stalled, and project editors can resume it with one click. Resuming schedules a single successor
+          (an overdue reopening runs immediately) and repeated attempts do not create duplicates.
+
         - @id:ar.assessments.recurrence Users can configure an assessment to recur weekly or monthly (with a
           configurable interval, so quarterly or annual cadences are just a monthly interval of 3 or 12) and set a
           response window in days. The configured interval schedules each new response cycle, and the response window

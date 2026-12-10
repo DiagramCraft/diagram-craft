@@ -15,6 +15,7 @@ import type { EntitySummary } from '@arch-register/api-types/entityContract';
 import { useWorkspaceContext } from '../../../layouts/WorkspaceContext';
 import { exportAssessmentResponsesToCSV } from '../../../lib/assessmentCsv';
 import { downloadBlob } from '../../../lib/browserDownload';
+import { Banner } from '../../../components/Banner';
 import { Chip } from '../../../components/Chip';
 import { type MenuItem } from '../../../components/DropdownMenu';
 import { TitleMenu } from '../../../components/TitleMenu';
@@ -24,6 +25,7 @@ import {
   useProjectAssessments,
   useUpdateAssessment,
   useUpdateAssessmentStatus,
+  useResumeAssessmentRecurrence,
   useDeleteAssessment
 } from '../../../hooks/useAssessments';
 import { useEntitiesBySchema } from '../../../hooks/useEntities';
@@ -66,6 +68,7 @@ export const AssessmentDetailsScreen = ({
   const assessment = assessments.find(a => a.id === assessmentId);
   const updateMutation = useUpdateAssessment(workspaceSlug, project.id);
   const statusMutation = useUpdateAssessmentStatus(workspaceSlug, projectId);
+  const resumeMutation = useResumeAssessmentRecurrence(workspaceSlug);
   const deleteMutation = useDeleteAssessment(workspaceSlug, projectId);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -242,6 +245,25 @@ export const AssessmentDetailsScreen = ({
           </div>
         }
       >
+        {assessment.recurrence_status === 'stalled' && (
+          <Banner
+            variant="warning"
+            action={
+              project.canEdit ? (
+                <Button
+                  disabled={resumeMutation.isPending}
+                  onClick={() => resumeMutation.mutate(assessment.id)}
+                >
+                  Resume recurrence
+                </Button>
+              ) : undefined
+            }
+          >
+            {resumeMutation.isError
+              ? `Could not resume recurrence: ${getErrorMessage(resumeMutation.error)}`
+              : 'Recurrence has stalled: the next cycle will not open automatically until it is resumed.'}
+          </Banner>
+        )}
         <div className={styles.tabs}>
           <Tabs.Root
             value={tab}
