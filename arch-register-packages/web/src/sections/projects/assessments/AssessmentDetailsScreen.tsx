@@ -94,10 +94,10 @@ export const AssessmentDetailsScreen = ({
   const isHistorical = historicalOccurrence !== undefined;
   const viewedOccurrence = historicalOccurrence ?? currentOccurrence;
 
-  const { data: responses = [] } = useAssessmentResponses(
+  const { data: responses = [], isSuccess: responsesLoaded } = useAssessmentResponses(
     workspaceSlug,
     assessmentId,
-    historicalOccurrence
+    viewedOccurrence
   );
   const [tab, setTab] = useState<'details' | 'summary' | 'discussion'>(initialTab ?? 'details');
 
@@ -118,7 +118,7 @@ export const AssessmentDetailsScreen = ({
       const blob = await exportAssessmentResponsesToCSV(
         workspaceSlug,
         assessmentId,
-        historicalOccurrence
+        viewedOccurrence
       );
       const cycleSuffix = currentOccurrence > 1 ? `-cycle-${viewedOccurrence}` : '';
       downloadBlob(
@@ -262,7 +262,8 @@ export const AssessmentDetailsScreen = ({
                 assessment={assessment}
                 entities={entities}
                 overview={overview}
-                readOnly={isHistorical}
+                occurrence={viewedOccurrence}
+                readOnly={isHistorical || !responsesLoaded}
               />
             </Tabs.Content>
             <Tabs.Content value="summary">

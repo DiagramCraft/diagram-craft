@@ -24,7 +24,7 @@ export const ASSESSMENT_CYCLE_CHANGED_MESSAGE =
 export const useAssessmentResponses = (
   workspaceId: string,
   assessmentId: string,
-  occurrence?: number
+  occurrence: number
 ) => {
   return useQuery(assessmentResponsesQuery(workspaceId, assessmentId, occurrence));
 };

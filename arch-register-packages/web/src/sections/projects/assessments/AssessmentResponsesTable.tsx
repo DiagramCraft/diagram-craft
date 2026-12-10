@@ -59,11 +59,14 @@ export const AssessmentResponsesTable = ({
   assessment,
   entities,
   overview,
+  occurrence,
   readOnly = false
 }: {
   assessment: Assessment;
   entities: EntitySummary[];
   overview: AssessmentOverview;
+  // The cycle the shown responses belong to; edits are bound to it
+  occurrence: number;
   // Set while an earlier cycle is shown: its responses can be inspected but not changed
   readOnly?: boolean;
 }) => {
@@ -73,7 +76,7 @@ export const AssessmentResponsesTable = ({
     assessment.id,
     assessment.fields,
     assessment.mode,
-    assessment.current_occurrence
+    occurrence
   );
   const [statusFilter, setStatusFilter] = useState<AssessmentStatusFilter>('all');
   const [search, setSearch] = useState('');
@@ -290,7 +293,7 @@ export const AssessmentResponsesTable = ({
         <Banner variant="warning">{ASSESSMENT_CYCLE_CHANGED_MESSAGE}</Banner>
       )}
       <DataTable
-        key={assessment.fields.map(f => f.id).join('|')}
+        key={`${occurrence}:${assessment.fields.map(f => f.id).join('|')}`}
         scroll
         resizable
         columnChooser

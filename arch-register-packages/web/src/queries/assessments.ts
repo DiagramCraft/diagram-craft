@@ -22,7 +22,7 @@ export const assessmentKeys = {
 export const assessmentResponseKeys = {
   all: ['assessment-responses'] as const,
   lists: () => [...assessmentResponseKeys.all, 'list'] as const,
-  // The current cycle has no occurrence in its key so it is a prefix of every historical cycle key
+  // Prefix of every cycle's key; use it for invalidation, never for reading or writing data
   list: (workspaceId: string, assessmentId: string) =>
     [...assessmentResponseKeys.lists(), workspaceId, assessmentId] as const,
   occurrence: (workspaceId: string, assessmentId: string, occurrence: number) =>
@@ -52,21 +52,18 @@ export const entityAssessmentsQuery = (workspaceId: string, entityId: string) =>
     enabled: !!workspaceId && !!entityId
   });
 
-/** Omit occurrence for the current cycle; pass one to read an earlier cycle. */
+/** Always bound to an explicit cycle so cached data cannot silently switch cycles on rollover. */
 export const assessmentResponsesQuery = (
   workspaceId: string,
   assessmentId: string,
-  occurrence?: number
+  occurrence: number
 ) =>
   queryOptions({
-    queryKey:
-      occurrence === undefined
-        ? assessmentResponseKeys.list(workspaceId, assessmentId)
-        : assessmentResponseKeys.occurrence(workspaceId, assessmentId, occurrence),
+    queryKey: assessmentResponseKeys.occurrence(workspaceId, assessmentId, occurrence),
     queryFn: () =>
       orpcClient.assessmentResponses.list({
         params: { workspace: workspaceId, assessmentId },
-        query: occurrence === undefined ? undefined : { occurrence }
+        query: { occurrence }
       }),
     enabled: !!workspaceId && !!assessmentId
   });
@@ -104,7 +101,10 @@ export const invalidateAssessmentResponseQueries = async (
 
 type AssessmentUser = { id?: string | null; display_name?: string | null } | null | undefined;
 
-export type AssessmentResponseCacheContext = { previous?: AssessmentResponse[] };
+export type AssessmentResponseCacheContext = {
+  previous?: AssessmentResponse[];
+  occurrence: number;
+};
 
 export const updateAssessmentResponseCache = async (
   queryClient: QueryClient,
@@ -117,7 +117,7 @@ export const updateAssessmentResponseCache = async (
   values: Record<string, string | number | boolean | null>,
   occurrence: number
 ): Promise<AssessmentResponseCacheContext> => {
-  const key = assessmentResponseKeys.list(workspaceId, assessmentId);
+  const key = assessmentResponseKeys.occurrence(workspaceId, assessmentId, occurrence);
   await queryClient.cancelQueries({ queryKey: key });
   const previous = queryClient.getQueryData<AssessmentResponse[]>(key);
   queryClient.setQueryData<AssessmentResponse[]>(key, current => {
@@ -142,7 +142,7 @@ export const updateAssessmentResponseCache = async (
     const rest = (current ?? []).filter(response => response.entity_id !== entityId);
     return [...rest, nextEntry];
   });
-  return { previous };
+  return { previous, occurrence };
 };
 
 export const restoreAssessmentResponseCache = (
@@ -153,7 +153,7 @@ export const restoreAssessmentResponseCache = (
 ) => {
   if (context?.previous) {
     queryClient.setQueryData(
-      assessmentResponseKeys.list(workspaceId, assessmentId),
+      assessmentResponseKeys.occurrence(workspaceId, assessmentId, context.occurrence),
       context.previous
     );
   }
