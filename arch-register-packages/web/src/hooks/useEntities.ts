@@ -24,7 +24,10 @@ import {
   invalidateEntityQueries,
   invalidateEntityDeletion
 } from '../queries/entities';
-import { invalidateEntityVersionQueries } from '../queries/entityVersions';
+import {
+  invalidateEntityVersionBatchQueries,
+  invalidateEntityVersionQueries
+} from '../queries/entityVersions';
 import { relationKeys } from '../queries/relations';
 import { orpcClient } from '../lib/orpcClient';
 
@@ -155,11 +158,7 @@ export const useBatchUpdateEntities = (workspaceId: string) => {
         [...applied].map(entityId => invalidateEntityDetails(queryClient, workspaceId, entityId))
       );
       await invalidateEntityQueries(queryClient, workspaceId);
-      await Promise.all(
-        [...applied].map(entityId =>
-          invalidateEntityVersionQueries(queryClient, workspaceId, entityId)
-        )
-      );
+      await invalidateEntityVersionBatchQueries(queryClient, workspaceId, applied);
     }
   });
 };
