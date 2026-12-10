@@ -254,3 +254,82 @@ describe('assessment scope condition operations', () => {
     expect(db.project.assessments.updateAssessment).not.toHaveBeenCalled();
   });
 });
+
+describe('assessment derived field recalculation on update', () => {
+  const inputField = {
+    id: 'input',
+    label: 'Input',
+    type: 'text',
+    requirementLevel: 'optional'
+  } as const;
+  const derivedField = {
+    id: 'out',
+    label: 'Out',
+    type: 'derived',
+    requirementLevel: 'optional',
+    expression: 'assessment.input',
+    resultType: 'text'
+  } as const;
+  const withFields = () => ({
+    ...makeAssessment(),
+    current_occurrence: 2,
+    fields: [inputField, derivedField]
+  });
+  const response = (occurrence: number) => ({
+    id: `response-${occurrence}`,
+    entity_id: 'entity-1',
+    occurrence,
+    values: { input: 'x', out: 'x' }
+  });
+
+  it('does not touch responses when derived fields are unchanged', async () => {
+    setAuthContext(makeAuthContext('admin'));
+    const db = makeDb(withFields() as never);
+
+    await updateAssessment(
+      db,
+      'ws-1',
+      'assessment-1',
+      { ...updateBody, name: 'Renamed', fields: [inputField, derivedField] },
+      event
+    );
+
+    expect(db.project.assessmentResponses.listAllAssessmentResponses).not.toHaveBeenCalled();
+    expect(
+      db.project.assessmentResponses.updateAssessmentResponseDerivedFields
+    ).not.toHaveBeenCalled();
+  });
+
+  it('recalculates only the current occurrence and leaves completed cycles untouched', async () => {
+    setAuthContext(makeAuthContext('admin'));
+    const db = makeDb(withFields() as never);
+    vi.mocked(db.project.assessmentResponses.listAssessmentResponses).mockImplementation((async (
+      _ws: string,
+      _id: string,
+      occurrence: number
+    ) => [response(occurrence)]) as never);
+
+    await updateAssessment(
+      db,
+      'ws-1',
+      'assessment-1',
+      {
+        ...updateBody,
+        fields: [inputField, { ...derivedField, expression: 'assessment.input + "!"' }]
+      },
+      event
+    );
+
+    expect(db.project.assessmentResponses.listAssessmentResponses).toHaveBeenCalledWith(
+      'ws-1',
+      'assessment-1',
+      2
+    );
+    expect(db.project.assessmentResponses.listAllAssessmentResponses).not.toHaveBeenCalled();
+    const calls = vi.mocked(db.project.assessmentResponses.updateAssessmentResponseDerivedFields)
+      .mock.calls;
+    expect(calls).toHaveLength(1);
+    expect(calls[0]![3]).toBe(2);
+    expect(calls[0]![4]).toMatchObject({ out: 'x!' });
+  });
+});

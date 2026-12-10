@@ -13,6 +13,7 @@ import { runAuthorizedOperation } from '../operation';
 import {
   buildCreateAssessmentInput,
   buildUpdateAssessmentInput,
+  derivedFieldsChanged,
   toApiAssessment,
   type AssessmentTeamAcknowledgeStatus
 } from './assessmentHelpers';
@@ -388,8 +389,14 @@ export const updateAssessment = async (
             new Date()
           )
         );
-        if (updated) {
-          const responses = await tx.project.assessmentResponses.listAllAssessmentResponses(ws, id);
+        // Completed cycles keep the values recorded under their original definition, so only the
+        // current occurrence is recalculated, and only when derived fields may be affected
+        if (updated && derivedFieldsChanged(current.fields, updated.fields)) {
+          const responses = await tx.project.assessmentResponses.listAssessmentResponses(
+            ws,
+            id,
+            current.current_occurrence
+          );
           const previousDerivedIds = new Set(
             current.fields.filter(field => field.type === 'derived').map(field => field.id)
           );

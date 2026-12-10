@@ -17,6 +17,23 @@ import type { WorkspaceAuthorizationContext } from '@arch-register/permissions';
 import type { SchemaDbResult } from '../catalog/db/catalogDatabase';
 import { visibleAssessmentScopeConditions } from './assessmentScopeAccess';
 
+/**
+ * Whether a definition edit can change materialized derived values: any derived field definition
+ * differs, or the set of (id, type) of other fields that derived expressions may reference differs.
+ */
+export const derivedFieldsChanged = (
+  previous: AssessmentField[],
+  next: AssessmentField[]
+): boolean => {
+  const signature = (fields: AssessmentField[]) =>
+    JSON.stringify(
+      fields
+        .map(f => (f.type === 'derived' ? f : { id: f.id, type: f.type }))
+        .sort((a, b) => a.id.localeCompare(b.id))
+    );
+  return signature(previous) !== signature(next);
+};
+
 const toAssessmentFields = (value: unknown, fallback: AssessmentField[]) => {
   const fields = Array.isArray(value) ? (value as AssessmentField[]) : fallback;
   try {
