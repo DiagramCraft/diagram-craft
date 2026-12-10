@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DatabaseAdapter } from '../../db/database';
 import type { AuthenticatedEvent } from '../../middleware/auth';
 import type { AssessmentDbResult } from './db/projectDatabase';
@@ -9,10 +9,21 @@ import {
   upsertAssessmentResponse
 } from './assessmentResponseOperations';
 import { logAudit } from '../audit/db/auditLogging';
-import { requireProjectAccess } from '../auth/authorization';
+import { filterVisibleEntities, requireProjectAccess } from '../auth/authorization';
+import { listAllCatalogEntities } from '../catalog/entityLoader';
 import { HTTPError } from 'h3';
 
 vi.mock('../auth/authorization', () => ({
+  buildApiEntityAuthCtx: vi.fn(async () => ({
+    userId: 'user-1',
+    globalPermissions: new Set(['admin_platform']),
+    workspaceRole: null,
+    workspaceRoles: new Map(),
+    teamRolesByTeam: new Map(),
+    schemas: new Map(),
+    entities: new Map(),
+    grants: []
+  })),
   buildApiAuthCtx: vi.fn(async () => ({
     userId: 'user-1',
     globalPermissions: new Set(['admin_platform']),
@@ -24,7 +35,12 @@ vi.mock('../auth/authorization', () => ({
     grants: []
   })),
   requireProjectAction: vi.fn(),
-  requireProjectAccess: vi.fn()
+  requireProjectAccess: vi.fn(),
+  filterVisibleEntities: vi.fn((_ctx: unknown, entities: unknown[]) => entities)
+}));
+
+vi.mock('../catalog/db/entityPermissionScope', () => ({
+  buildEntityViewPermissionScope: vi.fn(() => undefined)
 }));
 
 vi.mock('../workspace/resolveWorkspace', () => ({
@@ -498,6 +514,13 @@ describe('reading earlier assessment cycles', () => {
 
   const recurring = makeAssessment('open', { current_occurrence: 3 });
 
+  beforeEach(() => {
+    vi.mocked(listAllCatalogEntities).mockResolvedValue([makeEntity({ id: 'entity-1' })]);
+    vi.mocked(filterVisibleEntities).mockImplementation(
+      ((_ctx: unknown, list: unknown[]) => list) as never
+    );
+  });
+
   it('defaults to the current cycle', async () => {
     const db = makeReadDb(recurring);
     const result = await listAssessmentResponses(db, 'ws-1', 'asmnt-1', event);
@@ -548,6 +571,58 @@ describe('reading earlier assessment cycles', () => {
     });
     await expect(listAssessmentResponses(db, 'ws-1', 'asmnt-1', event, 1)).resolves.toEqual([]);
     expect(db.project.assessmentResponses.listAssessmentResponses).not.toHaveBeenCalled();
+  });
+
+  describe('entity visibility', () => {
+    const responseFor = (entityId: string, occurrence: number) => ({
+      id: `resp-${entityId}-${occurrence}`,
+      workspace: 'ws-1',
+      assessment_id: 'asmnt-1',
+      entity_id: entityId,
+      occurrence,
+      values: { f1: 3 },
+      created_at: now,
+      updated_at: now,
+      updated_by: null,
+      updated_by_name: null
+    });
+
+    const setup = () => {
+      const db = makeReadDb(recurring);
+      vi.mocked(db.project.assessmentResponses.listAssessmentResponses).mockImplementation(
+        async (_ws: string, _id: string, occurrence: number) => [
+          responseFor('entity-1', occurrence),
+          responseFor('entity-2', occurrence)
+        ]
+      );
+      const entities = [
+        makeEntity({ id: 'entity-1', name: 'Visible One' } as Partial<EntityDbResult>),
+        makeEntity({ id: 'entity-2', name: 'Restricted Two' } as Partial<EntityDbResult>)
+      ];
+      vi.mocked(listAllCatalogEntities).mockResolvedValue(entities);
+      vi.mocked(filterVisibleEntities).mockImplementation(((
+        _ctx: unknown,
+        list: EntityDbResult[]
+      ) => list.filter(e => e.id === 'entity-1')) as never);
+      return db;
+    };
+
+    it.each([undefined, 1, 3])(
+      'omits responses for restricted entities (cycle %s)',
+      async cycle => {
+        const db = setup();
+        const result = await listAssessmentResponses(db, 'ws-1', 'asmnt-1', event, cycle);
+        expect(result.map(r => r.entity_id)).toEqual(['entity-1']);
+      }
+    );
+
+    it.each([undefined, 1, 3])('omits restricted entities from the CSV (cycle %s)', async cycle => {
+      const db = setup();
+      const result = await exportAssessmentResponsesCsv(db, 'ws-1', 'asmnt-1', event, cycle);
+      const csv = await result.body.text();
+      expect(csv).toContain('Visible One');
+      expect(csv).not.toContain('Restricted Two');
+    });
   });
 
   it('exports a requested earlier cycle with the cycle in the filename', async () => {
