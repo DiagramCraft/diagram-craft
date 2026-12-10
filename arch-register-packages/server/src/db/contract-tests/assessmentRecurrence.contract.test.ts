@@ -22,8 +22,9 @@ import {
 const mocks = vi.hoisted(() => ({ workspace: '', userId: '' }));
 
 vi.mock('../../domain/auth/authorization', () => ({
-  buildApiAuthCtx: vi.fn(async () => ({ userId: mocks.userId })),
+  buildApiEntityAuthCtx: vi.fn(async () => ({ userId: mocks.userId })),
   canAccessProject: vi.fn(() => true),
+  filterVisibleEntities: vi.fn((_context, entities) => entities),
   requireProjectAccess: vi.fn(),
   requireProjectAction: vi.fn()
 }));
@@ -244,13 +245,102 @@ runContractSuiteAgainstBothDrivers('Assessment recurrence idempotency', getDb =>
     expect(await db.governance.listCases(workspace, { subjectId: assessment.id })).toHaveLength(1);
   });
 
-  it('rolls back the claim and all recurrence side effects when governance fails', async () => {
+  const teamRow = (workspace: string, id: string, sortOrder: number) => ({
+    id,
+    workspace,
+    name: `Team ${sortOrder}`,
+    sort_order: sortOrder,
+    color: null,
+    description: '',
+    created_at: now
+  });
+
+  // Wraps db so that creating a governance assignment inside a transaction fails
+  const withFailingAssignments = (db: DatabaseAdapter): DatabaseAdapter => {
+    const bindFns = <T extends object>(target: T, overrides: Record<string, unknown>) =>
+      new Proxy(target, {
+        get: (t, prop) => {
+          if (typeof prop === 'string' && prop in overrides) return overrides[prop];
+          const value = Reflect.get(t, prop);
+          return typeof value === 'function' ? value.bind(t) : value;
+        }
+      });
+    const core = bindFns(db.core, {
+      transaction: (cb: (tx: DatabaseAdapter) => Promise<unknown>) =>
+        db.core.transaction(tx =>
+          cb(
+            bindFns(tx, {
+              governance: bindFns(tx.governance, {
+                createAssignment: async () => {
+                  throw new Error('assignment failed');
+                }
+              })
+            }) as DatabaseAdapter
+          )
+        )
+    });
+    return bindFns(db, { core }) as DatabaseAdapter;
+  };
+
+  it('skips removed teams and keeps acknowledgements for remaining teams on rollover', async () => {
     const db = getDb();
-    const missingTeamId = randomUUID();
+    const teamA = randomUUID();
+    const teamB = randomUUID();
     const { workspace, assessment, pendingJobId } = await createPendingAssessment(db, {
-      assignedTeamIds: [missingTeamId]
+      assignedTeamIds: []
+    });
+    await db.workspace.replaceTeams(workspace, [
+      teamRow(workspace, teamA, 0),
+      teamRow(workspace, teamB, 1)
+    ]);
+    const stored = await db.project.assessments.getAssessmentById(workspace, assessment.id);
+    await db.project.assessments.updateAssessment(workspace, stored!.project_id, stored!.id, {
+      ...stored!,
+      assigned_team_ids: [teamA, teamB]
     });
     const handler = createAssessmentRecurrenceJobHandler(db);
+
+    // Team B is removed before the rollover runs
+    await db.workspace.replaceTeams(workspace, [teamRow(workspace, teamA, 0)]);
+    await handler(handlerContext(workspace, assessment.id, pendingJobId));
+
+    const after = await db.project.assessments.getAssessmentById(workspace, assessment.id);
+    expect(after).toMatchObject({ current_occurrence: 2, assigned_team_ids: [teamA] });
+    expect(await listAssessmentRuns(db, workspace)).toHaveLength(2);
+    const cases = await db.governance.listCases(workspace, { subjectId: assessment.id });
+    expect(cases).toHaveLength(1);
+  });
+
+  it('rolls over without a case when all assigned teams were removed', async () => {
+    const db = getDb();
+    const { workspace, assessment, pendingJobId } = await createPendingAssessment(db, {
+      assignedTeamIds: [randomUUID()]
+    });
+    const handler = createAssessmentRecurrenceJobHandler(db);
+
+    await handler(handlerContext(workspace, assessment.id, pendingJobId));
+
+    expect(await db.project.assessments.getAssessmentById(workspace, assessment.id)).toMatchObject({
+      current_occurrence: 2,
+      assigned_team_ids: []
+    });
+    expect(await listAssessmentRuns(db, workspace)).toHaveLength(2);
+    expect(await db.governance.listCases(workspace, { subjectId: assessment.id })).toHaveLength(0);
+  });
+
+  it('rolls back the claim and all recurrence side effects when governance fails', async () => {
+    const db = getDb();
+    const teamId = randomUUID();
+    const { workspace, assessment, pendingJobId } = await createPendingAssessment(db, {
+      assignedTeamIds: []
+    });
+    await db.workspace.replaceTeams(workspace, [teamRow(workspace, teamId, 0)]);
+    const stored = await db.project.assessments.getAssessmentById(workspace, assessment.id);
+    await db.project.assessments.updateAssessment(workspace, stored!.project_id, stored!.id, {
+      ...stored!,
+      assigned_team_ids: [teamId]
+    });
+    const handler = createAssessmentRecurrenceJobHandler(withFailingAssignments(db));
 
     await expect(handler(handlerContext(workspace, assessment.id, pendingJobId))).rejects.toThrow();
 

@@ -115,6 +115,23 @@ const assessmentRecurrenceSchema = z
   ])
   .describe('Recurrence rule; "none" means this is a one-off assessment');
 
+/**
+ * The shortest possible cycle length in days. Monthly cycles use 28 days (the shortest month) so a
+ * response window that passes this check fits inside every cycle.
+ */
+export const minRecurrenceIntervalDays = (
+  recurrence: z.infer<typeof assessmentRecurrenceSchema>
+): number | null => {
+  switch (recurrence.type) {
+    case 'none':
+      return null;
+    case 'weekly':
+      return recurrence.intervalWeeks * 7;
+    case 'monthly':
+      return recurrence.intervalMonths * 28;
+  }
+};
+
 const assessmentSchema = z.object({
   id: z.string().describe('Unique assessment identifier'),
   workspace: z.string().describe('Parent workspace identifier'),
@@ -258,6 +275,26 @@ const assessmentBodySchema = z
     body => (body.recurrence?.type ?? 'none') === 'none' || (body.response_window_days ?? 0) > 0,
     {
       message: 'Recurring assessments require a positive response_window_days',
+      path: ['response_window_days']
+    }
+  )
+  .refine(
+    body => {
+      const minDays = minRecurrenceIntervalDays(body.recurrence ?? { type: 'none' });
+      return minDays === null || (body.response_window_days ?? 0) <= minDays;
+    },
+    {
+      message: 'The response window cannot be longer than the recurrence interval',
+      path: ['response_window_days']
+    }
+  )
+  .refine(
+    body => {
+      const minDays = minRecurrenceIntervalDays(body.recurrence ?? { type: 'none' });
+      return minDays === null || (body.response_window_days ?? 0) <= minDays;
+    },
+    {
+      message: 'The response window cannot be longer than the recurrence interval',
       path: ['response_window_days']
     }
   );

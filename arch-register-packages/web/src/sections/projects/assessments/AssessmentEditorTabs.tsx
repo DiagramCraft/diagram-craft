@@ -18,7 +18,7 @@ import { PrincipalPicker } from '../../../components/PrincipalPicker';
 import { useWorkspaceContext } from '../../../layouts/WorkspaceContext';
 import { AssessmentScopeFilterBuilder } from './AssessmentScopeFilterBuilder';
 import { AssessmentFieldRow } from './AssessmentFieldRow';
-import type { AssessmentEditorController } from './assessmentEditorState';
+import { getRecurrenceErrors, type AssessmentEditorController } from './assessmentEditorState';
 import { GroupedListEditor } from '../../../components/GroupedListEditor';
 import styles from './AssessmentEditorTabs.module.css';
 import sharedStyles from './assessment-editor-shared.module.css';
@@ -308,11 +308,12 @@ export const AssessmentFieldsTab = ({ editor }: { editor: AssessmentEditorContro
 
 export const AssessmentAdvancedTab = ({ editor }: { editor: AssessmentEditorController }) => {
   const { draft, actions } = editor;
+  const recurrenceErrors = getRecurrenceErrors(draft);
   return (
     <Stack>
       <FormElement
         label="Recurrence"
-        hint="The interval sets when each new response cycle opens. The response window sets its due date."
+        hint="The interval sets when each new response cycle opens. The response window sets each cycle's due date, including the first when no due date is set, and cannot be longer than the interval."
       >
         <ToggleButtonGroup.Root
           type="single"
@@ -330,13 +331,18 @@ export const AssessmentAdvancedTab = ({ editor }: { editor: AssessmentEditorCont
         <div className={sharedStyles.editorTopRow}>
           <FormElement
             label={draft.recurrenceType === 'weekly' ? 'Every N weeks' : 'Every N months'}
+            error={recurrenceErrors.interval}
           >
             <TextInput
-              value={String(draft.recurrenceInterval)}
+              value={draft.recurrenceInterval}
               onChange={value => actions.onRecurrenceIntervalChange(value ?? '')}
             />
           </FormElement>
-          <FormElement label="Response window (days)" required>
+          <FormElement
+            label="Response window (days)"
+            required
+            error={recurrenceErrors.responseWindow}
+          >
             <TextInput
               value={draft.responseWindowDays}
               onChange={value => actions.onResponseWindowDaysChange(value ?? '')}

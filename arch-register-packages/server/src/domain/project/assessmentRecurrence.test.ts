@@ -1,5 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { computeNextOccurrenceAt, validateAssessmentRecurrence } from './assessmentRecurrence';
+import {
+  computeCycleDueAt,
+  computeNextOccurrenceAt,
+  validateAssessmentRecurrence
+} from './assessmentRecurrence';
+
+describe('computeCycleDueAt', () => {
+  const from = new Date('2026-01-01T00:00:00.000Z');
+
+  it('adds the response window in days', () => {
+    expect(computeCycleDueAt(from, 14)).toEqual(new Date('2026-01-15T00:00:00.000Z'));
+  });
+
+  it('returns null without a window', () => {
+    expect(computeCycleDueAt(from, null)).toBeNull();
+  });
+});
 
 describe('validateAssessmentRecurrence', () => {
   it('accepts a none recurrence', () => {

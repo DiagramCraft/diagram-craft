@@ -19,6 +19,9 @@ export const validateAssessmentRecurrence = (recurrence: AssessmentRecurrence) =
   }
 };
 
+export const computeCycleDueAt = (from: Date, responseWindowDays: number | null): Date | null =>
+  responseWindowDays ? new Date(from.getTime() + responseWindowDays * DAY_MS) : null;
+
 export const computeNextOccurrenceAt = (recurrence: AssessmentRecurrence, from: Date): Date => {
   validateAssessmentRecurrence(recurrence);
   switch (recurrence.type) {

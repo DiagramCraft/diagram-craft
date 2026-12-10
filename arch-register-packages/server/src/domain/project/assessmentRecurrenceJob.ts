@@ -3,10 +3,11 @@ import { enqueueOneOffJobRun } from '../jobs/jobOperations';
 import { RetryableJobError } from '../jobs/jobRetry';
 import { logAudit, extractEntityFields, computeChanges } from '../audit/db/auditLogging';
 import { getSystemUserId } from '../auth/systemUsers';
-import { computeNextOccurrenceAt } from './assessmentRecurrence';
+import { computeCycleDueAt, computeNextOccurrenceAt } from './assessmentRecurrence';
 import {
   openAssessmentGovernanceCase,
-  closeAssessmentGovernanceCase
+  closeAssessmentGovernanceCase,
+  filterExistingTeamIds
 } from './assessmentGovernance';
 import type { AssessmentDbResult, AssessmentDbUpdate } from './db/projectDatabase';
 
@@ -186,15 +187,19 @@ const rollover = (
     const now = new Date();
     await closeAssessmentGovernanceCase(tx, context.workspace, consumed.id);
 
+    const assignedTeamIds = await filterExistingTeamIds(
+      tx,
+      context.workspace,
+      consumed.assigned_team_ids
+    );
     const reopened = await tx.project.assessments.updateAssessment(
       context.workspace,
       consumed.project_id,
       consumed.id,
       toUpdateInput(consumed, {
+        assigned_team_ids: assignedTeamIds,
         current_occurrence: consumed.current_occurrence + 1,
-        due_at: consumed.response_window_days
-          ? new Date(now.getTime() + consumed.response_window_days * 24 * 60 * 60 * 1000)
-          : null,
+        due_at: computeCycleDueAt(now, consumed.response_window_days),
         updated_at: now
       })
     );

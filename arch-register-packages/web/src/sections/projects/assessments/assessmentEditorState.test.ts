@@ -5,6 +5,7 @@ import {
   canSaveAssessmentDraft,
   createInitialAssessmentEditorDraft,
   getAssessmentRecurrence,
+  getRecurrenceErrors,
   getResponseWindowDaysNumber,
   uniqueAssessmentFieldId
 } from './assessmentEditorState';
@@ -50,7 +51,7 @@ describe('assessment editor state helpers', () => {
       name: 'Security readiness',
       dueAt: '2026-08-20',
       recurrenceType: 'weekly',
-      recurrenceInterval: 2,
+      recurrenceInterval: '2',
       responseWindowDays: '14',
       status: 'open'
     });
@@ -69,7 +70,7 @@ describe('assessment editor state helpers', () => {
     const draft = createInitialAssessmentEditorDraft(null);
     draft.name = 'Quarterly review';
     draft.recurrenceType = 'monthly';
-    draft.recurrenceInterval = 3;
+    draft.recurrenceInterval = '3';
     draft.responseWindowDays = '21';
 
     expect(getAssessmentRecurrence(draft)).toEqual({ type: 'monthly', intervalMonths: 3 });
@@ -78,6 +79,44 @@ describe('assessment editor state helpers', () => {
 
     draft.responseWindowDays = '';
     expect(canSaveAssessmentDraft(draft)).toBe(false);
+  });
+
+  it('rejects values the API would reject', () => {
+    const draft = createInitialAssessmentEditorDraft(null);
+    draft.name = 'Weekly review';
+    draft.recurrenceType = 'weekly';
+    draft.recurrenceInterval = '2';
+
+    for (const bad of ['0', '-3', '1.5', 'abc', '15', '']) {
+      draft.responseWindowDays = bad;
+      expect(canSaveAssessmentDraft(draft), bad).toBe(false);
+    }
+    draft.responseWindowDays = '14';
+    expect(canSaveAssessmentDraft(draft)).toBe(true);
+
+    for (const bad of ['', '0', '1.5', 'x']) {
+      draft.recurrenceInterval = bad;
+      expect(getRecurrenceErrors(draft).interval, bad).toBeDefined();
+      expect(canSaveAssessmentDraft(draft), bad).toBe(false);
+    }
+  });
+
+  it('rejects a window longer than the interval', () => {
+    const draft = createInitialAssessmentEditorDraft(null);
+    draft.name = 'Weekly review';
+    draft.recurrenceType = 'weekly';
+    draft.recurrenceInterval = '1';
+    draft.responseWindowDays = '14';
+
+    expect(getRecurrenceErrors(draft).responseWindow).toContain('7 days');
+    draft.responseWindowDays = '7';
+    expect(getRecurrenceErrors(draft)).toEqual({});
+  });
+
+  it('omits the response window for one-off assessments', () => {
+    const draft = createInitialAssessmentEditorDraft(null);
+    draft.responseWindowDays = '14';
+    expect(buildAssessmentFormData(draft).response_window_days).toBeNull();
   });
 
   it('serializes confirm-only drafts without fields or groups', () => {
