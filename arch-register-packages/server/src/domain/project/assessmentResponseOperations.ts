@@ -1,6 +1,11 @@
 import type { DatabaseAdapter } from '../../db/database';
 import type { AuthenticatedEvent } from '../../middleware/auth';
-import { requireProjectAccess, requireProjectAction } from '../auth/authorization';
+import {
+  filterVisibleEntities,
+  requireProjectAccess,
+  requireProjectAction
+} from '../auth/authorization';
+import { buildEntityViewPermissionScope } from '../catalog/db/entityPermissionScope';
 import { logAudit, extractEntityFields, computeChanges } from '../audit/db/auditLogging';
 import { httpAssert } from '../../utils/httpAssert';
 import { runAuthorizedOperation } from '../operation';
@@ -20,6 +25,19 @@ import { listAllCatalogEntities } from '../catalog/entityLoader';
 import { generateCsv } from '../../utils/csv';
 import { assertNoDerivedFieldWrites, materializeDerivedFields } from '../derived/derivedFields';
 import { assessmentScopeHasRestrictedConditions } from './assessmentScopeAccess';
+
+// Entities the caller may view; response rows and CSV rows for any other entity must not be exposed.
+const listVisibleEntities = async (
+  db: DatabaseAdapter,
+  ws: string,
+  authCtx: Parameters<typeof filterVisibleEntities>[0]
+) =>
+  filterVisibleEntities(
+    authCtx,
+    await listAllCatalogEntities(db, ws, {
+      permissionScope: buildEntityViewPermissionScope(authCtx)
+    })
+  );
 
 const getProjectOrThrow = async (db: DatabaseAdapter, ws: string, projectId: string) => {
   const project = await db.project.projects.getProject(ws, projectId);
@@ -56,7 +74,7 @@ export const listAssessmentResponses = async (
   return runAuthorizedOperation({
     db: db,
     event: event,
-    scope: { kind: 'workspace', workspace: workspace },
+    scope: { kind: 'entity', workspace: workspace },
     fallback: 'Failed to retrieve assessment responses',
     operation: async ({ ws, authCtx }) => {
       const assessment = await getAssessmentOrThrow(db, ws, assessmentId);
@@ -65,12 +83,18 @@ export const listAssessmentResponses = async (
       const requestedOccurrence = resolveRequestedOccurrence(assessment, occurrence);
       const schemas = await db.catalog.listSchemas(ws);
       if (assessmentScopeHasRestrictedConditions(assessment, schemas, authCtx)) return [];
-      const rows = await db.project.assessmentResponses.listAssessmentResponses(
-        ws,
-        assessmentId,
-        requestedOccurrence
-      );
-      return rows.map(row => toApiAssessmentResponse(row, assessment));
+      const [rows, visibleEntities] = await Promise.all([
+        db.project.assessmentResponses.listAssessmentResponses(
+          ws,
+          assessmentId,
+          requestedOccurrence
+        ),
+        listVisibleEntities(db, ws, authCtx)
+      ]);
+      const visibleEntityIds = new Set(visibleEntities.map(entity => entity.id));
+      return rows
+        .filter(row => visibleEntityIds.has(row.entity_id))
+        .map(row => toApiAssessmentResponse(row, assessment));
     }
   });
 };
@@ -208,7 +232,7 @@ export const exportAssessmentResponsesCsv = async (
   return runAuthorizedOperation({
     db: db,
     event: event,
-    scope: { kind: 'workspace', workspace: workspace },
+    scope: { kind: 'entity', workspace: workspace },
     fallback: 'Failed to export assessment results',
     operation: async ({ ws, authCtx }) => {
       const assessment = await getAssessmentOrThrow(db, ws, assessmentId);
@@ -216,7 +240,7 @@ export const exportAssessmentResponsesCsv = async (
       requireProjectAccess(authCtx, project.owner);
       const requestedOccurrence = resolveRequestedOccurrence(assessment, occurrence);
       const [allEntities, responses, enums, schemas] = await Promise.all([
-        listAllCatalogEntities(db, ws),
+        listVisibleEntities(db, ws, authCtx),
         db.project.assessmentResponses.listAssessmentResponses(
           ws,
           assessmentId,
