@@ -741,6 +741,27 @@ describe('deleteAssessment', () => {
     expect(deleteRow).not.toHaveBeenCalled();
   });
 
+  it('locks the assessment row before counting responses', async () => {
+    const { db } = makeDb(0);
+
+    await deleteAssessment(db, 'ws-1', 'assessment-1', event);
+
+    const lockCall = vi
+      .mocked(db.project.assessments.getAssessmentById)
+      .mock.calls.findIndex(call => (call as unknown[])[2] !== undefined);
+    expect(vi.mocked(db.project.assessments.getAssessmentById).mock.calls[lockCall]).toEqual([
+      'ws-1',
+      'assessment-1',
+      { forUpdate: true }
+    ]);
+    expect(
+      vi.mocked(db.project.assessments.getAssessmentById).mock.invocationCallOrder[lockCall]
+    ).toBeLessThan(
+      vi.mocked(db.project.assessmentResponses.countAssessmentResponses).mock
+        .invocationCallOrder[0]!
+    );
+  });
+
   it('deletes an assessment without responses', async () => {
     const { db, deleteRow } = makeDb(0);
 

@@ -109,7 +109,6 @@ const makeDb = (existing = makeAssessment()) => {
         )
       },
       assessmentResponses: {
-        listAllAssessmentResponses: vi.fn(async () => []),
         updateAssessmentResponseDerivedFields: vi.fn(async () => undefined),
         listAssessmentResponses: vi.fn(async () => [])
       }
@@ -294,7 +293,6 @@ describe('assessment derived field recalculation on update', () => {
       event
     );
 
-    expect(db.project.assessmentResponses.listAllAssessmentResponses).not.toHaveBeenCalled();
     expect(
       db.project.assessmentResponses.updateAssessmentResponseDerivedFields
     ).not.toHaveBeenCalled();
@@ -325,7 +323,6 @@ describe('assessment derived field recalculation on update', () => {
       'assessment-1',
       2
     );
-    expect(db.project.assessmentResponses.listAllAssessmentResponses).not.toHaveBeenCalled();
     const calls = vi.mocked(db.project.assessmentResponses.updateAssessmentResponseDerivedFields)
       .mock.calls;
     expect(calls).toHaveLength(1);

@@ -589,6 +589,10 @@ export const deleteAssessment = async (
       );
 
       await db.core.transaction(async tx => {
+        // Lock the assessment first so a concurrent first response cannot commit between the
+        // count and the delete and be erased by the cascade.
+        const locked = await tx.project.assessments.getAssessmentById(ws, id, { forUpdate: true });
+        httpAssert.present(locked, { status: 404, message: `Assessment '${id}' not found` });
         // Count responses across all cycles; cascade would otherwise erase earlier cycles
         const responseCount = await tx.project.assessmentResponses.countAssessmentResponses(ws, id);
         httpAssert.true(responseCount === 0, {

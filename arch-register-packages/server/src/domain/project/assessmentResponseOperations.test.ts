@@ -298,6 +298,23 @@ describe('upsertAssessmentResponse', () => {
     expect(db.project.assessmentResponses.upsertAssessmentResponse).not.toHaveBeenCalled();
   });
 
+  it('locks the assessment row in the write transaction', async () => {
+    const db = makeDb(makeAssessment('open'));
+
+    await upsertAssessmentResponse(
+      db,
+      'ws-1',
+      'asmnt-1',
+      'entity-1',
+      { expected_occurrence: 1, values: { f1: 5 } },
+      event
+    );
+
+    expect(db.project.assessments.getAssessmentById).toHaveBeenLastCalledWith('ws-1', 'asmnt-1', {
+      forUpdate: true
+    });
+  });
+
   it('writes to the occurrence the caller was editing', async () => {
     const db = makeDb(makeAssessment('open', { current_occurrence: 3 }));
 
