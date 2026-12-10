@@ -258,7 +258,11 @@ const assessmentBodySchema = z
       .nullable()
       .optional()
       .describe('Optional ISO 8601 due date applied when the assessment opens'),
-    recurrence: assessmentRecurrenceSchema.optional().default({ type: 'none' }),
+    recurrence: assessmentRecurrenceSchema
+      .optional()
+      .describe(
+        'Recurrence rule; "none" means a one-off assessment. Defaults to "none" on create and keeps the current rule when omitted on update'
+      ),
     response_window_days: z
       .number()
       .int()
@@ -275,16 +279,6 @@ const assessmentBodySchema = z
     body => (body.recurrence?.type ?? 'none') === 'none' || (body.response_window_days ?? 0) > 0,
     {
       message: 'Recurring assessments require a positive response_window_days',
-      path: ['response_window_days']
-    }
-  )
-  .refine(
-    body => {
-      const minDays = minRecurrenceIntervalDays(body.recurrence ?? { type: 'none' });
-      return minDays === null || (body.response_window_days ?? 0) <= minDays;
-    },
-    {
-      message: 'The response window cannot be longer than the recurrence interval',
       path: ['response_window_days']
     }
   )

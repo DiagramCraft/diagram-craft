@@ -1405,7 +1405,8 @@
         - @id:ar.assessments.recurrence Users can configure an assessment to recur weekly or monthly (with a
           configurable interval, so quarterly or annual cadences are just a monthly interval of 3 or 12) and set a
           response window in days. The configured interval schedules each new response cycle, and the response window
-          sets that cycle's due date, including the first cycle when no explicit due date is set. The window must be
+          sets that cycle's due date, including the first cycle when no explicit due date is set. Changing the
+          recurrence of an open assessment immediately reschedules or cancels its next reopening. The window must be
           a whole number of days and cannot be longer than the interval. Prior responses are preserved but no longer count toward completion, so teams
           re-attest each cycle rather than seeing stale "complete" state, and the assigned teams' governance inbox
           acknowledgement task is recreated for the new cycle. The assessment card shows the current cycle number
