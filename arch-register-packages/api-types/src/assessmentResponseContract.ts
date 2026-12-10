@@ -1,6 +1,11 @@
 import { oc } from '@orpc/contract';
 import { z } from 'zod';
 import { ws } from '@arch-register/api-types/common';
+import {
+  assessmentFieldSchema,
+  assessmentGroupSchema,
+  assessmentModeSchema
+} from '@arch-register/api-types/assessmentContract';
 
 const wsAndAssessmentId = ws.extend({
   assessmentId: z.string().describe('Assessment identifier')
@@ -28,6 +33,21 @@ const assessmentResponseSchema = z.object({
     .string()
     .nullable()
     .describe('Display name of the user who last updated this response')
+});
+
+const assessmentCycleSchema = z.object({
+  occurrence: z.number().int().min(1).describe('Assessment cycle this definition applies to'),
+  mode: assessmentModeSchema,
+  fields: z.array(assessmentFieldSchema).describe('Fields the cycle was answered with'),
+  groups: z.array(assessmentGroupSchema).describe('Field groups the cycle was answered with'),
+  scope: z.array(z.string()).describe('Schema ids that were in scope for the cycle'),
+  entity_ids: z
+    .array(z.string())
+    .nullable()
+    .describe('Entities in scope when the cycle ended; null when the cycle was not recorded'),
+  recorded: z
+    .boolean()
+    .describe('False for the current cycle and for earlier cycles that predate recording')
 });
 
 const occurrenceQuerySchema = z
@@ -99,6 +119,18 @@ export const assessmentResponseContract = oc.tag('Assessments').router({
       )
       .errors(assessmentOccurrenceConflict)
       .output(assessmentResponseSchema),
+    getCycle: oc
+      .route({
+        method: 'GET',
+        path: '/{workspace}/assessments/{assessmentId}/cycle',
+        inputStructure: 'detailed',
+        summary: 'Get the definition of an assessment cycle',
+        description:
+          'Retrieves the fields, mode and scope a cycle was answered under. Earlier cycles use the definition recorded when they ended; the current cycle and cycles that predate recording use the live definition.',
+        tags: ['Assessments']
+      })
+      .input(z.object({ params: wsAndAssessmentId, query: occurrenceQuerySchema }))
+      .output(assessmentCycleSchema),
     exportCsv: oc
       .route({
         method: 'GET',
@@ -123,5 +155,6 @@ export const assessmentResponseContract = oc.tag('Assessments').router({
 });
 
 export type AssessmentResponseStatus = z.infer<typeof assessmentResponseStatusSchema>;
+export type AssessmentCycle = z.infer<typeof assessmentCycleSchema>;
 export type AssessmentResponse = z.infer<typeof assessmentResponseSchema>;
 export type UpsertAssessmentResponseRequest = z.infer<typeof upsertAssessmentResponseBodySchema>;

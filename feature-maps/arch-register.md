@@ -1419,6 +1419,9 @@
           landing in the new cycle, and open views refresh to the current cycle. The assessment screen defaults to the
           current cycle and lets reviewers select an earlier cycle to inspect its responses, summary, and per-response
           history read-only, and to export that cycle to CSV, subject to the same access checks as the current cycle.
+          An earlier cycle is shown and exported with the fields, entities, and completion rules it was answered
+          under, so later scope or field changes do not hide recorded answers or change its completion state; cycles
+          that predate this recording use the current definition but still show every recorded answer.
 
     - @id:ar.content Users can maintain Markdown, diagram, and document content at workspace, project, and entity
       scopes.

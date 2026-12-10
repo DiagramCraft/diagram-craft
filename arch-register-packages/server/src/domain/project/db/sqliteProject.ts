@@ -1,6 +1,7 @@
 import type { Database as DatabaseType } from 'better-sqlite3';
 import type { ProjectDatabase } from './projectDatabase';
 import { SqliteAssessmentDatabase } from './sqliteAssessmentDatabase';
+import { SqliteAssessmentCycleDatabase } from './sqliteAssessmentCycleDatabase';
 import { SqliteAssessmentResponseDatabase } from './sqliteAssessmentResponseDatabase';
 import { SqliteContentNodeDatabase } from './sqliteContentNodeDatabase';
 import { SqliteDiagramEntityRefDatabase } from './sqliteDiagramEntityRefDatabase';
@@ -18,6 +19,7 @@ export class SqliteProjectDatabase implements ProjectDatabase {
   readonly assessments: SqliteAssessmentDatabase;
   readonly milestones: SqliteProjectMilestoneDatabase;
   readonly assessmentResponses: SqliteAssessmentResponseDatabase;
+  readonly assessmentCycles: SqliteAssessmentCycleDatabase;
 
   constructor(getDb: () => DatabaseType) {
     this.projects = new SqliteProjectCrudDatabase(getDb);
@@ -28,5 +30,6 @@ export class SqliteProjectDatabase implements ProjectDatabase {
     this.assessments = new SqliteAssessmentDatabase(getDb);
     this.milestones = new SqliteProjectMilestoneDatabase(getDb);
     this.assessmentResponses = new SqliteAssessmentResponseDatabase(getDb);
+    this.assessmentCycles = new SqliteAssessmentCycleDatabase(getDb);
   }
 }

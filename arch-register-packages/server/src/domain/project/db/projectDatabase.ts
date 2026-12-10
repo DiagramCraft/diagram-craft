@@ -1,5 +1,10 @@
 import type { AssessmentDatabase } from './assessmentDatabase';
+import type { AssessmentCycleDatabase } from './assessmentCycleDatabase';
 import type { AssessmentResponseDatabase } from './assessmentResponseDatabase';
+export type {
+  AssessmentCycleDatabase,
+  AssessmentCycleDbResult
+} from './assessmentCycleDatabase';
 import type { ContentNodeDatabase } from './contentNodeDatabase';
 import type { DiagramEntityRefDatabase } from './diagramEntityRefDatabase';
 import type { MarkdownRevisionDatabase } from './markdownRevisionDatabase';
@@ -16,6 +21,7 @@ export type ProjectDatabase = {
   assessments: AssessmentDatabase;
   milestones: ProjectMilestoneDatabase;
   assessmentResponses: AssessmentResponseDatabase;
+  assessmentCycles: AssessmentCycleDatabase;
 };
 
 export type {

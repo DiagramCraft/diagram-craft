@@ -90,11 +90,22 @@ const makeDb = (row: AssessmentDbResult) => {
       }
     )
   };
+  const cycles: Record<string, unknown>[] = [];
+  const assessmentCycles = {
+    getAssessmentCycle: vi.fn(async () => null),
+    insertAssessmentCycleIfAbsent: vi.fn(async (input: Record<string, unknown>) => {
+      if (!cycles.some(c => c['occurrence'] === input['occurrence'])) cycles.push(input);
+    })
+  };
   const db = {
     project: {
       assessments: {
         ...assessments
-      }
+      },
+      assessmentCycles
+    },
+    catalog: {
+      listEntitiesPaginated: vi.fn(async () => [])
     },
     workspace: {
       listTeams: vi.fn(async () => [{ id: 'team-a' }])
@@ -122,6 +133,8 @@ const makeDb = (row: AssessmentDbResult) => {
     jobs,
     governance,
     assessments,
+    assessmentCycles,
+    cycles,
     getStored: () => stored
   };
 };
@@ -350,6 +363,28 @@ describe('createAssessmentRecurrenceJobHandler', () => {
     expect(stored.due_at!.getTime()).toBeLessThanOrEqual(Date.now() + 7 * dayMs);
     expect(stored.pending_occurrence_job_run_id).toBe('run-1');
     expect(result).toMatchObject({ assessmentId: 'assessment-1', occurrence: 2 });
+  });
+
+  it('records the definition of the ended cycle on rollover', async () => {
+    const row = baseRow({ pending_occurrence_job_run_id: 'run-0' });
+    const { db, cycles } = makeDb(row);
+    const handler = createAssessmentRecurrenceJobHandler(db);
+
+    await handler({
+      jobId: 'run-0',
+      workspace: 'ws-1',
+      payload: { assessmentId: 'assessment-1' },
+      signal: new AbortController().signal
+    });
+
+    expect(cycles).toHaveLength(1);
+    expect(cycles[0]).toMatchObject({
+      assessment_id: 'assessment-1',
+      occurrence: 1,
+      fields: row.fields,
+      mode: row.mode,
+      scope: row.scope
+    });
   });
 
   it('preserves the assessment type across a rollover', async () => {

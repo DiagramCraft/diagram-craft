@@ -182118,6 +182118,399 @@
         }
       }
     },
+    "/{workspace}/assessments/{assessmentId}/cycle": {
+      "get": {
+        "operationId": "assessmentResponses.getCycle",
+        "summary": "Get the definition of an assessment cycle",
+        "description": "Retrieves the fields, mode and scope a cycle was answered under. Earlier cycles use the definition recorded when they ended; the current cycle and cycles that predate recording use the live definition.",
+        "tags": [
+          "Assessments",
+          "Assessments"
+        ],
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "assessmentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Assessment identifier"
+            }
+          },
+          {
+            "name": "occurrence",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991,
+              "description": "Assessment cycle to read. Defaults to the current cycle."
+            },
+            "allowEmptyValue": true,
+            "allowReserved": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "occurrence": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991,
+                      "description": "Assessment cycle this definition applies to"
+                    },
+                    "mode": {
+                      "enum": [
+                        "fields",
+                        "confirm"
+                      ],
+                      "type": "string",
+                      "description": "Whether entities are assessed by filling in fields, or by a single \"confirmed accurate\" action"
+                    },
+                    "fields": {
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "description": "Unique field identifier"
+                              },
+                              "label": {
+                                "type": "string",
+                                "description": "Field label shown to the person completing the assessment"
+                              },
+                              "requirementLevel": {
+                                "enum": [
+                                  "required",
+                                  "optional"
+                                ],
+                                "type": "string",
+                                "description": "Whether a response to this field is required or optional"
+                              },
+                              "groupId": {
+                                "type": "string",
+                                "description": "Id of the presentation-only group this field belongs to; omitted means ungrouped"
+                              },
+                              "type": {
+                                "const": "rating",
+                                "description": "Numeric score field (1-5 by default)"
+                              },
+                              "max": {
+                                "type": "integer",
+                                "minimum": 2,
+                                "maximum": 10,
+                                "description": "Upper bound of the rating scale; defaults to 5 when omitted"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "label",
+                              "requirementLevel",
+                              "type"
+                            ]
+                          },
+                          {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "description": "Unique field identifier"
+                                  },
+                                  "label": {
+                                    "type": "string",
+                                    "description": "Field label shown to the person completing the assessment"
+                                  },
+                                  "requirementLevel": {
+                                    "enum": [
+                                      "required",
+                                      "optional"
+                                    ],
+                                    "type": "string",
+                                    "description": "Whether a response to this field is required or optional"
+                                  },
+                                  "groupId": {
+                                    "type": "string",
+                                    "description": "Id of the presentation-only group this field belongs to; omitted means ungrouped"
+                                  },
+                                  "type": {
+                                    "const": "enum",
+                                    "description": "Single-select field"
+                                  },
+                                  "enumId": {
+                                    "type": "string",
+                                    "description": "Workspace enumeration identifier used for the option list"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label",
+                                  "requirementLevel",
+                                  "type",
+                                  "enumId"
+                                ]
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "description": "Unique field identifier"
+                                  },
+                                  "label": {
+                                    "type": "string",
+                                    "description": "Field label shown to the person completing the assessment"
+                                  },
+                                  "requirementLevel": {
+                                    "enum": [
+                                      "required",
+                                      "optional"
+                                    ],
+                                    "type": "string",
+                                    "description": "Whether a response to this field is required or optional"
+                                  },
+                                  "groupId": {
+                                    "type": "string",
+                                    "description": "Id of the presentation-only group this field belongs to; omitted means ungrouped"
+                                  },
+                                  "type": {
+                                    "const": "enum",
+                                    "description": "Single-select field"
+                                  },
+                                  "options": {
+                                    "type": "array",
+                                    "minItems": 1,
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "string",
+                                          "description": "Stored option value"
+                                        },
+                                        "label": {
+                                          "type": "string",
+                                          "description": "Displayed option label"
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "label"
+                                      ]
+                                    },
+                                    "description": "Assessment-local option list"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label",
+                                  "requirementLevel",
+                                  "type",
+                                  "options"
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "description": "Unique field identifier"
+                              },
+                              "label": {
+                                "type": "string",
+                                "description": "Field label shown to the person completing the assessment"
+                              },
+                              "requirementLevel": {
+                                "enum": [
+                                  "required",
+                                  "optional"
+                                ],
+                                "type": "string",
+                                "description": "Whether a response to this field is required or optional"
+                              },
+                              "groupId": {
+                                "type": "string",
+                                "description": "Id of the presentation-only group this field belongs to; omitted means ungrouped"
+                              },
+                              "type": {
+                                "const": "text",
+                                "description": "Free-text notes field"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "label",
+                              "requirementLevel",
+                              "type"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "description": "Unique field identifier"
+                              },
+                              "label": {
+                                "type": "string",
+                                "description": "Field label shown to the person completing the assessment"
+                              },
+                              "requirementLevel": {
+                                "const": "optional",
+                                "description": "Derived fields are never required"
+                              },
+                              "groupId": {
+                                "type": "string",
+                                "description": "Id of the presentation-only group this field belongs to; omitted means ungrouped"
+                              },
+                              "type": {
+                                "const": "derived",
+                                "description": "Read-only value derived from sibling fields"
+                              },
+                              "expression": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "Sandboxed expression used to calculate the value"
+                              },
+                              "resultType": {
+                                "enum": [
+                                  "text",
+                                  "number",
+                                  "select",
+                                  "boolean",
+                                  "rating"
+                                ],
+                                "type": "string",
+                                "description": "Underlying type of the calculated value"
+                              },
+                              "enumId": {
+                                "type": "string",
+                                "description": "Workspace enumeration for a derived select result"
+                              },
+                              "options": {
+                                "type": "array",
+                                "minItems": 1,
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "value": {
+                                      "type": "string",
+                                      "description": "Stored option value"
+                                    },
+                                    "label": {
+                                      "type": "string",
+                                      "description": "Displayed option label"
+                                    }
+                                  },
+                                  "required": [
+                                    "value",
+                                    "label"
+                                  ]
+                                },
+                                "description": "Assessment-local options for a derived select result"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "label",
+                              "requirementLevel",
+                              "type",
+                              "expression",
+                              "resultType"
+                            ]
+                          }
+                        ],
+                        "description": "Assessment field definition"
+                      },
+                      "description": "Fields the cycle was answered with"
+                    },
+                    "groups": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "Stable group identifier"
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "Group display name"
+                          },
+                          "description": {
+                            "type": "string",
+                            "description": "Optional group description"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name"
+                        ]
+                      },
+                      "description": "Field groups the cycle was answered with"
+                    },
+                    "scope": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Schema ids that were in scope for the cycle"
+                    },
+                    "entity_ids": {
+                      "anyOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Entities in scope when the cycle ended; null when the cycle was not recorded"
+                    },
+                    "recorded": {
+                      "type": "boolean",
+                      "description": "False for the current cycle and for earlier cycles that predate recording"
+                    }
+                  },
+                  "required": [
+                    "occurrence",
+                    "mode",
+                    "fields",
+                    "groups",
+                    "scope",
+                    "entity_ids",
+                    "recorded"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/{workspace}/assessments/{assessmentId}/responses/export": {
       "get": {
         "operationId": "assessmentResponses.exportCsv",

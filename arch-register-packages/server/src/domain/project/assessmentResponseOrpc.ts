@@ -6,7 +6,8 @@ import { orpcErrorMiddleware } from '../../utils/orpcErrors';
 import {
   listAssessmentResponses,
   upsertAssessmentResponse,
-  exportAssessmentResponsesCsv
+  exportAssessmentResponsesCsv,
+  getAssessmentCycle
 } from './assessmentResponseOperations';
 import { assessmentResponseContract } from '@arch-register/api-types/assessmentResponseContract';
 
@@ -39,6 +40,17 @@ export const assessmentResponseORPCRouter = assessmentResponseRouter.router({
           input.params.entityId,
           input.body,
           context.event
+        );
+      }
+    ),
+    getCycle: assessmentResponseRouter.assessmentResponses.getCycle.handler(
+      async ({ input, context }) => {
+        return await getAssessmentCycle(
+          context.db,
+          input.params.workspace,
+          input.params.assessmentId,
+          context.event,
+          input.query?.occurrence
         );
       }
     ),

@@ -1,6 +1,7 @@
 import type { PostgresQueryClient } from '../../../db/postgresBase';
 import type { ProjectDatabase } from './projectDatabase';
 import { PostgresAssessmentDatabase } from './postgresAssessmentDatabase';
+import { PostgresAssessmentCycleDatabase } from './postgresAssessmentCycleDatabase';
 import { PostgresAssessmentResponseDatabase } from './postgresAssessmentResponseDatabase';
 import { PostgresContentNodeDatabase } from './postgresContentNodeDatabase';
 import { PostgresDiagramEntityRefDatabase } from './postgresDiagramEntityRefDatabase';
@@ -18,6 +19,7 @@ export class PostgresProjectDatabase implements ProjectDatabase {
   readonly assessments: PostgresAssessmentDatabase;
   readonly milestones: PostgresProjectMilestoneDatabase;
   readonly assessmentResponses: PostgresAssessmentResponseDatabase;
+  readonly assessmentCycles: PostgresAssessmentCycleDatabase;
 
   constructor(sql: PostgresQueryClient) {
     this.projects = new PostgresProjectCrudDatabase(sql);
@@ -28,5 +30,6 @@ export class PostgresProjectDatabase implements ProjectDatabase {
     this.assessments = new PostgresAssessmentDatabase(sql);
     this.milestones = new PostgresProjectMilestoneDatabase(sql);
     this.assessmentResponses = new PostgresAssessmentResponseDatabase(sql);
+    this.assessmentCycles = new PostgresAssessmentCycleDatabase(sql);
   }
 }
