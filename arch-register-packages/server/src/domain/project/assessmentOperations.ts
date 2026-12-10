@@ -88,7 +88,7 @@ const getAssessmentStats = async (
   db: DatabaseAdapter,
   ws: string,
   row: AssessmentDbResult,
-  authCtx: Parameters<typeof assessmentScopeHasRestrictedConditions>[2],
+  authCtx: AuthorizationContext,
   schemas: Awaited<ReturnType<DatabaseAdapter['catalog']['listSchemas']>>,
   entities?: EntityDbResult[]
 ) => {
@@ -98,8 +98,11 @@ const getAssessmentStats = async (
     getTeamAcknowledgeStatus(db, ws, row)
   ]);
   const hasRestrictedConditions = assessmentScopeHasRestrictedConditions(row, schemas, authCtx);
+  const visibleEntities = filterVisibleEntities(authCtx, scopedEntities);
+  const visibleEntityIds = new Set(visibleEntities.map(entity => entity.id));
+  const visibleResponses = responses.filter(response => visibleEntityIds.has(response.entity_id));
   const scopedEntityIds = new Set(
-    scopedEntities
+    visibleEntities
       .filter(entity =>
         isEntityInAssessmentScope(entity, row, { authCtx, schemas, hasRestrictedConditions })
       )
@@ -142,7 +145,7 @@ export const listAssessments = async (
   return runAuthorizedOperation({
     db: db,
     event: event,
-    scope: { kind: 'workspace', workspace: workspace },
+    scope: { kind: 'entity', workspace: workspace },
     fallback: 'Failed to retrieve assessments',
     dbErrorMessages: {
       unique: 'An assessment with that name already exists in this project'
@@ -272,7 +275,7 @@ export const updateAssessment = async (
   return runAuthorizedOperation({
     db: db,
     event: event,
-    scope: { kind: 'workspace', workspace: workspace },
+    scope: { kind: 'entity', workspace: workspace },
     fallback: 'Failed to update assessment',
     dbErrorMessages: {
       unique: 'An assessment with that name already exists in this project'
@@ -389,7 +392,7 @@ export const updateAssessmentStatus = async (
   return runAuthorizedOperation({
     db: db,
     event: event,
-    scope: { kind: 'workspace', workspace: workspace },
+    scope: { kind: 'entity', workspace: workspace },
     fallback: 'Failed to update assessment status',
     dbErrorMessages: {
       unique: 'An assessment with that name already exists in this project'
