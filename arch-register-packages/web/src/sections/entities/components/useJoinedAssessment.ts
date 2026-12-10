@@ -67,7 +67,11 @@ export const useJoinedAssessment = (
     [options, joinAssessmentId, projectId]
   );
 
-  const { data: responses = [] } = useAssessmentResponses(workspaceId, joined?.assessment.id ?? '');
+  const { data: responses = [] } = useAssessmentResponses(
+    workspaceId,
+    joined?.assessment.id ?? '',
+    joined?.assessment.current_occurrence ?? 1
+  );
 
   const responsesByEntity = useMemo(
     () => new Map(responses.map(r => [r.entity_id, r.values])),

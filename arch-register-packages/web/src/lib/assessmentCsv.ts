@@ -1,12 +1,12 @@
 export const exportAssessmentResponsesToCSV = async (
   workspace: string,
   assessmentId: string,
-  occurrence?: number
+  occurrence: number
 ): Promise<Blob> => {
   const { orpcClient } = await import('./orpcClient');
   const result = await orpcClient.assessmentResponses.exportCsv({
     params: { workspace, assessmentId },
-    query: occurrence === undefined ? undefined : { occurrence }
+    query: { occurrence }
   });
   return result.body;
 };

@@ -71,7 +71,9 @@ export const useUnansweredAssessmentCount = (workspaceId: string, entityId: stri
     ({ assessment }) => assessment.status === 'open'
   );
   const responses = useQueries({
-    queries: open.map(({ assessment }) => assessmentResponsesQuery(workspaceId, assessment.id))
+    queries: open.map(({ assessment }) =>
+      assessmentResponsesQuery(workspaceId, assessment.id, assessment.current_occurrence)
+    )
   });
 
   return open.filter(({ assessment }, index) => {
@@ -136,13 +138,20 @@ const AssessmentFillCard = ({
   entityId: string;
 }) => {
   const [open, setOpen] = useState(false);
-  const { data: responses = [] } = useAssessmentResponses(workspaceId, assessment.id);
+  // Responses and edits share one cycle; editing waits until that cycle's responses are loaded
+  const occurrence = assessment.current_occurrence;
+  const { data: responses = [], isSuccess: responsesLoaded } = useAssessmentResponses(
+    workspaceId,
+    assessment.id,
+    occurrence
+  );
+  const editable = assessment.status === 'open' && responsesLoaded;
   const upsertResponse = useUpsertAssessmentResponse(
     workspaceId,
     assessment.id,
     assessment.fields,
     assessment.mode,
-    assessment.current_occurrence
+    occurrence
   );
 
   const response = responses.find(r => r.entity_id === entityId);
@@ -198,7 +207,7 @@ const AssessmentFillCard = ({
           {assessment.mode === 'confirm'
             ? status !== 'complete' && (
                 <Button
-                  disabled={assessment.status !== 'open'}
+                  disabled={!editable}
                   onClick={() => upsertResponse.mutate({ entityId, values: {} })}
                 >
                   Confirm accurate
@@ -206,7 +215,7 @@ const AssessmentFillCard = ({
               )
             : (() => {
                 const renderFieldRow = (field: (typeof assessment.fields)[number]) => (
-                  <div key={field.id} className={styles.row}>
+                  <div key={`${occurrence}:${field.id}`} className={styles.row}>
                     <div className={styles.label}>
                       {field.label}
                       {field.requirementLevel === 'optional' && (
@@ -217,7 +226,7 @@ const AssessmentFillCard = ({
                       <AssessmentFieldCell
                         field={field}
                         value={response?.values[field.id]}
-                        disabled={assessment.status !== 'open'}
+                        disabled={!editable}
                         onChange={value =>
                           upsertResponse.mutate({ entityId, values: { [field.id]: value } })
                         }

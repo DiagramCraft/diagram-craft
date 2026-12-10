@@ -435,7 +435,7 @@ describe('optimistic cache helpers', () => {
         requirementLevel: 'required'
       }
     ] as AssessmentField[];
-    const key = assessmentResponseKeys.list('ws-1', 'assessment-1');
+    const key = assessmentResponseKeys.occurrence('ws-1', 'assessment-1', 1);
     const previous = [
       {
         id: 'response-1',
@@ -472,6 +472,39 @@ describe('optimistic cache helpers', () => {
 
     restoreAssessmentResponseCache(queryClient, 'ws-1', 'assessment-1', context);
     expect(queryClient.getQueryData(key)).toEqual(previous);
+  });
+
+  it('keeps optimistic assessment writes on the cycle they were started in', async () => {
+    const queryClient = new QueryClient();
+    const fields = [
+      { id: 'note', label: 'Note', type: 'text', requirementLevel: 'required' }
+    ] as AssessmentField[];
+    const cycleOneKey = assessmentResponseKeys.occurrence('ws-1', 'assessment-1', 1);
+    const cycleTwoKey = assessmentResponseKeys.occurrence('ws-1', 'assessment-1', 2);
+    queryClient.setQueryData(cycleOneKey, []);
+    queryClient.setQueryData(cycleTwoKey, []);
+
+    // The assessment rolled over to cycle 2, but the edit was started in cycle 1
+    const context = await updateAssessmentResponseCache(
+      queryClient,
+      'ws-1',
+      'assessment-1',
+      fields,
+      'fields',
+      null,
+      'entity-1',
+      { note: 'draft' },
+      1
+    );
+
+    expect(queryClient.getQueryData(cycleOneKey)).toMatchObject([
+      { entity_id: 'entity-1', occurrence: 1, values: { note: 'draft' } }
+    ]);
+    expect(queryClient.getQueryData(cycleTwoKey)).toEqual([]);
+
+    restoreAssessmentResponseCache(queryClient, 'ws-1', 'assessment-1', context);
+    expect(queryClient.getQueryData(cycleOneKey)).toEqual([]);
+    expect(queryClient.getQueryData(cycleTwoKey)).toEqual([]);
   });
 });
 

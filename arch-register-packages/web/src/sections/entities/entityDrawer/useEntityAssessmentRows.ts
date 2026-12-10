@@ -71,7 +71,7 @@ export const useEntityAssessmentRows = (
   });
   const responseQueries = useQueries({
     queries: scopedAssessments.map(assessment =>
-      assessmentResponsesQuery(workspaceSlug, assessment.id)
+      assessmentResponsesQuery(workspaceSlug, assessment.id, assessment.current_occurrence)
     )
   });
 
