@@ -1180,6 +1180,93 @@ runContractSuiteAgainstBothDrivers('entityQueryIRCompiler', (getDb, driver) => {
     expect(fieldMatches.map(e => e.id)).toEqual([highRisk.id]);
   });
 
+  it('only joins assessment responses from the current occurrence', async () => {
+    const db = getDb();
+    const workspace = await createFixtureWorkspace(db);
+    const project = await createFixtureProject(db, workspace);
+    const schema = await createSchema(db, workspace, {
+      name: 'Technology',
+      fields: [{ id: 'category', name: 'Category', type: 'text' }]
+    });
+
+    const staleOnly = await createFixtureEntity(db, workspace, schema.id);
+    const bothCycles = await createFixtureEntity(db, workspace, schema.id);
+    const currentOnly = await createFixtureEntity(db, workspace, schema.id);
+
+    const assessment = await db.project.assessments.createAssessment({
+      id: randomUUID(),
+      workspace,
+      project_id: project.id,
+      name: 'Risk Assessment',
+      description: '',
+      status: 'open',
+      mode: 'fields',
+      scope: [schema.id],
+      scope_conditions: [],
+      groups: [],
+      assigned_team_ids: [],
+      due_at: null,
+      recurrence: { type: 'none' },
+      response_window_days: null,
+      current_occurrence: 2,
+      pending_occurrence_job_run_id: null,
+      next_occurrence_at: null,
+      fields: [
+        { id: 'riskLevel', label: 'Risk Level', requirementLevel: 'required', type: 'rating' }
+      ],
+      created_at: new Date(),
+      updated_at: new Date()
+    });
+
+    const respond = (entityId: string, occurrence: number, riskLevel: number) =>
+      db.project.assessmentResponses.upsertAssessmentResponse({
+        workspace,
+        assessment_id: assessment.id,
+        entity_id: entityId,
+        occurrence,
+        values: { riskLevel },
+        updated_by: null
+      });
+    await respond(staleOnly.id, 1, 4);
+    await respond(bothCycles.id, 1, 4);
+    await respond(bothCycles.id, 2, 1);
+    await respond(currentOnly.id, 2, 4);
+
+    const schemas: SchemaCatalog = new Map([[schema.id, schema]]);
+
+    // Presence: a cycle-1 response alone does not count, and no entity is duplicated
+    const presenceMatches = await runQuery(db, driver, workspace, schemas, {
+      schemaId: schema.id,
+      assessmentId: assessment.id,
+      root: { kind: 'predicate', path: [], fieldId: '_assessment', op: 'not_empty', value: null }
+    });
+    expect(presenceMatches.map(e => e.id).sort()).toEqual([bothCycles.id, currentOnly.id].sort());
+
+    const emptyMatches = await runQuery(db, driver, workspace, schemas, {
+      schemaId: schema.id,
+      assessmentId: assessment.id,
+      root: { kind: 'predicate', path: [], fieldId: '_assessment', op: 'empty', value: null }
+    });
+    expect(emptyMatches.map(e => e.id)).toEqual([staleOnly.id]);
+
+    // Field filter: only the current-occurrence value is considered
+    const fieldMatches = await runQuery(db, driver, workspace, schemas, {
+      schemaId: schema.id,
+      assessmentId: assessment.id,
+      root: { kind: 'predicate', path: [], fieldId: '_assessment:riskLevel', op: 'gt', value: 2 }
+    });
+    expect(fieldMatches.map(e => e.id)).toEqual([currentOnly.id]);
+
+    // Temporal queries use the current occurrence as well
+    const temporalMatches = await runQuery(db, driver, workspace, schemas, {
+      schemaId: schema.id,
+      assessmentId: assessment.id,
+      asOf: new Date(Date.now() + 60_000).toISOString(),
+      root: { kind: 'predicate', path: [], fieldId: '_assessment', op: 'not_empty', value: null }
+    });
+    expect(temporalMatches.map(e => e.id).sort()).toEqual([bothCycles.id, currentOnly.id].sort());
+  });
+
   it('applies live project scope inside the compiler CTE', async () => {
     const db = getDb();
     const workspace = await createFixtureWorkspace(db);

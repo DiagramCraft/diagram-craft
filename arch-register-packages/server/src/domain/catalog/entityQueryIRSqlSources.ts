@@ -647,6 +647,18 @@ const candidateRelationSource = (): string => `candidate_relation_source AS (
       WHERE r.kind = 'relation'
     )`;
 
+// Recurring assessments keep one response row per occurrence. Joined queries only see the
+// assessment's current occurrence (matching the in-memory path). Temporal queries reconstruct entity
+// state only: responses carry no per-occurrence start time, so they also use the current occurrence.
+// Call right after the assessment id param is added: SQLite placeholders are positional.
+const assessmentOccurrenceClause = (
+  state: EntityQuerySqlRenderState,
+  hasAssessment: boolean
+): string =>
+  hasAssessment
+    ? `AND ar.occurrence = (SELECT a.current_occurrence FROM assessment a WHERE a.id = ${addParam(state, state.assessmentId)} AND a.workspace = ar.workspace)`
+    : '';
+
 // Builds the one source CTE consumed by every traversal alias. Live queries use catalog_record;
 // temporal queries reconstruct a JSON state in SQL and project it into entity-shaped columns.
 export const buildScopeCte = (state: EntityQuerySqlRenderState): string => {
@@ -661,10 +673,12 @@ export const buildScopeCte = (state: EntityQuerySqlRenderState): string => {
 
   if (state.asOf) {
     const assessmentParam = hasAssessment ? addParam(state, state.assessmentId) : null;
-    return `${source},\n    ${conformanceStatusCte},\n    ${SCOPE_CTE} AS (\n      SELECT s.*, ${assessmentColumn},\n             cs.conformance_status,\n             cs.conformance_evaluated_at,\n             cs.conformance_stale\n      FROM temporal_entity_source s\n      LEFT JOIN conformance_entity_status cs ON cs.entity_id = s.id\n      LEFT JOIN assessment_response ar\n        ON ar.entity_id = s.id\n       AND ar.assessment_id = ${assessmentParam ?? 'NULL'}\n       AND ar.workspace = s.workspace\n    )`;
+    const occurrenceClause = assessmentOccurrenceClause(state, hasAssessment);
+    return `${source},\n    ${conformanceStatusCte},\n    ${SCOPE_CTE} AS (\n      SELECT s.*, ${assessmentColumn},\n             cs.conformance_status,\n             cs.conformance_evaluated_at,\n             cs.conformance_stale\n      FROM temporal_entity_source s\n      LEFT JOIN conformance_entity_status cs ON cs.entity_id = s.id\n      LEFT JOIN assessment_response ar\n        ON ar.entity_id = s.id\n       AND ar.assessment_id = ${assessmentParam ?? 'NULL'}\n       AND ar.workspace = s.workspace\n       ${occurrenceClause}\n    )`;
   }
 
   const assessmentParam = hasAssessment ? addParam(state, state.assessmentId) : null;
+  const occurrenceClause = assessmentOccurrenceClause(state, hasAssessment);
   const workspaceParam = addParam(state, state.workspace);
   const scopeClause = projectScopeClause('e.id', 'e.workspace', 'e.project_id', state);
   const permissionScope = compileEntityViewPermissionScope(
@@ -690,7 +704,7 @@ export const buildScopeCte = (state: EntityQuerySqlRenderState): string => {
   const scopedWhere = `${scopeClause} AND ${visibleClause || '1=1'} AND ${collectionClause || '1=1'} AND ${permissionScope.predicate}`;
   const entitySource =
     state.snapshotEntities == null ? 'catalog_record' : 'candidate_entity_source';
-  return `${snapshotSource ? `${snapshotSource},\n    ` : ''}${entitySourceCte ? `${entitySourceCte},\n    ` : ''}${permissionScope.cte ? `${permissionScope.cte},\n    ` : ''}${conformanceStatusCte},\n    ${SCOPE_CTE} AS (\n      SELECT e.*, ${assessmentColumn},\n             cs.conformance_status,\n             cs.conformance_evaluated_at,\n             cs.conformance_stale\n      FROM ${entitySource} e\n      LEFT JOIN conformance_entity_status cs ON cs.entity_id = e.id\n      LEFT JOIN assessment_response ar\n        ON ar.entity_id = e.id\n       AND ar.assessment_id = ${assessmentParam ?? 'NULL'}\n       AND ar.workspace = e.workspace\n      WHERE e.kind = 'entity'\n        AND e.workspace = ${workspaceParam}\n        AND e.deleted_at IS NULL\n        AND ${scopedWhere}\n    )`;
+  return `${snapshotSource ? `${snapshotSource},\n    ` : ''}${entitySourceCte ? `${entitySourceCte},\n    ` : ''}${permissionScope.cte ? `${permissionScope.cte},\n    ` : ''}${conformanceStatusCte},\n    ${SCOPE_CTE} AS (\n      SELECT e.*, ${assessmentColumn},\n             cs.conformance_status,\n             cs.conformance_evaluated_at,\n             cs.conformance_stale\n      FROM ${entitySource} e\n      LEFT JOIN conformance_entity_status cs ON cs.entity_id = e.id\n      LEFT JOIN assessment_response ar\n        ON ar.entity_id = e.id\n       AND ar.assessment_id = ${assessmentParam ?? 'NULL'}\n       AND ar.workspace = e.workspace\n       ${occurrenceClause}\n      WHERE e.kind = 'entity'\n        AND e.workspace = ${workspaceParam}\n        AND e.deleted_at IS NULL\n        AND ${scopedWhere}\n    )`;
 };
 
 const temporalRelationProjection = (
