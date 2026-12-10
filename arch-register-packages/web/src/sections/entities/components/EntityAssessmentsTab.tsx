@@ -10,6 +10,8 @@ import { Button } from '@diagram-craft/app-components/Button';
 import { useProjects } from '../../../hooks/useProjects';
 import { useAssessments } from '../../../hooks/useAssessments';
 import {
+  ASSESSMENT_CYCLE_CHANGED_MESSAGE,
+  isAssessmentOccurrenceConflict,
   useAssessmentResponses,
   useUpsertAssessmentResponse
 } from '../../../hooks/useAssessmentResponses';
@@ -18,6 +20,7 @@ import { AssessmentFieldCell } from '../../projects/assessments/AssessmentFieldC
 import { asProjectPublicId, projectDetailRoute } from '../../../routes/publicObjectRoutes';
 import { MemberAvatar } from '../../../components/MemberAvatar';
 import { EmptyState } from '../../../components/EmptyState';
+import { Banner } from '../../../components/Banner';
 import styles from './EntityAssessmentsTab.module.css';
 import { EntityTabPage } from './EntityTabPage';
 import { TbClipboardList } from 'react-icons/tb';
@@ -149,7 +152,8 @@ const AssessmentFillCard = ({
     workspaceId,
     assessment.id,
     assessment.fields,
-    assessment.mode
+    assessment.mode,
+    assessment.current_occurrence
   );
 
   const response = responses.find(r => r.entity_id === entityId);
@@ -199,6 +203,9 @@ const AssessmentFillCard = ({
               </Link>
             )}
           </div>
+          {isAssessmentOccurrenceConflict(upsertResponse.error) && (
+            <Banner variant="warning">{ASSESSMENT_CYCLE_CHANGED_MESSAGE}</Banner>
+          )}
           {assessment.mode === 'confirm'
             ? status !== 'complete' && (
                 <Button

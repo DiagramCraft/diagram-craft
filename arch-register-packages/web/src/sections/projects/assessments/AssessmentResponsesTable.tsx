@@ -8,7 +8,12 @@ import type { AssessmentEntityStatus } from '@arch-register/api-types/assessment
 import type { AssessmentResponse } from '@arch-register/api-types/assessmentResponseContract';
 import type { EntitySummary } from '@arch-register/api-types/entityContract';
 import { useWorkspaceContext } from '../../../layouts/WorkspaceContext';
-import { useUpsertAssessmentResponse } from '../../../hooks/useAssessmentResponses';
+import {
+  ASSESSMENT_CYCLE_CHANGED_MESSAGE,
+  isAssessmentOccurrenceConflict,
+  useUpsertAssessmentResponse
+} from '../../../hooks/useAssessmentResponses';
+import { Banner } from '../../../components/Banner';
 import { resolveSchemaColor } from '../../../lib/schemaPresentation';
 import { EntityNavigationLink } from '../../../components/EntityNavigationLink';
 import { MemberAvatar } from '../../../components/MemberAvatar';
@@ -64,7 +69,8 @@ export const AssessmentResponsesTable = ({
     workspaceSlug,
     assessment.id,
     assessment.fields,
-    assessment.mode
+    assessment.mode,
+    assessment.current_occurrence
   );
   const [statusFilter, setStatusFilter] = useState<AssessmentStatusFilter>('all');
   const [search, setSearch] = useState('');
@@ -277,6 +283,9 @@ export const AssessmentResponsesTable = ({
 
   return (
     <div className={styles.panel}>
+      {isAssessmentOccurrenceConflict(upsertResponse.error) && (
+        <Banner variant="warning">{ASSESSMENT_CYCLE_CHANGED_MESSAGE}</Banner>
+      )}
       <DataTable
         key={assessment.fields.map(f => f.id).join('|')}
         scroll

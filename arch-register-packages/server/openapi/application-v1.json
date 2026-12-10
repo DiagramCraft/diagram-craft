@@ -180584,6 +180584,12 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "expected_occurrence": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991,
+                    "description": "Occurrence (cycle) the caller is editing. Mismatch with the current occurrence returns 409."
+                  },
                   "values": {
                     "type": "object",
                     "propertyNames": {
@@ -180609,6 +180615,7 @@
                   }
                 },
                 "required": [
+                  "expected_occurrence",
                   "values"
                 ]
               }
@@ -180695,6 +180702,87 @@
                     "updated_at",
                     "updated_by",
                     "updated_by_name"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": true
+                        },
+                        "code": {
+                          "const": "CONFLICT"
+                        },
+                        "status": {
+                          "const": 409
+                        },
+                        "message": {
+                          "type": "string",
+                          "default": "The assessment moved to a different cycle since it was loaded."
+                        },
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "reason": {
+                              "const": "assessment_occurrence_conflict"
+                            },
+                            "expected": {
+                              "const": true
+                            },
+                            "current_occurrence": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "reason",
+                            "expected",
+                            "current_occurrence"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message",
+                        "data"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "defined": {
+                          "const": false
+                        },
+                        "code": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "number"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "data": {}
+                      },
+                      "required": [
+                        "defined",
+                        "code",
+                        "status",
+                        "message"
+                      ]
+                    }
                   ]
                 }
               }

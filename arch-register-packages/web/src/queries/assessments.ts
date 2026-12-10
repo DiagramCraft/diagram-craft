@@ -28,6 +28,9 @@ export const assessmentsQuery = (workspaceId: string, enabled = true) =>
   queryOptions({
     queryKey: assessmentKeys.list(workspaceId),
     queryFn: () => orpcClient.assessments.list({ params: { workspace: workspaceId } }),
+    // Recurring assessments roll over server-side; keep open tabs from showing a stale cycle
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
     enabled: enabled && !!workspaceId
   });
 
