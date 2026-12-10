@@ -29,7 +29,27 @@ const assessmentResponseSchema = z.object({
     .describe('Display name of the user who last updated this response')
 });
 
+export const ASSESSMENT_OCCURRENCE_CONFLICT = 'assessment_occurrence_conflict';
+
+const assessmentOccurrenceConflict = {
+  CONFLICT: {
+    message: 'The assessment moved to a different cycle since it was loaded.',
+    data: z.object({
+      reason: z.literal(ASSESSMENT_OCCURRENCE_CONFLICT),
+      expected: z.literal(true),
+      current_occurrence: z.number().int().min(1)
+    })
+  }
+};
+
 const upsertAssessmentResponseBodySchema = z.object({
+  expected_occurrence: z
+    .number()
+    .int()
+    .min(1)
+    .describe(
+      'Occurrence (cycle) the caller is editing. Mismatch with the current occurrence returns 409.'
+    ),
   values: z
     .record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()]))
     .describe('Field values to merge into the response; null clears a field')
@@ -64,6 +84,7 @@ export const assessmentResponseContract = oc.tag('Assessments').router({
           body: upsertAssessmentResponseBodySchema
         })
       )
+      .errors(assessmentOccurrenceConflict)
       .output(assessmentResponseSchema),
     exportCsv: oc
       .route({
