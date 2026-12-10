@@ -1407,7 +1407,8 @@
           sets that cycle's due date. Prior responses are preserved but no longer count toward completion, so teams
           re-attest each cycle rather than seeing stale "complete" state, and the assigned teams' governance inbox
           acknowledgement task is recreated for the new cycle. The assessment card shows the current cycle number
-          and when it next reopens.
+          and when it next reopens. Responses saved from a view still showing a previous cycle are rejected instead of
+          landing in the new cycle, and open views refresh to the current cycle.
 
     - @id:ar.content Users can maintain Markdown, diagram, and document content at workspace, project, and entity
       scopes.

@@ -10,9 +10,11 @@ import {
   isEntityInAssessmentScope
 } from './assessmentResponseHelpers';
 import {
+  ASSESSMENT_OCCURRENCE_CONFLICT,
   AssessmentResponse,
   UpsertAssessmentResponseRequest
 } from '@arch-register/api-types/assessmentResponseContract';
+import { HTTPError } from 'h3';
 import { listAllCatalogEntities } from '../catalog/entityLoader';
 import { generateCsv } from '../../utils/csv';
 import { assertNoDerivedFieldWrites, materializeDerivedFields } from '../derived/derivedFields';
@@ -60,6 +62,17 @@ export const listAssessmentResponses = async (
   });
 };
 
+const occurrenceConflict = (currentOccurrence: number) =>
+  new HTTPError({
+    status: 409,
+    message: 'The assessment moved to a different cycle since it was loaded.',
+    data: {
+      reason: ASSESSMENT_OCCURRENCE_CONFLICT,
+      expected: true,
+      current_occurrence: currentOccurrence
+    }
+  });
+
 export const upsertAssessmentResponse = async (
   db: DatabaseAdapter,
   workspace: string,
@@ -87,6 +100,9 @@ export const upsertAssessmentResponse = async (
         status: 409,
         message: 'Cannot record responses: assessment is not open'
       });
+      if (body.expected_occurrence !== assessment.current_occurrence) {
+        throw occurrenceConflict(assessment.current_occurrence);
+      }
       httpAssert.true(assessment.mode !== 'confirm' || Object.keys(body.values).length === 0, {
         status: 400,
         message: 'Confirm-only assessments do not accept field values'
@@ -99,45 +115,57 @@ export const upsertAssessmentResponse = async (
           message: error instanceof Error ? error.message : String(error)
         });
       }
-      const entity = await db.catalog.getEntityById(ws, entityId);
-      httpAssert.present(entity, { status: 404, message: `Entity '${entityId}' not found` });
-      const schemas = await db.catalog.listSchemas(ws);
-      httpAssert.true(isEntityInAssessmentScope(entity, assessment, { authCtx, schemas }), {
-        status: 400,
-        message: `Entity '${entityId}' is not in the scope of this assessment`
+
+      // Re-validate the occurrence inside the write transaction so a rollover that commits
+      // between the check above and the write cannot redirect this save to the new cycle.
+      const { existing, row } = await db.core.transaction(async tx => {
+        const fresh = await getAssessmentOrThrow(tx, ws, assessmentId);
+        if (fresh.status !== 'open' || fresh.current_occurrence !== body.expected_occurrence) {
+          throw occurrenceConflict(fresh.current_occurrence);
+        }
+
+        const entity = await tx.catalog.getEntityById(ws, entityId);
+        httpAssert.present(entity, { status: 404, message: `Entity '${entityId}' not found` });
+        const schemas = await tx.catalog.listSchemas(ws);
+        httpAssert.true(isEntityInAssessmentScope(entity, fresh, { authCtx, schemas }), {
+          status: 400,
+          message: `Entity '${entityId}' is not in the scope of this assessment`
+        });
+
+        const existing = await tx.project.assessmentResponses.getAssessmentResponse(
+          ws,
+          assessmentId,
+          entityId,
+          body.expected_occurrence
+        );
+        const existingValues = existing?.values ?? {};
+
+        const values: Record<string, string | number | boolean> = { ...existingValues };
+        for (const [fieldId, value] of Object.entries(body.values)) {
+          if (value === null) delete values[fieldId];
+          else values[fieldId] = value;
+        }
+
+        const materializedValues = materializeDerivedFields(assessment.fields, values, {
+          objectType: 'assessment',
+          objectId: entityId
+        }) as Record<string, string | number | boolean>;
+
+        const row = await tx.project.assessmentResponses.upsertAssessmentResponse({
+          workspace: ws,
+          assessment_id: assessmentId,
+          entity_id: entityId,
+          occurrence: body.expected_occurrence,
+          values: materializedValues,
+          updated_by: authCtx.userId
+        });
+
+        if (assessment.mode === 'confirm') {
+          await tx.catalog.touchEntityAttestation(ws, entityId, new Date());
+        }
+
+        return { existing, row };
       });
-
-      const existing = await db.project.assessmentResponses.getAssessmentResponse(
-        ws,
-        assessmentId,
-        entityId,
-        assessment.current_occurrence
-      );
-      const existingValues = existing?.values ?? {};
-
-      const values: Record<string, string | number | boolean> = { ...existingValues };
-      for (const [fieldId, value] of Object.entries(body.values)) {
-        if (value === null) delete values[fieldId];
-        else values[fieldId] = value;
-      }
-
-      const materializedValues = materializeDerivedFields(assessment.fields, values, {
-        objectType: 'assessment',
-        objectId: entityId
-      }) as Record<string, string | number | boolean>;
-
-      const row = await db.project.assessmentResponses.upsertAssessmentResponse({
-        workspace: ws,
-        assessment_id: assessmentId,
-        entity_id: entityId,
-        occurrence: assessment.current_occurrence,
-        values: materializedValues,
-        updated_by: authCtx.userId
-      });
-
-      if (assessment.mode === 'confirm') {
-        await db.catalog.touchEntityAttestation(ws, entityId, new Date());
-      }
 
       await logAudit(db, {
         userId: authCtx.userId,
