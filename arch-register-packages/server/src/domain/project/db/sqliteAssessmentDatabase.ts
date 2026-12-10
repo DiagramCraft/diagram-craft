@@ -23,7 +23,8 @@ export class SqliteAssessmentDatabase extends SqliteDatabaseBase implements Asse
     );
   }
 
-  async getAssessmentById(workspace: string, id: string) {
+  // SQLite serializes writers via BEGIN IMMEDIATE, so options.forUpdate needs no extra locking
+  async getAssessmentById(workspace: string, id: string, _options?: { forUpdate?: boolean }) {
     return this.get(
       'SELECT * FROM assessment WHERE workspace = ? AND id = ?',
       [workspace, id],

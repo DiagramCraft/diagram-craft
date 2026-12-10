@@ -1,9 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import type { AuthenticatedEvent } from '../../middleware/auth';
+import {
+  updateAssessment,
+  updateAssessmentStatus
+} from '../../domain/project/assessmentOperations';
 import { runContractSuiteAgainstBothDrivers } from './harness';
 import type { DatabaseAdapter } from '../database';
 import {
   createFixtureProject,
+  createFixtureUser,
   createFixtureWorkspace,
   createFullFixtureSet
 } from '../testSupport/fixtures';
@@ -12,6 +18,21 @@ import {
   ASSESSMENT_RECURRENCE_SYSTEM_IDENTITY,
   createAssessmentRecurrenceJobHandler
 } from '../../domain/project/assessmentRecurrenceJob';
+
+const mocks = vi.hoisted(() => ({ workspace: '', userId: '' }));
+
+vi.mock('../../domain/auth/authorization', () => ({
+  buildApiAuthCtx: vi.fn(async () => ({ userId: mocks.userId })),
+  canAccessProject: vi.fn(() => true),
+  requireProjectAccess: vi.fn(),
+  requireProjectAction: vi.fn()
+}));
+
+vi.mock('../../domain/workspace/resolveWorkspace', () => ({
+  resolveWorkspace: vi.fn(async () => mocks.workspace)
+}));
+
+const event = { context: { user: { id: 'user-1' } } } as unknown as AuthenticatedEvent;
 
 const now = new Date('2026-06-01T12:00:00.000Z');
 
@@ -240,5 +261,78 @@ runContractSuiteAgainstBothDrivers('Assessment recurrence idempotency', getDb =>
     expect(await listAssessmentRuns(db, workspace)).toHaveLength(1);
     expect(await db.audit.listAuditLogs(workspace)).toHaveLength(0);
     expect(await db.governance.listCases(workspace, { subjectId: assessment.id })).toHaveLength(0);
+  });
+
+  // Runs the recurrence job to completion right after the edit's first (pre-transaction) read
+  const rolloverAfterFirstRead = (
+    db: DatabaseAdapter,
+    workspace: string,
+    assessmentId: string,
+    jobId: string
+  ) => {
+    const original = db.project.assessments.getAssessmentById.bind(db.project.assessments);
+    let triggered = false;
+    db.project.assessments.getAssessmentById = async (ws, id, options) => {
+      const result = await original(ws, id, options);
+      if (!triggered) {
+        triggered = true;
+        await createAssessmentRecurrenceJobHandler(db)(
+          handlerContext(workspace, assessmentId, jobId)
+        );
+      }
+      return result;
+    };
+  };
+
+  const expectRolloverKept = async (
+    db: DatabaseAdapter,
+    workspace: string,
+    assessmentId: string,
+    originalJobId: string
+  ) => {
+    const stored = (await db.project.assessments.getAssessmentById(workspace, assessmentId))!;
+    expect(stored.current_occurrence).toBe(2);
+    expect(stored.pending_occurrence_job_run_id).not.toBeNull();
+    expect(stored.pending_occurrence_job_run_id).not.toBe(originalJobId);
+    expect(stored.due_at!.getTime()).toBeGreaterThan(now.getTime());
+
+    const successor = await createAssessmentRecurrenceJobHandler(db)(
+      handlerContext(workspace, assessmentId, stored.pending_occurrence_job_run_id!)
+    );
+    expect(successor).toMatchObject({ assessmentId, occurrence: 3 });
+  };
+
+  it('keeps a rollover that commits between an edit read and its write', async () => {
+    const db = getDb();
+    const { workspace, project, assessment, pendingJobId } = await createPendingAssessment(db);
+    mocks.workspace = workspace;
+    mocks.userId = (await createFixtureUser(db)).id;
+    rolloverAfterFirstRead(db, workspace, assessment.id, pendingJobId);
+
+    await updateAssessment(
+      db,
+      workspace,
+      assessment.id,
+      { project_id: project, name: 'Renamed', mode: 'confirm' } as never,
+      event
+    );
+
+    expect((await db.project.assessments.getAssessmentById(workspace, assessment.id))!.name).toBe(
+      'Renamed'
+    );
+    await expectRolloverKept(db, workspace, assessment.id, pendingJobId);
+  });
+
+  it('keeps a rollover that commits between a status update read and its write', async () => {
+    const db = getDb();
+    const { workspace, assessment, pendingJobId } = await createPendingAssessment(db);
+    mocks.workspace = workspace;
+    mocks.userId = (await createFixtureUser(db)).id;
+    rolloverAfterFirstRead(db, workspace, assessment.id, pendingJobId);
+
+    // Re-opening an already open assessment is a lifecycle write that must not revert the rollover
+    await updateAssessmentStatus(db, workspace, assessment.id, { status: 'open' }, event);
+
+    await expectRolloverKept(db, workspace, assessment.id, pendingJobId);
   });
 });
