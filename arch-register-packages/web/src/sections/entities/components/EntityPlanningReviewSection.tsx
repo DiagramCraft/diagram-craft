@@ -25,8 +25,7 @@ export const EntityPlanningReviewSection = ({
 }: Props) => {
   const unansweredAssessments = useUnansweredAssessmentCount(
     assessmentsProps.workspaceId,
-    assessmentsProps.entity._uid,
-    assessmentsProps.schema
+    assessmentsProps.entity._uid
   );
 
   return (

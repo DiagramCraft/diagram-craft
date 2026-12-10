@@ -6,7 +6,8 @@ import { httpAssert } from '../../utils/httpAssert';
 import { runAuthorizedOperation } from '../operation';
 import {
   toApiAssessmentResponse,
-  buildAssessmentResultsCsvData
+  buildAssessmentResultsCsvData,
+  isEntityInAssessmentScope
 } from './assessmentResponseHelpers';
 import {
   ASSESSMENT_OCCURRENCE_CONFLICT,
@@ -114,6 +115,7 @@ export const upsertAssessmentResponse = async (
           message: error instanceof Error ? error.message : String(error)
         });
       }
+
       // Re-validate the occurrence inside the write transaction so a rollover that commits
       // between the check above and the write cannot redirect this save to the new cycle.
       const { existing, row } = await db.core.transaction(async tx => {
@@ -121,6 +123,15 @@ export const upsertAssessmentResponse = async (
         if (fresh.status !== 'open' || fresh.current_occurrence !== body.expected_occurrence) {
           throw occurrenceConflict(fresh.current_occurrence);
         }
+
+        const entity = await tx.catalog.getEntityById(ws, entityId);
+        httpAssert.present(entity, { status: 404, message: `Entity '${entityId}' not found` });
+        const schemas = await tx.catalog.listSchemas(ws);
+        httpAssert.true(isEntityInAssessmentScope(entity, fresh, { authCtx, schemas }), {
+          status: 400,
+          message: `Entity '${entityId}' is not in the scope of this assessment`
+        });
+
         const existing = await tx.project.assessmentResponses.getAssessmentResponse(
           ws,
           assessmentId,

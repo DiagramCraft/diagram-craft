@@ -8,7 +8,7 @@ import type { Assessment } from '@arch-register/api-types/assessmentContract';
 import { computeAssessmentStatus } from '@arch-register/api-types/assessmentStatus';
 import { Button } from '@diagram-craft/app-components/Button';
 import { useProjects } from '../../../hooks/useProjects';
-import { useAssessments } from '../../../hooks/useAssessments';
+import { useEntityAssessments } from '../../../hooks/useAssessments';
 import {
   ASSESSMENT_CYCLE_CHANGED_MESSAGE,
   isAssessmentOccurrenceConflict,
@@ -37,15 +37,13 @@ const CONFIRM_STATUS_LABEL = {
   complete: 'Confirmed'
 } as const;
 
-// Assessment scope is defined by entity schema/type, not by explicit project membership
-// (matches how the bulk fill grid resolves in-scope entities) — so candidate assessments
-// come from every project the user can access, not just projects this entity is linked to.
-const useRelevantAssessments = (workspaceId: string, schema: EntitySchema | null) => {
+// Which assessments apply to an entity is decided by the server (schema scope plus scope
+// conditions), using the same rule that gates recording responses.
+const useRelevantAssessments = (workspaceId: string, entityId: string) => {
   const { data: projects = [] } = useProjects(workspaceId);
-  const { data: assessments = [] } = useAssessments(workspaceId);
+  const { data: assessments = [] } = useEntityAssessments(workspaceId, entityId);
 
   return useMemo(() => {
-    if (!schema) return [];
     const result: {
       assessment: Assessment;
       projectId: string;
@@ -55,30 +53,21 @@ const useRelevantAssessments = (workspaceId: string, schema: EntitySchema | null
     assessments.forEach(assessment => {
       const project = projects.find(candidate => candidate.id === assessment.project_id);
       if (project) {
-        if (
-          (assessment.status === 'open' || assessment.status === 'closed') &&
-          assessment.scope.includes(schema.id)
-        ) {
-          result.push({
-            assessment,
-            projectId: project.id,
-            projectName: project.name,
-            projectPublicId: project.public_id
-          });
-        }
+        result.push({
+          assessment,
+          projectId: project.id,
+          projectName: project.name,
+          projectPublicId: project.public_id
+        });
       }
     });
     return result;
-  }, [assessments, projects, schema]);
+  }, [assessments, projects]);
 };
 
 /** Open assessments in scope for the entity that it hasn't completed (or confirmed) yet. */
-export const useUnansweredAssessmentCount = (
-  workspaceId: string,
-  entityId: string,
-  schema: EntitySchema | null
-) => {
-  const open = useRelevantAssessments(workspaceId, schema).filter(
+export const useUnansweredAssessmentCount = (workspaceId: string, entityId: string) => {
+  const open = useRelevantAssessments(workspaceId, entityId).filter(
     ({ assessment }) => assessment.status === 'open'
   );
   const responses = useQueries({
@@ -102,7 +91,7 @@ export const EntityAssessmentsTab = ({
   entity: EntityRecord;
   schema: EntitySchema | null;
 }) => {
-  const relevant = useRelevantAssessments(workspaceId, schema);
+  const relevant = useRelevantAssessments(workspaceId, entity._uid);
 
   if (relevant.length === 0) {
     return (
