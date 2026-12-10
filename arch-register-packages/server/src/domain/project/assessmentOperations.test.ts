@@ -5,6 +5,7 @@ import type { AssessmentDbResult } from './db/projectDatabase';
 import {
   ASSESSMENT_RESPONSE_CASE_KIND,
   createAssessmentGovernanceRegistry,
+  deleteAssessment,
   getAssessment,
   listAssessments,
   listAssessmentsForEntity,
@@ -548,5 +549,43 @@ describe('getAssessment team_acknowledge_status', () => {
     const result = await getAssessment(db, 'ws-1', row.id, event);
 
     expect(result.response_count).toBe(1);
+  });
+});
+
+describe('deleteAssessment', () => {
+  const makeDb = (responseCount: number) => {
+    const row = { ...assessment('assessment-1', 'project-1'), current_occurrence: 2 };
+    const deleteRow = vi.fn(async () => row);
+    const db = {
+      project: {
+        assessments: { getAssessmentById: vi.fn(async () => row), deleteAssessment: deleteRow },
+        projects: { getProject: vi.fn(async () => ({ id: 'project-1', owner: 'allowed' })) },
+        assessmentResponses: { countAssessmentResponses: vi.fn(async () => responseCount) }
+      },
+      core: {
+        transaction: vi.fn((fn: (tx: DatabaseAdapter) => Promise<unknown>) =>
+          fn(db as unknown as DatabaseAdapter)
+        )
+      }
+    };
+    return { db: db as unknown as DatabaseAdapter, deleteRow };
+  };
+
+  it('rejects deletion when responses exist only in an earlier cycle', async () => {
+    const { db, deleteRow } = makeDb(3);
+
+    await expect(deleteAssessment(db, 'ws-1', 'assessment-1', event)).rejects.toMatchObject({
+      status: 409
+    });
+    expect(deleteRow).not.toHaveBeenCalled();
+  });
+
+  it('deletes an assessment without responses', async () => {
+    const { db, deleteRow } = makeDb(0);
+
+    await expect(deleteAssessment(db, 'ws-1', 'assessment-1', event)).resolves.toMatchObject({
+      success: true
+    });
+    expect(deleteRow).toHaveBeenCalledOnce();
   });
 });

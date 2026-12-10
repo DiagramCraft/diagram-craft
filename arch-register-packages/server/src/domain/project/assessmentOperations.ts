@@ -559,7 +559,15 @@ export const deleteAssessment = async (
         'You do not have permission to delete assessments in this project'
       );
 
-      await db.project.assessments.deleteAssessment(ws, project.id, id);
+      await db.core.transaction(async tx => {
+        // Count responses across all cycles; cascade would otherwise erase earlier cycles
+        const responseCount = await tx.project.assessmentResponses.countAssessmentResponses(ws, id);
+        httpAssert.true(responseCount === 0, {
+          status: 409,
+          message: `Assessment has ${responseCount} recorded response${responseCount !== 1 ? 's' : ''} and cannot be deleted`
+        });
+        await tx.project.assessments.deleteAssessment(ws, project.id, id);
+      });
 
       await logAudit(db, {
         userId: authCtx.userId,
