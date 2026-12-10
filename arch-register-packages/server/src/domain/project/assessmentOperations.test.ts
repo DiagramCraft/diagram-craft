@@ -529,6 +529,45 @@ describe('updateAssessment recurrence', () => {
     ).rejects.toMatchObject({ status: 400 });
     expect(jobs.enqueueOneOffRun).not.toHaveBeenCalled();
   });
+
+  it('keeps the saved window when only the interval changes and the window still fits', async () => {
+    const { db, current } = makeDb(weeklyOpen);
+
+    await updateAssessment(
+      db,
+      'ws-1',
+      'assessment-1',
+      body({ recurrence: { type: 'weekly', intervalWeeks: 2 } }),
+      event
+    );
+
+    expect(current().recurrence).toEqual({ type: 'weekly', intervalWeeks: 2 });
+    expect(current().response_window_days).toBe(5);
+  });
+
+  it('rejects an interval-only change that leaves the saved window too long', async () => {
+    const { db, jobs, current } = makeDb({ ...weeklyOpen, response_window_days: 10 });
+
+    await expect(
+      updateAssessment(
+        db,
+        'ws-1',
+        'assessment-1',
+        body({ recurrence: { type: 'weekly', intervalWeeks: 1 } }),
+        event
+      )
+    ).rejects.toMatchObject({ status: 400 });
+    expect(jobs.enqueueOneOffRun).not.toHaveBeenCalled();
+    expect(current().response_window_days).toBe(10);
+  });
+
+  it('rejects explicitly clearing the window on a recurring assessment', async () => {
+    const { db } = makeDb(weeklyOpen);
+
+    await expect(
+      updateAssessment(db, 'ws-1', 'assessment-1', body({ response_window_days: null }), event)
+    ).rejects.toMatchObject({ status: 400 });
+  });
 });
 
 describe('getAssessment team_acknowledge_status', () => {

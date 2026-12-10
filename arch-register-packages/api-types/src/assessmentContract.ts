@@ -132,6 +132,25 @@ export const minRecurrenceIntervalDays = (
   }
 };
 
+/**
+ * Shared recurrence rules for the editor, create requests and the merged configuration on update:
+ * a recurring assessment needs a positive response window that fits inside its shortest cycle.
+ */
+export const getAssessmentRecurrenceError = (
+  recurrence: z.infer<typeof assessmentRecurrenceSchema>,
+  responseWindowDays: number | null | undefined
+): { message: string } | null => {
+  if (recurrence.type === 'none') return null;
+  if ((responseWindowDays ?? 0) <= 0) {
+    return { message: 'Recurring assessments require a positive response_window_days' };
+  }
+  const minDays = minRecurrenceIntervalDays(recurrence);
+  if (minDays !== null && (responseWindowDays ?? 0) > minDays) {
+    return { message: 'The response window cannot be longer than the recurrence interval' };
+  }
+  return null;
+};
+
 const assessmentSchema = z.object({
   id: z.string().describe('Unique assessment identifier'),
   workspace: z.string().describe('Parent workspace identifier'),
@@ -168,7 +187,9 @@ const assessmentSchema = z.object({
     .int()
     .min(1)
     .nullable()
-    .describe('Days each occurrence stays open before its due date; required when recurring'),
+    .describe(
+      'Days each occurrence stays open before its due date. A recurring assessment needs one after merging with the saved configuration; on update, omit to keep the saved window'
+    ),
   current_occurrence: z
     .number()
     .int()
@@ -216,7 +237,7 @@ const assessmentSchema = z.object({
   updated_at: z.string().describe('ISO 8601 last update timestamp')
 });
 
-const assessmentBodySchema = z
+const assessmentBodyBaseSchema = z
   .object({
     project_id: z.string().describe('Owning project identifier'),
     name: z.string().describe('Assessment name (must be unique within the project)'),
@@ -279,24 +300,21 @@ const assessmentBodySchema = z
   .refine(body => body.mode !== 'confirm' || !body.fields || body.fields.length === 0, {
     message: 'Confirm-only assessments cannot define fields',
     path: ['fields']
-  })
-  .refine(
-    body => (body.recurrence?.type ?? 'none') === 'none' || (body.response_window_days ?? 0) > 0,
-    {
-      message: 'Recurring assessments require a positive response_window_days',
-      path: ['response_window_days']
-    }
-  )
-  .refine(
-    body => {
-      const minDays = minRecurrenceIntervalDays(body.recurrence ?? { type: 'none' });
-      return minDays === null || (body.response_window_days ?? 0) <= minDays;
-    },
-    {
-      message: 'The response window cannot be longer than the recurrence interval',
-      path: ['response_window_days']
-    }
+  });
+
+const createAssessmentBodySchema = assessmentBodyBaseSchema.superRefine((body, ctx) => {
+  const error = getAssessmentRecurrenceError(
+    body.recurrence ?? { type: 'none' },
+    body.response_window_days
   );
+  if (error) {
+    ctx.addIssue({ code: 'custom', message: error.message, path: ['response_window_days'] });
+  }
+});
+
+// Omitted recurrence fields mean "keep the saved value", so the combined rule is validated against
+// the merged, locked configuration in updateAssessment rather than here
+const updateAssessmentBodySchema = assessmentBodyBaseSchema;
 
 const updateAssessmentStatusBodySchema = z.object({
   status: z.enum(['draft', 'open', 'closed', 'archived']).describe('New assessment status')
@@ -351,7 +369,7 @@ export const assessmentContract = oc.tag('Assessments').router({
         description: 'Creates a new assessment template within the project.',
         tags: ['Assessments']
       })
-      .input(z.object({ params: ws, body: assessmentBodySchema }))
+      .input(z.object({ params: ws, body: createAssessmentBodySchema }))
       .output(assessmentSchema),
     update: oc
       .route({
@@ -362,7 +380,7 @@ export const assessmentContract = oc.tag('Assessments').router({
         description: 'Updates an existing assessment template.',
         tags: ['Assessments']
       })
-      .input(z.object({ params: wsAndAssessmentId, body: assessmentBodySchema }))
+      .input(z.object({ params: wsAndAssessmentId, body: updateAssessmentBodySchema }))
       .output(assessmentSchema),
     updateStatus: oc
       .route({
@@ -414,6 +432,6 @@ export type AssessmentGroup = z.infer<typeof assessmentGroupSchema>;
 export type AssessmentEnumOption = z.infer<typeof assessmentEnumOptionSchema>;
 export type AssessmentEnumField = z.infer<typeof enumAssessmentFieldSchema>;
 export type Assessment = z.infer<typeof assessmentSchema>;
-export type CreateAssessmentRequest = z.infer<typeof assessmentBodySchema>;
-export type UpdateAssessmentRequest = CreateAssessmentRequest;
+export type CreateAssessmentRequest = z.infer<typeof createAssessmentBodySchema>;
+export type UpdateAssessmentRequest = z.infer<typeof updateAssessmentBodySchema>;
 export type UpdateAssessmentStatusRequest = z.infer<typeof updateAssessmentStatusBodySchema>;

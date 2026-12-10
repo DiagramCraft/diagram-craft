@@ -176830,7 +176830,7 @@
                             "type": "null"
                           }
                         ],
-                        "description": "Days each occurrence stays open before its due date; required when recurring"
+                        "description": "Days each occurrence stays open before its due date. A recurring assessment needs one after merging with the saved configuration; on update, omit to keep the saved window"
                       },
                       "current_occurrence": {
                         "type": "integer",
@@ -177915,7 +177915,7 @@
                           "type": "null"
                         }
                       ],
-                      "description": "Days each occurrence stays open before its due date; required when recurring"
+                      "description": "Days each occurrence stays open before its due date. A recurring assessment needs one after merging with the saved configuration; on update, omit to keep the saved window"
                     },
                     "current_occurrence": {
                       "type": "integer",
@@ -178544,7 +178544,7 @@
                             "type": "null"
                           }
                         ],
-                        "description": "Days each occurrence stays open before its due date; required when recurring"
+                        "description": "Days each occurrence stays open before its due date. A recurring assessment needs one after merging with the saved configuration; on update, omit to keep the saved window"
                       },
                       "current_occurrence": {
                         "type": "integer",
@@ -179172,7 +179172,7 @@
                           "type": "null"
                         }
                       ],
-                      "description": "Days each occurrence stays open before its due date; required when recurring"
+                      "description": "Days each occurrence stays open before its due date. A recurring assessment needs one after merging with the saved configuration; on update, omit to keep the saved window"
                     },
                     "current_occurrence": {
                       "type": "integer",
@@ -180265,7 +180265,7 @@
                           "type": "null"
                         }
                       ],
-                      "description": "Days each occurrence stays open before its due date; required when recurring"
+                      "description": "Days each occurrence stays open before its due date. A recurring assessment needs one after merging with the saved configuration; on update, omit to keep the saved window"
                     },
                     "current_occurrence": {
                       "type": "integer",
@@ -180971,7 +180971,7 @@
                           "type": "null"
                         }
                       ],
-                      "description": "Days each occurrence stays open before its due date; required when recurring"
+                      "description": "Days each occurrence stays open before its due date. A recurring assessment needs one after merging with the saved configuration; on update, omit to keep the saved window"
                     },
                     "current_occurrence": {
                       "type": "integer",
@@ -181598,7 +181598,7 @@
                           "type": "null"
                         }
                       ],
-                      "description": "Days each occurrence stays open before its due date; required when recurring"
+                      "description": "Days each occurrence stays open before its due date. A recurring assessment needs one after merging with the saved configuration; on update, omit to keep the saved window"
                     },
                     "current_occurrence": {
                       "type": "integer",
