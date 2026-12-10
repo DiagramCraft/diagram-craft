@@ -9,36 +9,14 @@ import {
   closeAssessmentGovernanceCase,
   filterExistingTeamIds
 } from './assessmentGovernance';
-import type { AssessmentDbResult, AssessmentDbUpdate } from './db/projectDatabase';
+import type { AssessmentDbResult } from './db/projectDatabase';
+import { toAssessmentUpdateInput } from './assessmentHelpers';
 
 export const ASSESSMENT_RECURRENCE_JOB_TYPE = 'assessment.recurrence';
 export const ASSESSMENT_RECURRENCE_MAX_ATTEMPTS = 4;
 export const ASSESSMENT_RECURRENCE_SYSTEM_IDENTITY = 'assessment-recurrence';
 // See domain/auth/systemUsers.ts for the registry.
 export const ASSESSMENT_RECURRENCE_SYSTEM_USER_ID = getSystemUserId('assessment-recurrence-job');
-
-const toUpdateInput = (
-  row: AssessmentDbResult,
-  overrides: Partial<AssessmentDbUpdate>
-): AssessmentDbUpdate => ({
-  name: row.name,
-  description: row.description,
-  status: row.status,
-  mode: row.mode,
-  scope: row.scope,
-  scope_conditions: row.scope_conditions,
-  fields: row.fields,
-  groups: row.groups,
-  assigned_team_ids: row.assigned_team_ids,
-  due_at: row.due_at,
-  recurrence: row.recurrence,
-  response_window_days: row.response_window_days,
-  current_occurrence: row.current_occurrence,
-  pending_occurrence_job_run_id: row.pending_occurrence_job_run_id,
-  next_occurrence_at: row.next_occurrence_at,
-  updated_at: row.updated_at,
-  ...overrides
-});
 
 export const scheduleNextAssessmentOccurrence = async (
   tx: DatabaseAdapter,
@@ -65,7 +43,7 @@ export const scheduleNextAssessmentOccurrence = async (
     workspace,
     row.project_id,
     row.id,
-    toUpdateInput(row, {
+    toAssessmentUpdateInput(row, {
       pending_occurrence_job_run_id: run.id,
       next_occurrence_at: nextOccurrenceAt
     })
@@ -87,7 +65,7 @@ export const cancelPendingAssessmentOccurrence = async (
     workspace,
     row.project_id,
     row.id,
-    toUpdateInput(row, { pending_occurrence_job_run_id: null, next_occurrence_at: null })
+    toAssessmentUpdateInput(row, { pending_occurrence_job_run_id: null, next_occurrence_at: null })
   );
   return updated ?? row;
 };
@@ -135,7 +113,10 @@ export const resumeAssessmentRecurrence = async (
     workspace,
     row.project_id,
     row.id,
-    toUpdateInput(row, { pending_occurrence_job_run_id: run.id, next_occurrence_at: planned })
+    toAssessmentUpdateInput(row, {
+      pending_occurrence_job_run_id: run.id,
+      next_occurrence_at: planned
+    })
   );
   return updated ?? row;
 };
@@ -196,7 +177,7 @@ const rollover = (
       context.workspace,
       consumed.project_id,
       consumed.id,
-      toUpdateInput(consumed, {
+      toAssessmentUpdateInput(consumed, {
         assigned_team_ids: assignedTeamIds,
         current_occurrence: consumed.current_occurrence + 1,
         due_at: computeCycleDueAt(now, consumed.response_window_days),

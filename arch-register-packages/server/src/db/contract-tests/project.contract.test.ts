@@ -9,6 +9,7 @@ import {
   saveMarkdownContent
 } from '../../domain/project/markdownDocumentOperations';
 import { DatabaseError } from '../database';
+import { toAssessmentUpdateInput } from '../../domain/project/assessmentHelpers';
 import {
   createFixtureEntity,
   createFixtureProject,
@@ -653,6 +654,23 @@ runContractSuiteAgainstBothDrivers('ProjectDatabase', getDb => {
       const fetched = await db.project.assessments.getAssessmentById(workspace, created.id);
       expect(fetched!.scope).toEqual(['entity-1', 'entity-2']);
       expect(fetched!.assessment_type_id).toBe(assessmentTypeId);
+
+      // A lifecycle update that copies the row keeps the type; only an explicit null clears it
+      const statusChanged = await db.project.assessments.updateAssessment(
+        workspace,
+        project,
+        created.id,
+        toAssessmentUpdateInput(created, { status: 'open', updated_at: new Date() })
+      );
+      expect(statusChanged!.assessment_type_id).toBe(assessmentTypeId);
+
+      const cleared = await db.project.assessments.updateAssessment(
+        workspace,
+        project,
+        created.id,
+        toAssessmentUpdateInput(statusChanged!, { assessment_type_id: null })
+      );
+      expect(cleared!.assessment_type_id).toBeNull();
     });
 
     it('round-trips the confirm-only mode', async () => {

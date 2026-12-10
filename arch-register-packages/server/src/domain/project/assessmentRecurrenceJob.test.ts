@@ -159,6 +159,17 @@ describe('scheduleNextAssessmentOccurrence', () => {
 
     expect(result.groups).toEqual([{ id: 'g1', name: 'Basics' }]);
   });
+
+  it('preserves the assessment type when scheduling the next occurrence', async () => {
+    const row = baseRow({ assessment_type_id: 'type-1' });
+    const { db, assessments } = makeDb(row);
+
+    await scheduleNextAssessmentOccurrence(db, 'ws-1', row, now);
+
+    expect(assessments.updateAssessment.mock.calls[0]![3]).toEqual(
+      expect.objectContaining({ assessment_type_id: 'type-1' })
+    );
+  });
 });
 
 describe('cancelPendingAssessmentOccurrence', () => {
@@ -181,6 +192,17 @@ describe('cancelPendingAssessmentOccurrence', () => {
     expect(jobs.cancelQueuedRun).toHaveBeenCalledWith('ws-1', 'run-1', now);
     expect(result.pending_occurrence_job_run_id).toBeNull();
     expect(result.next_occurrence_at).toBeNull();
+  });
+
+  it('preserves the assessment type when cancelling', async () => {
+    const row = baseRow({ assessment_type_id: 'type-1', pending_occurrence_job_run_id: 'run-1' });
+    const { db, assessments } = makeDb(row);
+
+    await cancelPendingAssessmentOccurrence(db, 'ws-1', row, now);
+
+    expect(assessments.updateAssessment.mock.calls[0]![3]).toEqual(
+      expect.objectContaining({ assessment_type_id: 'type-1' })
+    );
   });
 });
 
@@ -243,6 +265,24 @@ describe('createAssessmentRecurrenceJobHandler', () => {
     expect(stored.due_at!.getTime()).toBeLessThanOrEqual(Date.now() + 7 * dayMs);
     expect(stored.pending_occurrence_job_run_id).toBe('run-1');
     expect(result).toMatchObject({ assessmentId: 'assessment-1', occurrence: 2 });
+  });
+
+  it('preserves the assessment type across a rollover', async () => {
+    const row = baseRow({ assessment_type_id: 'type-1', pending_occurrence_job_run_id: 'run-0' });
+    const { db, assessments } = makeDb(row);
+    const handler = createAssessmentRecurrenceJobHandler(db);
+
+    await handler({
+      jobId: 'run-0',
+      workspace: 'ws-1',
+      payload: { assessmentId: 'assessment-1' },
+      signal: new AbortController().signal
+    });
+
+    expect(assessments.updateAssessment).toHaveBeenCalled();
+    for (const call of assessments.updateAssessment.mock.calls) {
+      expect(call[3]).toEqual(expect.objectContaining({ assessment_type_id: 'type-1' }));
+    }
   });
 
   it('does not advance twice when a completed run is replayed', async () => {

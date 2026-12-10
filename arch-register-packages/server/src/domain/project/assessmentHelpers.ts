@@ -147,6 +147,31 @@ export const buildCreateAssessmentInput = (
   };
 };
 
+/** Copies every updatable column of a row, so lifecycle updates change only what they override. */
+export const toAssessmentUpdateInput = (
+  row: AssessmentDbResult,
+  overrides: Partial<AssessmentDbUpdate>
+): AssessmentDbUpdate => ({
+  name: row.name,
+  description: row.description,
+  status: row.status,
+  mode: row.mode,
+  assessment_type_id: row.assessment_type_id ?? null,
+  scope: row.scope,
+  scope_conditions: row.scope_conditions,
+  fields: row.fields,
+  groups: row.groups,
+  assigned_team_ids: row.assigned_team_ids,
+  due_at: row.due_at,
+  recurrence: row.recurrence,
+  response_window_days: row.response_window_days,
+  current_occurrence: row.current_occurrence,
+  pending_occurrence_job_run_id: row.pending_occurrence_job_run_id,
+  next_occurrence_at: row.next_occurrence_at,
+  updated_at: row.updated_at,
+  ...overrides
+});
+
 export const buildUpdateAssessmentInput = (
   body: Record<string, unknown>,
   existing: AssessmentDbResult,
@@ -176,11 +201,9 @@ export const buildUpdateAssessmentInput = (
     status: existing.status,
     mode: toAssessmentMode(mode, existing.mode),
     assessment_type_id:
-      assessment_type_id === undefined
-        ? existing.assessment_type_id
-        : assessment_type_id === null || typeof assessment_type_id === 'string'
-          ? assessment_type_id
-          : existing.assessment_type_id,
+      assessment_type_id === null || typeof assessment_type_id === 'string'
+        ? assessment_type_id
+        : (existing.assessment_type_id ?? null),
     scope: toScope(scope, existing.scope),
     scope_conditions: toScopeConditions(scope_conditions, existing.scope_conditions),
     fields: clearOrphanedGroupIds(toAssessmentFields(fields, existing.fields), normalizedGroups),

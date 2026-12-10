@@ -345,6 +345,19 @@ describe('updateAssessmentStatus', () => {
     );
   });
 
+  it.each([
+    ['draft', 'open'],
+    ['open', 'closed']
+  ] as const)('preserves the assessment type when moving from %s to %s', async (from, to) => {
+    const { db } = makeDb({ status: from, assessment_type_id: 'type-1' });
+
+    await updateAssessmentStatus(db, 'ws-1', 'assessment-1', { status: to }, event);
+
+    for (const call of vi.mocked(db.project.assessments.updateAssessment).mock.calls) {
+      expect(call[3]).toEqual(expect.objectContaining({ assessment_type_id: 'type-1' }));
+    }
+  });
+
   it('closes the open governance case when the assessment leaves open status', async () => {
     const openCase: GovernanceCaseDbResult = {
       id: 'case-1',

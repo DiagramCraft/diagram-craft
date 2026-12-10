@@ -15,6 +15,7 @@ import {
   buildUpdateAssessmentInput,
   derivedFieldsChanged,
   toApiAssessment,
+  toAssessmentUpdateInput,
   type AssessmentTeamAcknowledgeStatus
 } from './assessmentHelpers';
 import { countCompletedEntities, isEntityInAssessmentScope } from './assessmentResponseHelpers';
@@ -512,30 +513,22 @@ export const updateAssessmentStatus = async (
         });
         if (!current) return null;
         const now = new Date();
-        let updated = await tx.project.assessments.updateAssessment(ws, project.id, id, {
-          name: current.name,
-          description: current.description,
-          status: body.status,
-          mode: current.mode,
-          scope: current.scope,
-          scope_conditions: current.scope_conditions,
-          fields: current.fields,
-          groups: current.groups,
-          assigned_team_ids: current.assigned_team_ids,
-          due_at:
-            current.status !== 'open' &&
-            body.status === 'open' &&
-            current.due_at === null &&
-            current.recurrence.type !== 'none'
-              ? computeCycleDueAt(now, current.response_window_days)
-              : current.due_at,
-          recurrence: current.recurrence,
-          response_window_days: current.response_window_days,
-          current_occurrence: current.current_occurrence,
-          pending_occurrence_job_run_id: current.pending_occurrence_job_run_id,
-          next_occurrence_at: current.next_occurrence_at,
-          updated_at: now
-        });
+        let updated = await tx.project.assessments.updateAssessment(
+          ws,
+          project.id,
+          id,
+          toAssessmentUpdateInput(current, {
+            status: body.status,
+            due_at:
+              current.status !== 'open' &&
+              body.status === 'open' &&
+              current.due_at === null &&
+              current.recurrence.type !== 'none'
+                ? computeCycleDueAt(now, current.response_window_days)
+                : current.due_at,
+            updated_at: now
+          })
+        );
         if (updated) {
           if (current.status !== 'open' && body.status === 'open') {
             await openAssessmentGovernanceCase(tx, ws, authCtx.userId, updated);
