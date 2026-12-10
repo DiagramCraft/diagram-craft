@@ -45,8 +45,13 @@ const getProjectOrThrow = async (db: DatabaseAdapter, ws: string, projectId: str
   return project;
 };
 
-const getAssessmentOrThrow = async (db: DatabaseAdapter, ws: string, assessmentId: string) => {
-  const assessment = await db.project.assessments.getAssessmentById(ws, assessmentId);
+const getAssessmentOrThrow = async (
+  db: DatabaseAdapter,
+  ws: string,
+  assessmentId: string,
+  options?: { forUpdate?: boolean }
+) => {
+  const assessment = await db.project.assessments.getAssessmentById(ws, assessmentId, options);
   httpAssert.present(assessment, {
     status: 404,
     message: `Assessment '${assessmentId}' not found`
@@ -99,6 +104,24 @@ export const listAssessmentResponses = async (
   });
 };
 
+const validateResponseBody = (
+  assessment: AssessmentDbResult,
+  body: UpsertAssessmentResponseRequest
+) => {
+  httpAssert.true(assessment.mode !== 'confirm' || Object.keys(body.values).length === 0, {
+    status: 400,
+    message: 'Confirm-only assessments do not accept field values'
+  });
+  try {
+    assertNoDerivedFieldWrites(assessment.fields, body.values);
+  } catch (error) {
+    httpAssert.true(false, {
+      status: 400,
+      message: error instanceof Error ? error.message : String(error)
+    });
+  }
+};
+
 const occurrenceConflict = (currentOccurrence: number) =>
   new HTTPError({
     status: 409,
@@ -140,26 +163,16 @@ export const upsertAssessmentResponse = async (
       if (body.expected_occurrence !== assessment.current_occurrence) {
         throw occurrenceConflict(assessment.current_occurrence);
       }
-      httpAssert.true(assessment.mode !== 'confirm' || Object.keys(body.values).length === 0, {
-        status: 400,
-        message: 'Confirm-only assessments do not accept field values'
-      });
-      try {
-        assertNoDerivedFieldWrites(assessment.fields, body.values);
-      } catch (error) {
-        httpAssert.true(false, {
-          status: 400,
-          message: error instanceof Error ? error.message : String(error)
-        });
-      }
+      validateResponseBody(assessment, body);
 
-      // Re-validate the occurrence inside the write transaction so a rollover that commits
-      // between the check above and the write cannot redirect this save to the new cycle.
+      // Lock the assessment row and re-validate against it inside the write transaction, so a
+      // rollover or deletion cannot commit between the checks above and the write.
       const { existing, row } = await db.core.transaction(async tx => {
-        const fresh = await getAssessmentOrThrow(tx, ws, assessmentId);
+        const fresh = await getAssessmentOrThrow(tx, ws, assessmentId, { forUpdate: true });
         if (fresh.status !== 'open' || fresh.current_occurrence !== body.expected_occurrence) {
           throw occurrenceConflict(fresh.current_occurrence);
         }
+        validateResponseBody(fresh, body);
 
         const entity = await tx.catalog.getEntityById(ws, entityId);
         httpAssert.present(entity, { status: 404, message: `Entity '${entityId}' not found` });
@@ -183,7 +196,7 @@ export const upsertAssessmentResponse = async (
           else values[fieldId] = value;
         }
 
-        const materializedValues = materializeDerivedFields(assessment.fields, values, {
+        const materializedValues = materializeDerivedFields(fresh.fields, values, {
           objectType: 'assessment',
           objectId: entityId
         }) as Record<string, string | number | boolean>;
@@ -197,7 +210,7 @@ export const upsertAssessmentResponse = async (
           updated_by: authCtx.userId
         });
 
-        if (assessment.mode === 'confirm') {
+        if (fresh.mode === 'confirm') {
           await tx.catalog.touchEntityAttestation(ws, entityId, new Date());
         }
 

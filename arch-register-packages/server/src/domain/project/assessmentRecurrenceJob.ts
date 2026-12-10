@@ -153,7 +153,9 @@ const rollover = (
   assessmentId: string
 ) =>
   db.core.transaction(async tx => {
-    const row = await tx.project.assessments.getAssessmentById(context.workspace, assessmentId);
+    const row = await tx.project.assessments.getAssessmentById(context.workspace, assessmentId, {
+      forUpdate: true
+    });
     if (row?.status !== 'open' || row.recurrence.type === 'none') {
       return { skipped: true };
     }

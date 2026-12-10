@@ -22,15 +22,6 @@ export class SqliteAssessmentResponseDatabase
     );
   }
 
-  async listAllAssessmentResponses(workspace: string, assessmentId: string) {
-    return this.all(
-      `${ASSESSMENT_RESPONSE_SELECT_SQL}
-       WHERE ar.workspace = ? AND ar.assessment_id = ?`,
-      [workspace, assessmentId],
-      assessmentResponseMapper
-    );
-  }
-
   async getAssessmentResponse(
     workspace: string,
     assessmentId: string,

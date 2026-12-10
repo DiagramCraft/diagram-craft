@@ -44,10 +44,6 @@ export type AssessmentResponseDatabase = {
     assessmentId: string,
     occurrence: number
   ): Promise<AssessmentResponseDbResult[]>;
-  listAllAssessmentResponses(
-    ws: string,
-    assessmentId: string
-  ): Promise<AssessmentResponseDbResult[]>;
   getAssessmentResponse(
     ws: string,
     assessmentId: string,

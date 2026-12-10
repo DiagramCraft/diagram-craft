@@ -23,15 +23,6 @@ export class PostgresAssessmentResponseDatabase
     return mapDatabaseRows(rows, assessmentResponseMapper);
   }
 
-  async listAllAssessmentResponses(workspace: string, assessmentId: string) {
-    const rows = await this.sql.unsafe<DatabaseRow[]>(
-      `${ASSESSMENT_RESPONSE_SELECT_SQL}
-       WHERE ar.workspace = $1 AND ar.assessment_id = $2`,
-      [workspace, assessmentId]
-    );
-    return mapDatabaseRows(rows, assessmentResponseMapper);
-  }
-
   async getAssessmentResponse(
     workspace: string,
     assessmentId: string,
