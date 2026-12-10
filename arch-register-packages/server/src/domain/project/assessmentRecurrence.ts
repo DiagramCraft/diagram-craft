@@ -19,6 +19,17 @@ export const validateAssessmentRecurrence = (recurrence: AssessmentRecurrence) =
   }
 };
 
+export const isSameAssessmentRecurrence = (a: AssessmentRecurrence, b: AssessmentRecurrence) => {
+  switch (a.type) {
+    case 'none':
+      return b.type === 'none';
+    case 'weekly':
+      return b.type === 'weekly' && a.intervalWeeks === b.intervalWeeks;
+    case 'monthly':
+      return b.type === 'monthly' && a.intervalMonths === b.intervalMonths;
+  }
+};
+
 export const computeCycleDueAt = (from: Date, responseWindowDays: number | null): Date | null =>
   responseWindowDays ? new Date(from.getTime() + responseWindowDays * DAY_MS) : null;
 

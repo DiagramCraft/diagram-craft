@@ -23,11 +23,13 @@ import type { EntityDbResult, SchemaDbResult } from '../catalog/db/catalogDataba
 import { listAllCatalogEntities } from '../catalog/entityLoader';
 import {
   Assessment,
+  AssessmentRecurrence,
   CreateAssessmentRequest,
+  minRecurrenceIntervalDays,
   UpdateAssessmentRequest,
   UpdateAssessmentStatusRequest
 } from '@arch-register/api-types/assessmentContract';
-import { computeCycleDueAt } from './assessmentRecurrence';
+import { computeCycleDueAt, isSameAssessmentRecurrence } from './assessmentRecurrence';
 import {
   scheduleNextAssessmentOccurrence,
   cancelPendingAssessmentOccurrence
@@ -136,6 +138,23 @@ const assertAssessmentType = async (
   httpAssert.true(type != null, {
     status: 400,
     message: `Assessment type '${typeId}' does not exist in this workspace`
+  });
+};
+
+// The contract only validates the request body; a partial update is checked against the merged rule
+const assertEffectiveRecurrenceValid = (
+  recurrence: AssessmentRecurrence,
+  responseWindowDays: number | null
+) => {
+  if (recurrence.type === 'none') return;
+  httpAssert.true((responseWindowDays ?? 0) > 0, {
+    status: 400,
+    message: 'Recurring assessments require a positive response_window_days'
+  });
+  const minDays = minRecurrenceIntervalDays(recurrence);
+  httpAssert.true(minDays === null || (responseWindowDays ?? 0) <= minDays, {
+    status: 400,
+    message: 'The response window cannot be longer than the recurrence interval'
   });
 };
 
@@ -379,16 +398,33 @@ export const updateAssessment = async (
           forUpdate: true
         });
         if (!current) return null;
-        const updated = await tx.project.assessments.updateAssessment(
-          ws,
-          project.id,
-          id,
-          buildUpdateAssessmentInput(
-            scopeConditions === undefined ? body : { ...body, scope_conditions: scopeConditions },
-            current,
-            new Date()
-          )
+        const now = new Date();
+        const input = buildUpdateAssessmentInput(
+          scopeConditions === undefined ? body : { ...body, scope_conditions: scopeConditions },
+          current,
+          now
         );
+        assertEffectiveRecurrenceValid(input.recurrence, input.response_window_days);
+
+        // Reconcile the pending reopen run atomically with the rule change, so an open assessment
+        // never keeps a schedule (or next date) that belongs to its previous recurrence rule
+        const recurrenceChanged =
+          current.status === 'open' &&
+          !isSameAssessmentRecurrence(current.recurrence, input.recurrence);
+        if (
+          recurrenceChanged &&
+          current.recurrence.type === 'none' &&
+          input.recurrence.type !== 'none' &&
+          input.due_at === null
+        ) {
+          input.due_at = computeCycleDueAt(now, input.response_window_days);
+        }
+
+        let updated = await tx.project.assessments.updateAssessment(ws, project.id, id, input);
+        if (updated && recurrenceChanged) {
+          updated = await cancelPendingAssessmentOccurrence(tx, ws, updated, now);
+          updated = await scheduleNextAssessmentOccurrence(tx, ws, updated, now);
+        }
         // Completed cycles keep the values recorded under their original definition, so only the
         // current occurrence is recalculated, and only when derived fields may be affected
         if (updated && derivedFieldsChanged(current.fields, updated.fields)) {

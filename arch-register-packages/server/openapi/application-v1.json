@@ -177406,10 +177406,7 @@
                         ]
                       }
                     ],
-                    "description": "Recurrence rule; \"none\" means this is a one-off assessment",
-                    "default": {
-                      "type": "none"
-                    }
+                    "description": "Recurrence rule; \"none\" means a one-off assessment. Defaults to \"none\" on create and keeps the current rule when omitted on update"
                   },
                   "response_window_days": {
                     "anyOf": [
@@ -179729,10 +179726,7 @@
                         ]
                       }
                     ],
-                    "description": "Recurrence rule; \"none\" means this is a one-off assessment",
-                    "default": {
-                      "type": "none"
-                    }
+                    "description": "Recurrence rule; \"none\" means a one-off assessment. Defaults to \"none\" on create and keeps the current rule when omitted on update"
                   },
                   "response_window_days": {
                     "anyOf": [

@@ -8,8 +8,10 @@ import {
   getAssessment,
   listAssessments,
   listAssessmentsForEntity,
+  updateAssessment,
   updateAssessmentStatus
 } from './assessmentOperations';
+import type { UpdateAssessmentRequest } from '@arch-register/api-types/assessmentContract';
 import type { GovernanceCaseDbResult } from '../governance/db/governanceDatabase';
 import { listAllCatalogEntities } from '../catalog/entityLoader';
 import { filterVisibleEntities } from '../auth/authorization';
@@ -363,6 +365,152 @@ describe('updateAssessmentStatus', () => {
       'case-1',
       expect.any(Date)
     );
+  });
+});
+
+describe('updateAssessment recurrence', () => {
+  const project = { id: 'project-1', owner: 'allowed' };
+  const dayMs = 24 * 60 * 60 * 1000;
+
+  const makeDb = (overrides: Partial<AssessmentDbResult> = {}) => {
+    let stored: AssessmentDbResult = { ...assessment('assessment-1', project.id), ...overrides };
+    const jobs = {
+      enqueueOneOffRun: vi.fn(async (input: Record<string, unknown>) => ({
+        ...input,
+        id: 'run-new'
+      })),
+      cancelQueuedRun: vi.fn(async () => null)
+    };
+    const db = {
+      project: {
+        assessments: {
+          getAssessmentById: vi.fn(async () => stored),
+          updateAssessment: vi.fn(
+            async (_ws: string, _pid: string, _id: string, patch: unknown) => {
+              stored = { ...stored, ...(patch as Partial<AssessmentDbResult>) };
+              return stored;
+            }
+          )
+        },
+        projects: { getProject: vi.fn(async () => project) },
+        assessmentResponses: { listAssessmentResponses: vi.fn(async () => []) }
+      },
+      catalog: { listSchemas: vi.fn(async () => []) },
+      workspace: { listTeams: vi.fn(async () => []) },
+      governance: { listCases: vi.fn(async () => []) },
+      jobs,
+      core: {
+        transaction: vi.fn((fn: (tx: DatabaseAdapter) => Promise<unknown>) =>
+          fn(db as unknown as DatabaseAdapter)
+        )
+      }
+    };
+    return { db: db as unknown as DatabaseAdapter, jobs, current: () => stored };
+  };
+
+  const body = (extra: Partial<UpdateAssessmentRequest> = {}): UpdateAssessmentRequest => ({
+    project_id: project.id,
+    name: 'assessment-1',
+    mode: 'fields',
+    ...extra
+  });
+
+  const weeklyOpen = {
+    status: 'open' as const,
+    recurrence: { type: 'weekly' as const, intervalWeeks: 1 },
+    response_window_days: 5,
+    pending_occurrence_job_run_id: 'run-old',
+    next_occurrence_at: new Date('2026-06-08T12:00:00.000Z')
+  };
+
+  it('schedules a run and a due date when an open one-off becomes recurring', async () => {
+    const { db, jobs, current } = makeDb({ status: 'open' });
+
+    const before = Date.now();
+    await updateAssessment(
+      db,
+      'ws-1',
+      'assessment-1',
+      body({ recurrence: { type: 'weekly', intervalWeeks: 2 }, response_window_days: 3 }),
+      event
+    );
+
+    expect(jobs.cancelQueuedRun).not.toHaveBeenCalled();
+    expect(jobs.enqueueOneOffRun).toHaveBeenCalledTimes(1);
+    const row = current();
+    expect(row.pending_occurrence_job_run_id).toBe('run-new');
+    expect(row.next_occurrence_at!.getTime()).toBeGreaterThanOrEqual(before + 14 * dayMs);
+    expect(row.due_at!.getTime()).toBeGreaterThanOrEqual(before + 3 * dayMs);
+  });
+
+  it('replaces the pending run and next date when the cadence changes', async () => {
+    const { db, jobs, current } = makeDb(weeklyOpen);
+
+    const before = Date.now();
+    await updateAssessment(
+      db,
+      'ws-1',
+      'assessment-1',
+      body({ recurrence: { type: 'monthly', intervalMonths: 1 }, response_window_days: 5 }),
+      event
+    );
+
+    expect(jobs.cancelQueuedRun).toHaveBeenCalledWith('ws-1', 'run-old', expect.any(Date));
+    expect(jobs.enqueueOneOffRun).toHaveBeenCalledTimes(1);
+    const row = current();
+    expect(row.pending_occurrence_job_run_id).toBe('run-new');
+    expect(row.next_occurrence_at!.getTime()).toBeGreaterThanOrEqual(before + 28 * dayMs);
+  });
+
+  it('cancels the pending run and clears the next date when recurrence is disabled', async () => {
+    const { db, jobs, current } = makeDb(weeklyOpen);
+
+    await updateAssessment(
+      db,
+      'ws-1',
+      'assessment-1',
+      body({ recurrence: { type: 'none' }, response_window_days: null }),
+      event
+    );
+
+    expect(jobs.cancelQueuedRun).toHaveBeenCalledWith('ws-1', 'run-old', expect.any(Date));
+    expect(jobs.enqueueOneOffRun).not.toHaveBeenCalled();
+    expect(current().pending_occurrence_job_run_id).toBeNull();
+    expect(current().next_occurrence_at).toBeNull();
+  });
+
+  it('keeps the existing rule and pending run when recurrence is omitted', async () => {
+    const { db, jobs, current } = makeDb(weeklyOpen);
+
+    await updateAssessment(db, 'ws-1', 'assessment-1', body({ description: 'edited' }), event);
+
+    expect(jobs.cancelQueuedRun).not.toHaveBeenCalled();
+    expect(jobs.enqueueOneOffRun).not.toHaveBeenCalled();
+    expect(current().recurrence).toEqual({ type: 'weekly', intervalWeeks: 1 });
+    expect(current().pending_occurrence_job_run_id).toBe('run-old');
+  });
+
+  it('does not schedule anything for a draft assessment', async () => {
+    const { db, jobs } = makeDb({ status: 'draft' });
+
+    await updateAssessment(
+      db,
+      'ws-1',
+      'assessment-1',
+      body({ recurrence: { type: 'weekly', intervalWeeks: 1 }, response_window_days: 3 }),
+      event
+    );
+
+    expect(jobs.enqueueOneOffRun).not.toHaveBeenCalled();
+  });
+
+  it('rejects a response window longer than the retained recurrence interval', async () => {
+    const { db, jobs } = makeDb(weeklyOpen);
+
+    await expect(
+      updateAssessment(db, 'ws-1', 'assessment-1', body({ response_window_days: 10 }), event)
+    ).rejects.toMatchObject({ status: 400 });
+    expect(jobs.enqueueOneOffRun).not.toHaveBeenCalled();
   });
 });
 
