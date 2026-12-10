@@ -86,6 +86,20 @@ export const useUpdateAssessmentStatus = (workspaceId: string, _projectId: strin
   });
 };
 
+export const useResumeAssessmentRecurrence = (workspaceId: string) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (assessmentId: string) =>
+      orpcClient.assessments.resumeRecurrence({
+        params: { workspace: workspaceId, assessmentId }
+      }),
+    onSuccess: async (_, assessmentId) => {
+      await invalidateAssessmentQueries(queryClient, workspaceId, assessmentId);
+    }
+  });
+};
+
 export const useDeleteAssessment = (workspaceId: string, _projectId: string) => {
   const queryClient = useQueryClient();
 

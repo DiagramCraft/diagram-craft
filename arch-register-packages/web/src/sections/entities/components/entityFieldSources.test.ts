@@ -79,6 +79,7 @@ const assessment: Assessment = {
   response_window_days: null,
   current_occurrence: 1,
   next_occurrence_at: null,
+  recurrence_status: 'none',
   response_count: 0,
   completed_entity_count: 0,
   team_acknowledge_status: [],

@@ -178,6 +178,11 @@ const assessmentSchema = z.object({
     .string()
     .nullable()
     .describe('ISO 8601 timestamp when this assessment will next automatically reopen'),
+  recurrence_status: z
+    .enum(['none', 'active', 'stalled'])
+    .describe(
+      "Whether recurrence will reopen this assessment: 'none' when it is not open and recurring, 'active' when a successor run is pending, 'stalled' when the pending run was cancelled, failed or lost and recurrence must be resumed"
+    ),
   response_count: z
     .number()
     .int()
@@ -370,6 +375,18 @@ export const assessmentContract = oc.tag('Assessments').router({
         tags: ['Assessments']
       })
       .input(z.object({ params: wsAndAssessmentId, body: updateAssessmentStatusBodySchema }))
+      .output(assessmentSchema),
+    resumeRecurrence: oc
+      .route({
+        method: 'POST',
+        path: '/{workspace}/assessments/{assessmentId}/recurrence/resume',
+        inputStructure: 'detailed',
+        summary: 'Resume assessment recurrence',
+        description:
+          'Schedules a new successor run for an open recurring assessment whose recurrence has stalled. Fails with 409 if recurrence is not stalled.',
+        tags: ['Assessments']
+      })
+      .input(z.object({ params: wsAndAssessmentId }))
       .output(assessmentSchema),
     remove: oc
       .route({

@@ -232,6 +232,7 @@ export const toApiAssessment = (
     response_count: number;
     completed_entity_count: number;
     team_acknowledge_status?: AssessmentTeamAcknowledgeStatus[];
+    recurrence_status?: Assessment['recurrence_status'];
   },
   projectId: string,
   authCtx: WorkspaceAuthorizationContext | null = null,
@@ -255,6 +256,7 @@ export const toApiAssessment = (
   response_window_days: row.response_window_days,
   current_occurrence: row.current_occurrence,
   next_occurrence_at: row.next_occurrence_at ? row.next_occurrence_at.toISOString() : null,
+  recurrence_status: stats.recurrence_status ?? 'none',
   response_count: stats.response_count,
   completed_entity_count: stats.completed_entity_count,
   team_acknowledge_status: stats.team_acknowledge_status ?? [],

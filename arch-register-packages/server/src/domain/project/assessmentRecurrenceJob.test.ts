@@ -6,6 +6,8 @@ import {
   ASSESSMENT_RECURRENCE_JOB_TYPE,
   cancelPendingAssessmentOccurrence,
   createAssessmentRecurrenceJobHandler,
+  getAssessmentRecurrenceStatus,
+  resumeAssessmentRecurrence,
   scheduleNextAssessmentOccurrence
 } from './assessmentRecurrenceJob';
 
@@ -67,7 +69,8 @@ const makeDb = (row: AssessmentDbResult) => {
       ...input,
       id: 'run-1'
     })),
-    cancelQueuedRun: vi.fn(async () => null)
+    cancelQueuedRun: vi.fn(async () => null),
+    getRun: vi.fn(async (_id: string) => null as { status: string } | null)
   };
   const assessments = {
     getAssessmentById: vi.fn(async () => stored),
@@ -203,6 +206,88 @@ describe('cancelPendingAssessmentOccurrence', () => {
     expect(assessments.updateAssessment.mock.calls[0]![3]).toEqual(
       expect.objectContaining({ assessment_type_id: 'type-1' })
     );
+  });
+});
+
+describe('getAssessmentRecurrenceStatus', () => {
+  it('is none when not open or not recurring', async () => {
+    const { db } = makeDb(baseRow());
+    expect(await getAssessmentRecurrenceStatus(db, baseRow({ status: 'closed' }))).toBe('none');
+    expect(await getAssessmentRecurrenceStatus(db, baseRow({ recurrence: { type: 'none' } }))).toBe(
+      'none'
+    );
+  });
+
+  it('is stalled without a pending run', async () => {
+    const { db } = makeDb(baseRow());
+    expect(await getAssessmentRecurrenceStatus(db, baseRow())).toBe('stalled');
+  });
+
+  it.each([
+    ['queued', 'active'],
+    ['running', 'active'],
+    ['cancelled', 'stalled'],
+    ['failed', 'stalled']
+  ])('maps a %s run to %s', async (runStatus, expected) => {
+    const row = baseRow({ pending_occurrence_job_run_id: 'run-9' });
+    const { db, jobs } = makeDb(row);
+    jobs.getRun.mockResolvedValue({ status: runStatus });
+    expect(await getAssessmentRecurrenceStatus(db, row)).toBe(expected);
+  });
+
+  it('is stalled when the run is missing', async () => {
+    const row = baseRow({ pending_occurrence_job_run_id: 'run-9' });
+    const { db } = makeDb(row);
+    expect(await getAssessmentRecurrenceStatus(db, row)).toBe('stalled');
+  });
+});
+
+describe('resumeAssessmentRecurrence', () => {
+  it('returns null and enqueues nothing when recurrence is active', async () => {
+    const row = baseRow({ pending_occurrence_job_run_id: 'run-9' });
+    const { db, jobs } = makeDb(row);
+    jobs.getRun.mockResolvedValue({ status: 'queued' });
+
+    expect(await resumeAssessmentRecurrence(db, 'ws-1', row, now)).toBeNull();
+    expect(jobs.enqueueOneOffRun).not.toHaveBeenCalled();
+  });
+
+  it('enqueues a successor for a cancelled run and stores its id', async () => {
+    const row = baseRow({ pending_occurrence_job_run_id: 'run-9' });
+    const { db, jobs } = makeDb(row);
+    jobs.getRun.mockResolvedValue({ status: 'cancelled' });
+
+    const result = await resumeAssessmentRecurrence(db, 'ws-1', row, now);
+
+    expect(jobs.enqueueOneOffRun).toHaveBeenCalledTimes(1);
+    expect(result?.pending_occurrence_job_run_id).toBe('run-1');
+  });
+
+  it('runs an overdue occurrence immediately after retry exhaustion', async () => {
+    const row = baseRow({
+      pending_occurrence_job_run_id: 'run-9',
+      next_occurrence_at: new Date('2026-05-30T12:00:00.000Z')
+    });
+    const { db, jobs } = makeDb(row);
+    jobs.getRun.mockResolvedValue({ status: 'failed' });
+
+    const result = await resumeAssessmentRecurrence(db, 'ws-1', row, now);
+
+    expect(result?.next_occurrence_at).toEqual(now);
+  });
+
+  it('only creates one successor when resumed twice in sequence', async () => {
+    const row = baseRow({ pending_occurrence_job_run_id: 'run-9' });
+    const { db, jobs, getStored } = makeDb(row);
+    jobs.getRun.mockImplementation(async (id: string) => ({
+      status: id === 'run-9' ? 'failed' : 'queued'
+    }));
+
+    await resumeAssessmentRecurrence(db, 'ws-1', row, now);
+    const second = await resumeAssessmentRecurrence(db, 'ws-1', getStored(), now);
+
+    expect(second).toBeNull();
+    expect(jobs.enqueueOneOffRun).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -33,7 +33,9 @@ import {
 import { computeCycleDueAt, isSameAssessmentRecurrence } from './assessmentRecurrence';
 import {
   scheduleNextAssessmentOccurrence,
-  cancelPendingAssessmentOccurrence
+  cancelPendingAssessmentOccurrence,
+  getAssessmentRecurrenceStatus,
+  resumeAssessmentRecurrence
 } from './assessmentRecurrenceJob';
 import {
   ASSESSMENT_RESPONSE_CASE_KIND,
@@ -97,11 +99,14 @@ const getAssessmentStats = async (
   schemas: Awaited<ReturnType<DatabaseAdapter['catalog']['listSchemas']>>,
   entities?: EntityDbResult[]
 ) => {
-  const [responses, scopedEntities, team_acknowledge_status] = await Promise.all([
-    db.project.assessmentResponses.listAssessmentResponses(ws, row.id, row.current_occurrence),
-    entities ? Promise.resolve(entities) : listAllCatalogEntities(db, ws),
-    getTeamAcknowledgeStatus(db, ws, row)
-  ]);
+  const [responses, scopedEntities, team_acknowledge_status, recurrence_status] = await Promise.all(
+    [
+      db.project.assessmentResponses.listAssessmentResponses(ws, row.id, row.current_occurrence),
+      entities ? Promise.resolve(entities) : listAllCatalogEntities(db, ws),
+      getTeamAcknowledgeStatus(db, ws, row),
+      getAssessmentRecurrenceStatus(db, row)
+    ]
+  );
   const hasRestrictedConditions = assessmentScopeHasRestrictedConditions(row, schemas, authCtx);
   const visibleEntities = filterVisibleEntities(authCtx, scopedEntities);
   const visibleEntityIds = new Set(visibleEntities.map(entity => entity.id));
@@ -119,7 +124,8 @@ const getAssessmentStats = async (
   return {
     response_count: hasRestrictedConditions ? 0 : visibleResponses.length,
     completed_entity_count: countCompletedEntities(scopedResponses, row),
-    team_acknowledge_status
+    team_acknowledge_status,
+    recurrence_status
   };
 };
 
@@ -539,6 +545,67 @@ export const updateAssessmentStatus = async (
           }
         }
         return updated;
+      });
+      httpAssert.present(row, { status: 404, message: `Assessment '${id}' not found` });
+
+      await logAudit(db, {
+        userId: authCtx.userId,
+        workspace: ws,
+        operation: 'update',
+        entityType: 'assessment',
+        entityId: row.id,
+        entityName: row.name,
+        changes: computeChanges(extractEntityFields(oldRow), extractEntityFields(row))
+      });
+
+      return toApiAssessment(
+        row,
+        await getAssessmentStats(db, ws, row, authCtx, schemas),
+        project.id,
+        authCtx,
+        schemas
+      );
+    }
+  });
+};
+
+export const resumeAssessmentRecurrenceOperation = async (
+  db: DatabaseAdapter,
+  workspace: string,
+  id: string,
+  event: AuthenticatedEvent
+): Promise<Assessment> => {
+  return runAuthorizedOperation({
+    db: db,
+    event: event,
+    scope: { kind: 'entity', workspace: workspace },
+    fallback: 'Failed to resume assessment recurrence',
+    operation: async ({ ws, authCtx }) => {
+      const oldRow = await db.project.assessments.getAssessmentById(ws, id);
+      httpAssert.present(oldRow, { status: 404, message: `Assessment '${id}' not found` });
+      const project = await getProjectOrThrow(db, ws, oldRow.project_id);
+      requireProjectAction(
+        authCtx,
+        project.owner,
+        'edit_project',
+        'You do not have permission to resume recurrence in this project'
+      );
+
+      const schemas = await db.catalog.listSchemas(ws);
+
+      const row = await db.core.transaction(async tx => {
+        // The row lock serialises resume attempts: a second caller sees the run created by the
+        // first and is rejected, so only a single successor is ever enqueued
+        const current = await tx.project.assessments.getAssessmentById(ws, id, {
+          forUpdate: true
+        });
+        if (!current) return null;
+        const resumed = await resumeAssessmentRecurrence(tx, ws, current, new Date());
+        httpAssert.present(resumed, {
+          status: 409,
+          message: 'Recurrence is not stalled for this assessment'
+        });
+        return resumed;
       });
       httpAssert.present(row, { status: 404, message: `Assessment '${id}' not found` });
 
