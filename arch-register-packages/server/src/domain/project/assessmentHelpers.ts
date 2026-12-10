@@ -74,7 +74,7 @@ const toAssessmentRecurrence = (
 const toResponseWindowDays = (value: unknown, fallback: number | null): number | null => {
   if (value === undefined) return fallback;
   if (value === null) return null;
-  return typeof value === 'number' ? value : fallback;
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 ? value : fallback;
 };
 
 export const buildCreateAssessmentInput = (

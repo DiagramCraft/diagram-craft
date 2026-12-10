@@ -2,7 +2,7 @@ import type { DatabaseAdapter } from '../../db/database';
 import { enqueueOneOffJobRun } from '../jobs/jobOperations';
 import { logAudit, extractEntityFields, computeChanges } from '../audit/db/auditLogging';
 import { getSystemUserId } from '../auth/systemUsers';
-import { computeNextOccurrenceAt } from './assessmentRecurrence';
+import { computeCycleDueAt, computeNextOccurrenceAt } from './assessmentRecurrence';
 import {
   openAssessmentGovernanceCase,
   closeAssessmentGovernanceCase
@@ -127,9 +127,7 @@ export const createAssessmentRecurrenceJobHandler =
         consumed.id,
         toUpdateInput(consumed, {
           current_occurrence: consumed.current_occurrence + 1,
-          due_at: consumed.response_window_days
-            ? new Date(now.getTime() + consumed.response_window_days * 24 * 60 * 60 * 1000)
-            : null,
+          due_at: computeCycleDueAt(now, consumed.response_window_days),
           updated_at: now
         })
       );

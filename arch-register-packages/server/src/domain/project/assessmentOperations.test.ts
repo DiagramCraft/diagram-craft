@@ -221,6 +221,13 @@ describe('updateAssessmentStatus', () => {
         listTeams: vi.fn(async () => [])
       },
       governance: governance,
+      jobs: {
+        enqueueOneOffRun: vi.fn(async (input: Record<string, unknown>) => ({
+          ...input,
+          id: 'run-1'
+        })),
+        cancelQueuedRun: vi.fn(async () => null)
+      },
       notification: {
         markReadByAssignmentIds: vi.fn(async () => {}),
         markReadByCaseIds: vi.fn(async () => {})
@@ -267,6 +274,50 @@ describe('updateAssessmentStatus', () => {
     await updateAssessmentStatus(db, 'ws-1', 'assessment-1', { status: 'open' }, event);
 
     expect(governance.createCase).not.toHaveBeenCalled();
+  });
+
+  it('defaults the first cycle due date from the response window when recurring', async () => {
+    const { db } = makeDb({
+      due_at: null,
+      recurrence: { type: 'weekly', intervalWeeks: 2 },
+      response_window_days: 10
+    });
+
+    const before = Date.now();
+    await updateAssessmentStatus(db, 'ws-1', 'assessment-1', { status: 'open' }, event);
+
+    const calls = vi.mocked(db.project.assessments.updateAssessment).mock.calls;
+    const dueAt = (calls[0]![3] as { due_at: Date | null }).due_at;
+    const dayMs = 24 * 60 * 60 * 1000;
+    expect(dueAt!.getTime()).toBeGreaterThanOrEqual(before + 10 * dayMs);
+    expect(dueAt!.getTime()).toBeLessThanOrEqual(Date.now() + 10 * dayMs);
+  });
+
+  it('keeps an explicit due date when opening a recurring assessment', async () => {
+    const explicit = new Date('2030-01-01T00:00:00.000Z');
+    const { db } = makeDb({
+      due_at: explicit,
+      recurrence: { type: 'weekly', intervalWeeks: 2 },
+      response_window_days: 10
+    });
+
+    await updateAssessmentStatus(db, 'ws-1', 'assessment-1', { status: 'open' }, event);
+
+    const calls = vi.mocked(db.project.assessments.updateAssessment).mock.calls;
+    expect((calls[0]![3] as { due_at: Date | null }).due_at).toEqual(explicit);
+  });
+
+  it('leaves a one-off assessment without a due date', async () => {
+    const { db } = makeDb({
+      due_at: null,
+      recurrence: { type: 'none' },
+      response_window_days: null
+    });
+
+    await updateAssessmentStatus(db, 'ws-1', 'assessment-1', { status: 'open' }, event);
+
+    const calls = vi.mocked(db.project.assessments.updateAssessment).mock.calls;
+    expect((calls[0]![3] as { due_at: Date | null }).due_at).toBeNull();
   });
 
   it('preserves groups on a status-only update', async () => {

@@ -222,6 +222,7 @@ describe('createAssessmentRecurrenceJobHandler', () => {
     const { db, governance, getStored } = makeDb(row);
     const handler = createAssessmentRecurrenceJobHandler(db);
 
+    const before = Date.now();
     const result = await handler({
       jobId: 'run-0',
       workspace: 'ws-1',
@@ -234,7 +235,9 @@ describe('createAssessmentRecurrenceJobHandler', () => {
     );
     const stored = getStored();
     expect(stored.current_occurrence).toBe(2);
-    expect(stored.due_at).not.toBeNull();
+    const dayMs = 24 * 60 * 60 * 1000;
+    expect(stored.due_at!.getTime()).toBeGreaterThanOrEqual(before + 7 * dayMs);
+    expect(stored.due_at!.getTime()).toBeLessThanOrEqual(Date.now() + 7 * dayMs);
     expect(stored.pending_occurrence_job_run_id).toBe('run-1');
     expect(result).toMatchObject({ assessmentId: 'assessment-1', occurrence: 2 });
   });

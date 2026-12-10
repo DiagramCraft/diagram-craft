@@ -27,6 +27,7 @@ import {
   UpdateAssessmentRequest,
   UpdateAssessmentStatusRequest
 } from '@arch-register/api-types/assessmentContract';
+import { computeCycleDueAt } from './assessmentRecurrence';
 import {
   scheduleNextAssessmentOccurrence,
   cancelPendingAssessmentOccurrence
@@ -477,7 +478,13 @@ export const updateAssessmentStatus = async (
           fields: current.fields,
           groups: current.groups,
           assigned_team_ids: current.assigned_team_ids,
-          due_at: current.due_at,
+          due_at:
+            current.status !== 'open' &&
+            body.status === 'open' &&
+            current.due_at === null &&
+            current.recurrence.type !== 'none'
+              ? computeCycleDueAt(now, current.response_window_days)
+              : current.due_at,
           recurrence: current.recurrence,
           response_window_days: current.response_window_days,
           current_occurrence: current.current_occurrence,
