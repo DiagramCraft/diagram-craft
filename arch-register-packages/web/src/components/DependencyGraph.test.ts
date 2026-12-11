@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  getFanoutOffset,
-  groupEdgesForFanout,
-  type DependencyGraphEdge
-} from './DependencyGraph';
+import { getFanoutOffset, groupEdgesForFanout, type DependencyGraphEdge } from './DependencyGraph';
 
 // Effective offset along the canonical (A -> B) perpendicular. An edge running B -> A uses the
 // opposite perpendicular, so its own-direction offset is negated.
