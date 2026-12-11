@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import {
   getFieldGroupAccess,
   type WorkspaceAuthorizationContext,
@@ -262,4 +263,29 @@ export const requireNoRestrictedFieldWrites = (
     message:
       message ?? `You do not have permission to edit restricted field(s): ${blocked.join(', ')}`
   });
+};
+
+/**
+ * Merges imported field data over an existing row's data. Values the caller cannot view are
+ * preserved when the archive omits them (exports redact them), and any other change or clear is
+ * authorized against the caller's field-group edit access. Unchanged values pass through.
+ */
+export const mergeImportedFieldData = (
+  authCtx: WorkspaceAuthorizationContext,
+  schema: FieldGroupSchemaShape,
+  existingData: Record<string, unknown> | undefined,
+  importedData: Record<string, unknown>,
+  message?: string
+): Record<string, unknown> => {
+  const existing = existingData ?? {};
+  const byField = groupAccessByFieldId(authCtx, schema);
+  const merged: Record<string, unknown> = { ...importedData };
+  for (const [id, access] of byField) {
+    if (access === 'none' && !(id in importedData) && id in existing) merged[id] = existing[id];
+  }
+  const changed = [...new Set([...Object.keys(existing), ...Object.keys(merged)])].filter(
+    id => !isDeepStrictEqual(existing[id], merged[id])
+  );
+  requireNoRestrictedFieldWrites(authCtx, schema, changed, message);
+  return merged;
 };

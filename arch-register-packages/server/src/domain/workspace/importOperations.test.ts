@@ -1129,6 +1129,115 @@ describe('workspace entity import field-group authorization', () => {
     expect(db.catalog.createEntity).not.toHaveBeenCalled();
   });
 
+  describe('overwriting an existing entity from an archive with redacted values', () => {
+    const setup = (existingData: Record<string, unknown>) => {
+      const db = makeDb();
+      (db.governanceCaseConfig as any).getCaseConfig = vi.fn(async () => null);
+      db.catalog.getSchema.mockResolvedValue({
+        id: 'schema-1',
+        workspace: 'workspace-1',
+        name: 'Restricted schema',
+        fields: [
+          { id: 'secret', name: 'Secret', type: 'text', groupId: 'restricted' },
+          { id: 'open', name: 'Open', type: 'text' }
+        ],
+        groups: [{ id: 'restricted', name: 'Restricted', accessControl: { teamIds: ['team-1'] } }],
+        templates: [],
+        color: null,
+        icon: null,
+        default_owner: null,
+        key_prefix: 'RST',
+        created_at: new Date(),
+        updated_at: new Date()
+      } as any);
+      db.catalog.listEntities.mockResolvedValue([
+        {
+          id: 'entity-1',
+          public_id: 'RST-9',
+          schema_id: 'schema-1',
+          data: existingData,
+          created_at: new Date()
+        }
+      ] as any);
+      const authCtx = buildAuthorizationContext({
+        userId: 'user-1',
+        globalRoles: [],
+        workspaceRole: 'editor',
+        teamAssignments: [],
+        schemas: [],
+        entities: [],
+        grants: []
+      });
+      const run = (data: Record<string, unknown>) =>
+        importEntities(
+          db,
+          authCtx,
+          'workspace-1',
+          [
+            {
+              id: 'entity-1',
+              public_id: 'RST-1',
+              schema_id: 'schema-1',
+              name: 'Entity',
+              slug: 'entity',
+              namespace: 'default',
+              description: '',
+              owner: null,
+              lifecycle: null,
+              target_lifecycle: null,
+              target_lifecycle_date: null,
+              tags: [],
+              links: [],
+              data,
+              project_id: null
+            }
+          ],
+          true,
+          {},
+          {
+            schemas: new Map([['schema-1', 'schema-1']]),
+            shared_field_groups: new Map(),
+            relation_schemas: new Map(),
+            entities: new Map(),
+            relations: new Map(),
+            teams: new Map(),
+            lifecycle_states: new Map(),
+            projects: new Map(),
+            content_nodes: new Map()
+          }
+        );
+      return { db, run };
+    };
+
+    it('preserves restricted values omitted from the archive', async () => {
+      const { db, run } = setup({ secret: 'keep-me', open: 'old' });
+      await run({ open: 'new' });
+      expect(db.catalog.updateEntity).toHaveBeenCalledWith(
+        'workspace-1',
+        'entity-1',
+        expect.objectContaining({ data: { secret: 'keep-me', open: 'new' } })
+      );
+    });
+
+    it('rejects an explicit change to a restricted value', async () => {
+      const { db, run } = setup({ secret: 'keep-me', open: 'old' });
+      await expect(run({ secret: 'changed', open: 'old' })).rejects.toMatchObject({
+        status: 403
+      });
+      expect(db.catalog.updateEntity).not.toHaveBeenCalled();
+    });
+
+    it('still allows clearing unrestricted values', async () => {
+      const { db, run } = setup({ secret: 'keep-me', open: 'old' });
+      await run({});
+      expect(db.catalog.updateEntity).toHaveBeenCalledWith(
+        'workspace-1',
+        'entity-1',
+        expect.objectContaining({ data: { secret: 'keep-me' } })
+      );
+    });
+  });
+
   it('rejects an unavailable schema before writing any entities', async () => {
     const db = makeDb();
     const mapping = {
