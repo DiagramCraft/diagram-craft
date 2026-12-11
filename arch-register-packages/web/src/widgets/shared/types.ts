@@ -70,6 +70,8 @@ export type DashboardWidgetSpec<Config extends Record<string, unknown> = Record<
     defaultH: number;
     /** Which dashboard surfaces this widget may be added to. */
     surfaces: ReadonlyArray<WidgetSurface>;
+    /** Workspace permission the viewer needs for this widget to work; hidden from the picker without it. */
+    requiredPermission?: keyof WorkspaceContextType['permissions'];
     /** Optional live title renderer for widgets whose title comes from fetched data. */
     titleComponent?: React.ComponentType<{ config: Config }>;
     /** Extra content (links, counts) at the right of the frame header, before the edit/remove controls. */
