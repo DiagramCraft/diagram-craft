@@ -240,7 +240,10 @@ const exportProjectSchema = z
     name: z.string(),
     description: z.string(),
     owner: z.string().nullable(),
-    status: z.enum(['pinned', 'active', 'archived']),
+    status: z.enum(['draft', 'active', 'complete', 'cancelled', 'pinned', 'archived']),
+    pinned: z.boolean().optional(),
+    start_date: z.string().nullable().optional(),
+    target_date: z.string().nullable().optional(),
     color: z.string().nullable()
   })
   .passthrough();

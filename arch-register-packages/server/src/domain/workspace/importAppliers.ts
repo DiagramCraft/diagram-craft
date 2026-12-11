@@ -1167,6 +1167,15 @@ export const importRelations = async (
   return { created, updated, skipped };
 };
 
+const normalizeImportedProjectStatus = (
+  project: ExportProject
+): { status: 'draft' | 'active' | 'complete' | 'cancelled'; pinned: boolean } => {
+  // Older archives used 'pinned' and 'archived' as statuses
+  if (project.status === 'pinned') return { status: 'active', pinned: true };
+  if (project.status === 'archived') return { status: 'cancelled', pinned: false };
+  return { status: project.status, pinned: project.pinned ?? false };
+};
+
 export const importProjects = async (
   db: DatabaseAdapter,
   workspace: string,
@@ -1194,8 +1203,7 @@ export const importProjects = async (
 
   for (const { project, nextId } of mappedProjects) {
     const existing = existingProjects.get(nextId);
-    const status = project.status === 'archived' ? 'cancelled' : 'active';
-    const pinned = project.status === 'pinned';
+    const { status, pinned } = normalizeImportedProjectStatus(project);
     const owner = resolveMappedId(idMapping.teams, project.owner);
 
     if (existing) {
@@ -1205,8 +1213,8 @@ export const importProjects = async (
         owner,
         status,
         color: project.color,
-        start_date: null,
-        target_date: null,
+        start_date: project.start_date ?? null,
+        target_date: project.target_date ?? null,
         pinned,
         updated_at: now
       });
@@ -1224,8 +1232,8 @@ export const importProjects = async (
         owner,
         status,
         color: project.color,
-        start_date: null,
-        target_date: null,
+        start_date: project.start_date ?? null,
+        target_date: project.target_date ?? null,
         pinned,
         created_at: now,
         updated_at: now

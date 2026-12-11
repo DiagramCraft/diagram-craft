@@ -213,7 +213,11 @@ export type ExportProject = {
   name: string;
   description: string;
   owner: string | null;
-  status: 'pinned' | 'active' | 'archived';
+  // 'pinned' and 'archived' are legacy values, only read from older archives
+  status: 'draft' | 'active' | 'complete' | 'cancelled' | 'pinned' | 'archived';
+  pinned?: boolean;
+  start_date?: string | null;
+  target_date?: string | null;
   color: string | null;
 };
 

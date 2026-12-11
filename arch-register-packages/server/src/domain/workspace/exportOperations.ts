@@ -658,7 +658,10 @@ const exportProjects = async (
     name: project.name,
     description: project.description,
     owner: project.owner,
-    status: project.status as 'pinned' | 'active' | 'archived',
+    status: project.status,
+    pinned: project.pinned,
+    start_date: project.start_date,
+    target_date: project.target_date,
     color: project.color
   }));
 };

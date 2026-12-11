@@ -594,6 +594,48 @@ describe('workspace export/import guards', () => {
     expect(storage.write).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    [
+      { status: 'complete', pinned: true, start_date: '2026-01-01', target_date: '2026-06-30' },
+      'complete',
+      true,
+      '2026-01-01',
+      '2026-06-30'
+    ],
+    [{ status: 'draft' }, 'draft', false, null, null],
+    [{ status: 'cancelled' }, 'cancelled', false, null, null],
+    [{ status: 'pinned' }, 'active', true, null, null],
+    [{ status: 'archived' }, 'cancelled', false, null, null]
+  ])(
+    'imports project %j with status, pinned and dates',
+    async (fields, status, pinned, start, target) => {
+      const db = makeDb();
+      await executeImport(
+        db,
+        undefined as any,
+        makeAuthCtx(),
+        'workspace-1',
+        {
+          import_id: 'import-1',
+          include: ['projects'],
+          conflict_resolutions: {},
+          preserve_ids: false,
+          update_references: true
+        },
+        {
+          projects: [
+            { id: 'p1', name: 'P', description: '', owner: null, color: null, ...fields } as any
+          ]
+        },
+        new Map()
+      );
+
+      expect(db.project.projects.createProject).toHaveBeenCalledWith(
+        expect.objectContaining({ status, pinned, start_date: start, target_date: target })
+      );
+    }
+  );
+
   it('uses the same mapped storage scope during import planning and apply', async () => {
     hasWorkspaceCapability.mockReturnValue(true);
     const db = makeDb();
