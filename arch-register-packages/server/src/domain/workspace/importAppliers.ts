@@ -203,47 +203,67 @@ export const importConfig = async (
   capability_configurations: number;
 }> => {
   const now = new Date();
-  const lifecycleStates = config.lifecycle_states.flatMap(state => {
+  const [existingLifecycleStates, existingTeams] = await Promise.all([
+    db.workspace.listLifecycleStates(workspace),
+    db.workspace.listTeams(workspace)
+  ]);
+
+  // The replace* methods delete everything that is not in the list, so we pass the full
+  // intended set: all existing rows (skip/merge leave them untouched) with explicit overwrites
+  // applied, plus newly created rows.
+  const lifecycleStates = [...existingLifecycleStates];
+  let lifecycleCount = 0;
+  for (const state of config.lifecycle_states) {
     if (hasSkipResolution(resolutions, state.id) || resolutions[state.id]?.action === 'merge')
-      return [];
+      continue;
     const nextId =
       idMapping.lifecycle_states.get(state.id) ?? (preserveIds ? state.id : randomUUID());
     idMapping.lifecycle_states.set(state.id, nextId);
-    return [
-      {
-        id: nextId,
-        workspace,
-        label: state.label,
-        color: state.color,
-        sort_order: state.sort_order,
-        created_at: now
-      }
-    ];
-  });
+    const index = lifecycleStates.findIndex(s => s.id === nextId);
+    const existing = index >= 0 ? lifecycleStates[index] : undefined;
+    const row = {
+      ...existing,
+      id: nextId,
+      workspace,
+      label: state.label,
+      color: state.color,
+      sort_order: state.sort_order,
+      created_at: existing?.created_at ?? now
+    };
+    if (index >= 0) lifecycleStates[index] = row;
+    else lifecycleStates.push(row);
+    lifecycleCount++;
+  }
 
-  const teams = config.teams.flatMap(team => {
+  const teams = [...existingTeams];
+  let teamCount = 0;
+  for (const team of config.teams) {
     if (hasSkipResolution(resolutions, team.id) || resolutions[team.id]?.action === 'merge')
-      return [];
+      continue;
     const nextId = idMapping.teams.get(team.id) ?? (preserveIds ? team.id : randomUUID());
     idMapping.teams.set(team.id, nextId);
-    return [
-      {
-        id: nextId,
-        workspace,
-        name: team.name,
-        sort_order: team.sort_order,
-        color: team.color,
-        description: team.description,
-        created_at: now
-      }
-    ];
-  });
+    const index = teams.findIndex(t => t.id === nextId);
+    const existing = index >= 0 ? teams[index] : undefined;
+    const row = {
+      ...existing,
+      id: nextId,
+      workspace,
+      name: team.name,
+      sort_order: team.sort_order,
+      color: team.color,
+      description: team.description,
+      created_at: existing?.created_at ?? now
+    };
+    if (index >= 0) teams[index] = row;
+    else teams.push(row);
+    teamCount++;
+  }
 
-  if (lifecycleStates.length > 0) {
+  if (lifecycleCount > 0) {
     await db.workspace.replaceLifecycleStates(workspace, lifecycleStates);
   }
 
-  if (teams.length > 0) {
+  if (teamCount > 0) {
     await db.workspace.replaceTeams(workspace, teams);
   }
 
@@ -284,8 +304,8 @@ export const importConfig = async (
   }
 
   return {
-    lifecycle_states: lifecycleStates.length,
-    teams: teams.length,
+    lifecycle_states: lifecycleCount,
+    teams: teamCount,
     roles: roleCount,
     capability_configurations: 0
   };
