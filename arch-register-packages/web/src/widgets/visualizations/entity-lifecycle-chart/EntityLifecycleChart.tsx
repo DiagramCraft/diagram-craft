@@ -1,6 +1,7 @@
 import { useNavigate } from '@tanstack/react-router';
 import { useWorkspaceContext } from '../../../layouts/WorkspaceContext';
 import { useWorkspaceAnalytics } from '../../../hooks/useWorkspaceAnalytics';
+import { Banner } from '../../../components/Banner';
 import { EmptyState } from '../../../components/EmptyState';
 import { LoadingState } from '../../../components/LoadingState';
 import { LifecycleSection } from '../../../sections/workspace-settings/sub-sections/analytics/LifecycleSection';
@@ -21,19 +22,26 @@ export const EntityLifecycleChart = () => {
     return <EmptyState compact title="You do not have access to the lifecycle breakdown." />;
 
   if (isLoading) return <LoadingState text="Loading lifecycle breakdown…" size="sm" />;
-  if (isError || analytics == null)
+  if (analytics == null)
     return <EmptyState compact title="Lifecycle breakdown could not be loaded." />;
 
   return (
-    <LifecycleSection
-      analytics={analytics}
-      onNavigate={search =>
-        navigate({
-          to: '/$workspaceSlug/entities',
-          params: { workspaceSlug },
-          search
-        })
-      }
-    />
+    <>
+      {isError && (
+        <Banner variant="warning">
+          Could not refresh the lifecycle breakdown. The counts shown may be out of date.
+        </Banner>
+      )}
+      <LifecycleSection
+        analytics={analytics}
+        onNavigate={search =>
+          navigate({
+            to: '/$workspaceSlug/entities',
+            params: { workspaceSlug },
+            search
+          })
+        }
+      />
+    </>
   );
 };
