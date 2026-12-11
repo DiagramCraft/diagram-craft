@@ -31,7 +31,7 @@ const meta = {
     docs: {
       description: {
         component:
-          'Workspace dashboards only: A donut chart that breaks down the entities of the workspace by lifecycle state (for example proposed, active and retired). It has no options of its own; use Entity chart on a wiki page if you need to filter.'
+          'Workspace dashboards only: Breaks down the entities of the workspace by lifecycle state (for example proposed, active and retired) as a list of buckets. Each bucket shows a color swatch, the lifecycle name, the entity count and its percentage of the workspace; entities without a lifecycle appear in an Unassigned bucket. Clicking a bucket opens the entity browser filtered to that lifecycle. It has no options of its own; use Entity chart on a wiki page if you need to filter.'
       }
     }
   }
