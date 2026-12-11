@@ -24,7 +24,7 @@ import {
   updateSharedFieldGroupBodySchema
 } from '@arch-register/api-types/fieldGroupContract';
 import { categoryBodySchema } from '@arch-register/api-types/categoryContract';
-import { documentTypeWriteSchema } from '@arch-register/api-types/documentContract';
+import { documentTypeDraftWriteSchema } from '@arch-register/api-types/documentContract';
 import type { SchemaDraft, SchemaDraftReview } from '@arch-register/api-types/schemaDraftContract';
 import { analyzeDraftIntegrations } from './draftIntegrationAnalysis';
 import { buildDraftCatalog } from './draftCatalog';
@@ -44,7 +44,7 @@ const PAYLOAD_SCHEMAS: Record<SchemaDraftKind, { create: z.ZodType; update: z.Zo
     create: createRelationSchemaBodySchema,
     update: updateRelationSchemaBodySchema
   },
-  document_type: { create: documentTypeWriteSchema, update: documentTypeWriteSchema },
+  document_type: { create: documentTypeDraftWriteSchema, update: documentTypeDraftWriteSchema },
   enum: { create: createEnumBodySchema, update: createEnumBodySchema },
   field_group: { create: sharedFieldGroupBodySchema, update: updateSharedFieldGroupBodySchema },
   category: { create: categoryBodySchema, update: categoryBodySchema }

@@ -157,7 +157,7 @@ export type DocumentDatabase = {
   updateDocumentType(
     workspace: string,
     id: string,
-    input: DocumentTypeWrite & { updated_at: Date; version?: number }
+    input: DocumentTypeWrite & { archived?: boolean; updated_at: Date; version?: number }
   ): Promise<DocumentTypeDbResult | null>;
   archiveDocumentType(
     workspace: string,

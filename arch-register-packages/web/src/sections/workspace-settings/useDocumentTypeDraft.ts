@@ -250,8 +250,27 @@ export const useDocumentTypeDraft = ({
     addField,
     reorderFields,
     confirmFieldMigrations,
-    toggleArchived: () =>
-      selected ? archiveType.mutateAsync({ id: selected.id, archived: !selected.archived }) : null,
+    toggleArchived: async () => {
+      if (!selected) return;
+      try {
+        if (isDraftMode) {
+          await schemaDraft.stageUpdate('document_type', selected.id, {
+            name,
+            description,
+            fields,
+            aiActions,
+            color,
+            icon,
+            archived: !selected.archived
+          });
+          setDirty(false);
+        } else {
+          await archiveType.mutateAsync({ id: selected.id, archived: !selected.archived });
+        }
+      } catch (cause) {
+        setErrorMessage(cause instanceof Error ? cause.message : 'Failed to change archived state');
+      }
+    },
     revert,
     save: handleSave,
     remove: doDelete
