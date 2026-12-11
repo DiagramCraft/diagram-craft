@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { EntityDbResult, SchemaDbResult } from '../catalog/db/catalogDatabase';
 import type { RelationDbResult, RelationSchemaDbResult } from '../catalog/db/relationDatabase';
-import { buildEntityProjection } from './entityProjection';
+import {
+  buildEntityProjection,
+  buildEntityProjectionInContext,
+  createProjectionContext
+} from './entityProjection';
 
 const entity = (id: string, schemaId: string, data: Record<string, unknown>) =>
   ({
@@ -187,5 +191,41 @@ describe('entity JSON projection', () => {
     const referrers = projection?.['referrers'] as Array<Record<string, unknown>>;
     expect(referrers.map(r => (r['metadata'] as { id: string }).id)).toEqual(['contract-1']);
     expect(referrers[0]?.['contract_end']).toBe('2026-05-01');
+  });
+
+  it('gives the same projection from a reused context, seeing in-place data updates', () => {
+    const entities = [
+      entity('vendor-1', 'vendor', {}),
+      entity('contract-1', 'contract', { vendor: ['vendor-1'], total: 1 }),
+      entity('contract-2', 'contract', { vendor: ['vendor-1'], total: 2 })
+    ];
+    const schemas = [
+      schema('vendor', [{ id: 'name2', name: 'Name', type: 'text' }]),
+      schema('contract', [
+        {
+          id: 'vendor',
+          name: 'Vendor',
+          type: 'reference',
+          schemaId: 'vendor',
+          minCount: 0,
+          maxCount: 1
+        },
+        { id: 'total', name: 'Total', type: 'number' }
+      ] as SchemaDbResult['fields'])
+    ];
+    const context = createProjectionContext(new Map(entities.map(e => [e.id, e])), schemas, [], []);
+
+    const fresh = () => buildEntityProjection('vendor-1', entities, schemas, [], [], { depth: 1 });
+    const reused = () => buildEntityProjectionInContext('vendor-1', context, 1);
+
+    expect(reused()).toEqual(fresh());
+    const ids = (p: Record<string, unknown> | null) =>
+      (p?.['referrers'] as Array<{ metadata: { id: string } }>).map(r => r.metadata.id);
+    expect(ids(reused())).toEqual(['contract-1', 'contract-2']);
+
+    entities[0]!.data = { ...entities[0]!.data };
+    entities[1]!.data = { ...entities[1]!.data, total: 10 };
+    expect(reused()).toEqual(fresh());
+    expect((reused()?.['referrers'] as Array<{ total: number }>)[0]?.total).toBe(10);
   });
 });
