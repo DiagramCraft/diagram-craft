@@ -1,6 +1,7 @@
 import type { RelationField } from '@arch-register/api-types/relationSchemaContract';
 import type { SharedFieldGroupLink, ValidationRule } from '@arch-register/api-types/schemaContract';
 import type { ExternalMetadata } from '@arch-register/api-types/common';
+import type { DerivedFieldsWriteOptions } from './catalogDatabase';
 import { databaseDate, parseDatabaseJson, type DatabaseRow } from '../../../db/rowMappers';
 
 type RelationValidationDiagnostic = {
@@ -380,7 +381,12 @@ export type RelationDatabase = {
    * entity change, schema edit). Does not bump `version` or `updated_at` and creates no
    * record_version snapshot, mirroring `updateEntityDerivedFields`.
    */
-  updateRelationDerivedFields(ws: string, id: string, data: Record<string, unknown>): Promise<void>;
+  updateRelationDerivedFields(
+    ws: string,
+    id: string,
+    data: Record<string, unknown>,
+    options?: DerivedFieldsWriteOptions
+  ): Promise<boolean>;
   deleteRelation(ws: string, id: string): Promise<RelationDbResult | null>;
 
   listRelationsForEntity(

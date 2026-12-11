@@ -23,7 +23,13 @@ import type {
   TimelineMarkerDbResult,
   TimelineMarkerScope
 } from './catalogDatabase';
-import { ENTITY_SELECT_SQL, catalogMappers, resolveEntityListPagination } from './catalogDatabase';
+import {
+  ENTITY_SELECT_SQL,
+  catalogMappers,
+  pickDerivedKeys,
+  resolveEntityListPagination,
+  type DerivedFieldsWriteOptions
+} from './catalogDatabase';
 import { compileEntityViewPermissionScope } from './entityPermissionScope';
 import { DatabaseError } from '../../../db/database';
 import {
@@ -903,18 +909,30 @@ export class PostgresCatalogDatabase extends PostgresDatabaseBase implements Cat
     `;
   }
 
-  async updateEntityDerivedFields(workspace: string, id: string, data: Record<string, unknown>) {
-    await this.writeReferenceSource(
+  async updateEntityDerivedFields(
+    workspace: string,
+    id: string,
+    data: Record<string, unknown>,
+    options?: DerivedFieldsWriteOptions
+  ) {
+    const version = options?.expectedVersion ?? null;
+    const keys = options?.derivedKeys ?? null;
+    const patch = keys ? pickDerivedKeys(data, keys) : data;
+    const result = await this.writeReferenceSource(
       workspace,
       id,
       undefined,
       async sql =>
         await sql`
       UPDATE catalog_record
-      SET data = ${this.json(data)}
+      SET data = CASE WHEN ${keys !== null}::boolean
+        THEN (data - ${keys ?? []}::text[]) || ${this.json(patch)}::jsonb
+        ELSE ${this.json(patch)}::jsonb END
       WHERE workspace = ${workspace} AND id = ${id} AND kind = 'entity'
+        AND (${version}::int IS NULL OR (deleted_at IS NULL AND version = ${version}::int))
     `
     );
+    return result.count > 0;
   }
 
   // System-maintained attestation stamp — does not bump `version` or `updated_at`, since

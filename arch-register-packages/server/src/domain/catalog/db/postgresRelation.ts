@@ -9,7 +9,11 @@ import type {
   RelationSchemaVersionDbCreate
 } from './relationDatabase';
 import { RELATION_SELECT_SQL, relationMappers } from './relationDatabase';
-import { resolveEntityListPagination } from './catalogDatabase';
+import {
+  pickDerivedKeys,
+  resolveEntityListPagination,
+  type DerivedFieldsWriteOptions
+} from './catalogDatabase';
 import { normalizePostgresError, PostgresDatabaseBase } from '../../../db/postgresBase';
 import { mapDatabaseRows, type DatabaseRow } from '../../../db/rowMappers';
 
@@ -363,12 +367,24 @@ export class PostgresRelationDatabase extends PostgresDatabaseBase implements Re
     }
   }
 
-  async updateRelationDerivedFields(workspace: string, id: string, data: Record<string, unknown>) {
-    await this.sql`
+  async updateRelationDerivedFields(
+    workspace: string,
+    id: string,
+    data: Record<string, unknown>,
+    options?: DerivedFieldsWriteOptions
+  ) {
+    const version = options?.expectedVersion ?? null;
+    const keys = options?.derivedKeys ?? null;
+    const patch = keys ? pickDerivedKeys(data, keys) : data;
+    const result = await this.sql`
       UPDATE catalog_record
-      SET data = ${this.json(data)}
+      SET data = CASE WHEN ${keys !== null}::boolean
+        THEN (data - ${keys ?? []}::text[]) || ${this.json(patch)}::jsonb
+        ELSE ${this.json(patch)}::jsonb END
       WHERE workspace = ${workspace} AND id = ${id} AND kind = 'relation'
+        AND (${version}::int IS NULL OR (deleted_at IS NULL AND version = ${version}::int))
     `;
+    return result.count > 0;
   }
 
   async deleteRelation(workspace: string, id: string) {
