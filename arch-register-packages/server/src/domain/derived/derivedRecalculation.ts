@@ -56,6 +56,15 @@ const connect = (
   neighborsByEntityId.set(rightId, right);
 };
 
+/** Ids referenced by an entity's reference/containment fields, per the given schema. */
+export const referenceTargetIds = (
+  schema: Pick<SchemaDbResult, 'fields'> | null | undefined,
+  data: Record<string, unknown>
+): string[] =>
+  (schema?.fields ?? [])
+    .filter(field => field.type === 'reference' || field.type === 'containment')
+    .flatMap(field => decodeRefs(data[field.id]));
+
 const buildNeighborIndex = (entities: EntityDbResult[], schemas: SchemaDbResult[]) => {
   const entityById = new Map(entities.map(entity => [entity.id, entity]));
   const schemaById = new Map(schemas.map(schema => [schema.id, schema]));

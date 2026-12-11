@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { DatabaseAdapter } from '../../db/database';
 import type { EntityDbResult, SchemaDbResult } from '../catalog/db/catalogDatabase';
 import type { RelationDbResult } from '../catalog/db/relationDatabase';
-import { recalculateEntityDerivedFields } from './derivedRecalculation';
+import { recalculateEntityDerivedFields, referenceTargetIds } from './derivedRecalculation';
 
 const entity = (id: string, schemaId: string, data: Record<string, unknown>) =>
   ({
@@ -194,5 +194,38 @@ describe('derived recalculation', () => {
     expect(byId('a').data.v).toBeUndefined();
     expect(byId('b').data.v).toBeUndefined();
     expect(byId('c').data.double).toBe(10);
+  });
+});
+
+describe('referenceTargetIds', () => {
+  const vendorSchema = schema('contract', [
+    {
+      id: 'vendor',
+      name: 'Vendor',
+      type: 'reference',
+      schemaId: 'vendor',
+      minCount: 0,
+      maxCount: 1
+    },
+    {
+      id: 'parts',
+      name: 'Parts',
+      type: 'containment',
+      schemaId: 'part',
+      minCount: 0,
+      maxCount: -1
+    },
+    { id: 'cost', name: 'Cost', type: 'number' }
+  ] as SchemaDbResult['fields']);
+
+  it('collects reference and containment targets only', () => {
+    expect(
+      referenceTargetIds(vendorSchema, { vendor: ['vendor-a'], parts: ['p1', 'p2'], cost: 5 })
+    ).toEqual(['vendor-a', 'p1', 'p2']);
+  });
+
+  it('handles missing values and missing schema', () => {
+    expect(referenceTargetIds(vendorSchema, {})).toEqual([]);
+    expect(referenceTargetIds(undefined, { vendor: ['vendor-a'] })).toEqual([]);
   });
 });
