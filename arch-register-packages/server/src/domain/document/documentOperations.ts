@@ -1,4 +1,4 @@
-import { assertDirectSchemaChangeMode } from '../schemaDraft/schemaChangeMode';
+import { assertDirectSchemaEditsAllowed } from '../schemaDraft/schemaChangeMode';
 import { randomUUID } from 'node:crypto';
 import type { AuthenticatedEvent } from '../../middleware/auth';
 import type { DatabaseAdapter } from '../../db/database';
@@ -439,7 +439,7 @@ export const createDocumentType = async (
     dbErrorMessages,
     operation: async ({ ws, authCtx }) => {
       requireWorkspaceCapability(authCtx, 'ws.settings');
-      await assertDirectSchemaChangeMode(db, ws);
+      await assertDirectSchemaEditsAllowed(db, ws);
       const row = await applyCreateDocumentType(db, ws, randomUUID(), input, {
         userId: authCtx.userId
       });
@@ -462,7 +462,7 @@ export const updateDocumentType = async (
     dbErrorMessages,
     operation: async ({ ws, authCtx }) => {
       requireWorkspaceCapability(authCtx, 'ws.settings');
-      await assertDirectSchemaChangeMode(db, ws);
+      await assertDirectSchemaEditsAllowed(db, ws);
       const row = await applyUpdateDocumentType(db, ws, id, input, { userId: authCtx.userId });
       return toApiType(row);
     }
@@ -504,7 +504,7 @@ export const archiveDocumentType = async (
     dbErrorMessages,
     operation: async ({ ws, authCtx }) => {
       requireWorkspaceCapability(authCtx, 'ws.settings');
-      await assertDirectSchemaChangeMode(db, ws);
+      await assertDirectSchemaEditsAllowed(db, ws);
       const row = await db.document.archiveDocumentType(ws, id, archived, new Date());
       httpAssert.present(row, { status: 404, message: `Document type '${id}' not found` });
       return toApiType(row);
@@ -525,7 +525,7 @@ export const deleteDocumentType = async (
     dbErrorMessages,
     operation: async ({ ws, authCtx }) => {
       requireWorkspaceCapability(authCtx, 'ws.settings');
-      await assertDirectSchemaChangeMode(db, ws);
+      await assertDirectSchemaEditsAllowed(db, ws);
       await applyDeleteDocumentType(db, ws, id);
       return { deleted: true };
     }

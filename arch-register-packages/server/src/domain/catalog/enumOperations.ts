@@ -1,4 +1,4 @@
-import { assertDirectSchemaChangeMode } from '../schemaDraft/schemaChangeMode';
+import { assertDirectSchemaEditsAllowed } from '../schemaDraft/schemaChangeMode';
 import type { DatabaseAdapter } from '../../db/database';
 import type { AuthenticatedEvent } from '../../middleware/auth';
 import { requireWorkspaceCapability } from '../auth/authorization';
@@ -200,7 +200,7 @@ export const createWorkspaceEnum = async (
     dbErrorMessages,
     operation: async ({ ws, authCtx }) => {
       requireWorkspaceCapability(authCtx, 'schema.edit');
-      await assertDirectSchemaChangeMode(db, ws);
+      await assertDirectSchemaEditsAllowed(db, ws);
       const { row, categoryName } = await applyCreateEnum(db, ws, body, {
         userId: authCtx.userId
       });
@@ -226,7 +226,7 @@ export const updateWorkspaceEnum = async (
     dbErrorMessages,
     operation: async ({ ws, authCtx }) => {
       requireWorkspaceCapability(authCtx, 'schema.edit');
-      await assertDirectSchemaChangeMode(db, ws);
+      await assertDirectSchemaEditsAllowed(db, ws);
       const { row, categoryName } = await applyUpdateEnum(db, ws, id, body, {
         userId: authCtx.userId
       });
@@ -251,7 +251,7 @@ export const deleteWorkspaceEnum = async (
     dbErrorMessages,
     operation: async ({ ws, authCtx }) => {
       requireWorkspaceCapability(authCtx, 'schema.edit');
-      await assertDirectSchemaChangeMode(db, ws);
+      await assertDirectSchemaEditsAllowed(db, ws);
       await applyDeleteEnum(db, ws, id, { userId: authCtx.userId });
       return { success: true, message: `Enum '${id}' deleted` };
     }

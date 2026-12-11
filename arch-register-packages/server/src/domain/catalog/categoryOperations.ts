@@ -1,4 +1,4 @@
-import { assertDirectSchemaChangeMode } from '../schemaDraft/schemaChangeMode';
+import { assertDirectSchemaEditsAllowed } from '../schemaDraft/schemaChangeMode';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseAdapter } from '../../db/database';
 import type { AuthenticatedEvent } from '../../middleware/auth';
@@ -133,7 +133,7 @@ export const createCategory = async (
     scope: { kind: 'workspace', workspace },
     operation: async ({ ws, authCtx }) => {
       requireWorkspaceCapability(authCtx, 'schema.edit');
-      await assertDirectSchemaChangeMode(db, ws);
+      await assertDirectSchemaEditsAllowed(db, ws);
       return toApiCategory(
         await applyCreateCategory(db, ws, { id: randomUUID(), name }, { userId: authCtx.userId })
       );
@@ -154,7 +154,7 @@ export const updateCategory = async (
     scope: { kind: 'workspace', workspace },
     operation: async ({ ws, authCtx }) => {
       requireWorkspaceCapability(authCtx, 'schema.edit');
-      await assertDirectSchemaChangeMode(db, ws);
+      await assertDirectSchemaEditsAllowed(db, ws);
       return toApiCategory(
         await applyUpdateCategory(db, ws, id, { name }, { userId: authCtx.userId })
       );
@@ -190,7 +190,7 @@ export const deleteCategory = async (
     scope: { kind: 'workspace', workspace },
     operation: async ({ ws, authCtx }) => {
       requireWorkspaceCapability(authCtx, 'schema.edit');
-      await assertDirectSchemaChangeMode(db, ws);
+      await assertDirectSchemaEditsAllowed(db, ws);
       await applyDeleteCategory(db, ws, id);
       return { success: true, message: 'Category deleted' };
     }

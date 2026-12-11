@@ -662,7 +662,7 @@ export const workspaceManagementContract = oc.tag('Workspaces').router({
         inputStructure: 'detailed',
         summary: 'Execute definition import',
         description:
-          'Creates the confirmed definition set atomically in the destination workspace.',
+          'Creates the confirmed definition set atomically in the destination workspace. Returns 409 when the workspace has staged schema draft items (regardless of schema change mode; publish or discard the draft first), when the import plan has errors, or when the selection conflicts with existing definitions.',
         tags: ['Workspaces']
       })
       .input(z.object({ params: ws, body: definitionImportExecuteRequestSchema }))
