@@ -176,6 +176,7 @@ const makeDb = () =>
 describe('workspace export/import guards', () => {
   beforeEach(() => {
     hasWorkspaceCapability.mockReset();
+    hasWorkspaceCapability.mockReturnValue(true);
   });
 
   it('imports every capability accepted by the canonical API schema', async () => {
@@ -266,6 +267,106 @@ describe('workspace export/import guards', () => {
     await expect(
       exportWorkspace(makeDb(), undefined, makeAuthCtx(), 'workspace-1', { include: ['config'] })
     ).rejects.toMatchObject({ status: 403 });
+  });
+
+  describe('permissions at execution time', () => {
+    const makeStorage = () => ({
+      write: vi.fn(),
+      read: vi.fn(),
+      delete: vi.fn(),
+      deleteAll: vi.fn(),
+      stageWrite: vi.fn()
+    });
+    const options = (include: any[]) => ({
+      import_id: 'import-1',
+      include,
+      conflict_resolutions: {},
+      preserve_ids: false,
+      update_references: true
+    });
+    const data = {
+      projects: [
+        {
+          id: 'project-old',
+          name: 'Imported project',
+          description: '',
+          owner: null,
+          status: 'active',
+          color: null
+        }
+      ],
+      applications: {
+        applications: [],
+        home_dashboards: []
+      }
+    } as any;
+
+    it.each([
+      ['projects', 'proj.create', { projects: data.projects }],
+      ['applications', 'ws.settings', { applications: data.applications }]
+    ])(
+      'rejects %s import when %s was revoked after preview',
+      async (section, capability, sectionData) => {
+        const db = makeDb();
+        db.transaction = vi.fn();
+        const storage = makeStorage();
+
+        // Preview succeeds with all permissions...
+        hasWorkspaceCapability.mockImplementation((_ctx, cap) => cap !== capability);
+        // ...but permissions are revoked by execution time
+        await expect(
+          executeImport(
+            db,
+            storage as any,
+            makeAuthCtx(),
+            'workspace-1',
+            options([section]),
+            sectionData
+          )
+        ).rejects.toMatchObject({ status: 403 });
+
+        expect(db.transaction).not.toHaveBeenCalled();
+        expect(storage.write).not.toHaveBeenCalled();
+        expect(storage.stageWrite).not.toHaveBeenCalled();
+      }
+    );
+
+    it('rejects the whole import when any selected section is denied', async () => {
+      hasWorkspaceCapability.mockImplementation((_ctx, cap) => cap !== 'ws.settings');
+      const db = makeDb();
+      db.transaction = vi.fn();
+      const storage = makeStorage();
+
+      await expect(
+        executeImport(
+          db,
+          storage as any,
+          makeAuthCtx(),
+          'workspace-1',
+          options(['projects', 'applications']),
+          data
+        )
+      ).rejects.toMatchObject({ status: 403 });
+
+      expect(db.transaction).not.toHaveBeenCalled();
+      expect(storage.stageWrite).not.toHaveBeenCalled();
+    });
+
+    it('does not reject for denied sections that are not selected', async () => {
+      hasWorkspaceCapability.mockImplementation((_ctx, cap) => cap !== 'ws.settings');
+
+      const result = await executeImport(
+        makeDb(),
+        undefined,
+        makeAuthCtx(),
+        'workspace-1',
+        options(['projects']),
+        { projects: data.projects }
+      );
+
+      expect(result.errors).toEqual([]);
+      expect(result.success).toBe(true);
+    });
   });
 
   it('requires ws.settings for content node import parsing', async () => {

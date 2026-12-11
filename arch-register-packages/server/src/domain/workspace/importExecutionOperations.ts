@@ -21,6 +21,8 @@ import type {
 } from './exportTypes';
 
 import { buildImportPlan, applyConflictRenames } from './importPlanningOperations';
+import { getImportPermissionErrors, type ImportSection } from './importParseOperations';
+import { httpAssert } from '../../utils/httpAssert';
 import {
   importConfig,
   importEntityDrawerConfiguration,
@@ -64,6 +66,18 @@ export const executeImport = async (
   },
   contentFiles?: Map<string, Buffer>
 ): Promise<ImportExecuteResult> => {
+  // Authorize against the caller's current permissions before touching the database or storage
+  const permissionErrors = getImportPermissionErrors(
+    authCtx,
+    (Object.keys(data) as ImportSection[]).filter(
+      section => data[section] !== undefined && options.include.includes(section)
+    )
+  );
+  httpAssert.true(permissionErrors.length === 0, {
+    status: 403,
+    message: permissionErrors.join('; ')
+  });
+
   const result: ImportExecuteResult = {
     success: true,
     imported: {},
