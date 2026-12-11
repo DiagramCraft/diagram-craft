@@ -142,15 +142,33 @@ export const buildTemplateSchemaGraph = (
     return { templateId: template.id, nodes: [...nodes.values()], edges };
   }
 
-  const focusEdges = edges.filter(e => e.from === focusSymId || e.to === focusSymId);
+  // A relation endpoint that is unrestricted ("any") applies to the focused schema too, so the
+  // wildcard end is replaced by the focused schema, unless it is already the other end.
+  const focusEdges = new Map<string, TemplateSchemaGraphEdge>();
+  for (const edge of edges) {
+    let { from, to } = edge;
+    if (edge.kind === 'relation' && (from === ANY_NODE_ID || to === ANY_NODE_ID)) {
+      if (from !== focusSymId && to !== focusSymId) {
+        if (from === ANY_NODE_ID) from = focusSymId;
+        if (to === ANY_NODE_ID) to = focusSymId;
+      }
+    } else if (from !== focusSymId && to !== focusSymId) {
+      continue;
+    }
+    const id =
+      from === edge.from && to === edge.to
+        ? edge.id
+        : `relation:${edge.id.split(':')[1]}:${from}:${to}`;
+    if (!focusEdges.has(id)) focusEdges.set(id, { ...edge, id, from, to });
+  }
   const keep = new Set<string>([focusSymId]);
-  for (const edge of focusEdges) {
+  for (const edge of focusEdges.values()) {
     keep.add(edge.from);
     keep.add(edge.to);
   }
   return {
     templateId: template.id,
     nodes: [...nodes.values()].filter(n => keep.has(n.id)),
-    edges: focusEdges
+    edges: [...focusEdges.values()]
   };
 };
