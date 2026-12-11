@@ -3,7 +3,7 @@ import { computeChanges, flattenEntityAuditFields, logAudit } from '../audit/db/
 import { Entity, EntityVersionKind } from './db/catalogDatabase';
 import { outdateExternalMetadata, valueEquals } from '../externalMetadata/externalMetadataHelpers';
 import { materializeDerivedFields } from '../derived/derivedFields';
-import { loadDerivedEnumValues } from '../derived/derivedRecalculation';
+import { loadDerivedEnumValues, referenceTargetIds } from '../derived/derivedRecalculation';
 import { assertCatalogMutationTransaction } from './mutationTransaction';
 import { recalculateEntityDerivedFields } from '../derived/derivedRecalculation';
 import { assertEntityGraphValid, validateEntityGraph } from './entityValidationRules';
@@ -141,6 +141,30 @@ const withOutdatedMetadataIfChanged = (previous: Entity, next: EntityDbUpdate): 
     : next;
 };
 
+// Former reference targets are no longer connected to the entity after the write, so they must be
+// seeded explicitly or their rollups keep the old record.
+const recalculationSeeds = async (
+  db: DatabaseAdapter,
+  workspace: string,
+  entityId: string,
+  previous: Entity,
+  next: EntityDbUpdate
+) => {
+  const [previousSchema, nextSchema] = await Promise.all([
+    db.catalog.getSchema(workspace, previous.schema_id),
+    next.schema_id && next.schema_id !== previous.schema_id
+      ? db.catalog.getSchema(workspace, next.schema_id)
+      : undefined
+  ]);
+  return [
+    ...new Set([
+      entityId,
+      ...referenceTargetIds(previousSchema, previous.data),
+      ...referenceTargetIds(nextSchema ?? previousSchema, next.data)
+    ])
+  ];
+};
+
 export const updateEntityWithAudit = async (
   db: DatabaseAdapter,
   params: UpdateEntityWithAuditParams
@@ -180,7 +204,11 @@ export const updateEntityWithAudit = async (
         );
 
   if (row == null) return null;
-  await recalculateEntityDerivedFields(db, params.workspace, [params.entityId]);
+  await recalculateEntityDerivedFields(
+    db,
+    params.workspace,
+    await recalculationSeeds(db, params.workspace, params.entityId, params.previous, next)
+  );
   assertEntityGraphValid(await validateEntityGraph(db, params.workspace, [params.entityId]));
 
   await logAudit(db, {
@@ -231,9 +259,11 @@ export const updateEntityWithAuditIfVersion = async (
   );
 
   if (row == null) return null;
-  const recalculated = await recalculateEntityDerivedFields(db, params.workspace, [
-    params.entityId
-  ]);
+  const recalculated = await recalculateEntityDerivedFields(
+    db,
+    params.workspace,
+    await recalculationSeeds(db, params.workspace, params.entityId, params.previous, next)
+  );
   assertEntityGraphValid(await validateEntityGraph(db, params.workspace, [params.entityId]));
 
   // Recalculation can update the stored data without incrementing the entity version.
