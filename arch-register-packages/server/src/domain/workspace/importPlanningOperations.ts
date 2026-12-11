@@ -136,6 +136,37 @@ export const buildImportPlan = async (
     }
   }
 
+  const applications = data.applications?.applications ?? [];
+  const finalKeys = new Map<string, string>();
+  for (const application of applications) {
+    const resolution = options.conflict_resolutions[application.id];
+    finalKeys.set(
+      application.id,
+      resolution?.action === 'rename' && resolution.new_name?.trim()
+        ? applicationKeyFromRename(application.key, resolution.new_name.trim())
+        : application.key
+    );
+  }
+  for (const application of applications) {
+    const resolution = options.conflict_resolutions[application.id];
+    if (resolution?.action !== 'rename' || !resolution.new_name?.trim()) continue;
+    const key = finalKeys.get(application.id)!;
+    const existing = await db.application.getByKey(workspace, key);
+    const archiveClash = applications.some(
+      other => other.id !== application.id && finalKeys.get(other.id) === key
+    );
+    if (existing || archiveClash) {
+      diagnostics.push({
+        code: 'unresolved_conflict',
+        item_type: 'applications',
+        item_id: application.id,
+        message: `Renaming ${application.name} to '${resolution.new_name.trim()}' produces key '${key}', which is already used by ${
+          existing ? `application '${existing.name}'` : 'another application in the archive'
+        }; choose a different name`
+      });
+    }
+  }
+
   const existingId = (id: string) => {
     const conflict = parsed.conflicts.find(
       item => item.item_id === id && item.existing_item?.['id'] != null
@@ -250,6 +281,14 @@ const resolvedName = (
   return newName == null || newName === '' ? fallback : newName;
 };
 
+export const applicationKeyFromRename = (originalKey: string, newName: string): string => {
+  const key = newName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return key === '' || key === 'home' ? `${originalKey}-copy` : key;
+};
+
 export const applyConflictRenames = <
   T extends {
     config?: ExportConfig;
@@ -307,15 +346,7 @@ export const applyConflictRenames = <
     applications: data.applications.applications.map(item => {
       if (resolutions[item.id]?.action !== 'rename') return item;
       const newName = resolvedName(item.id, item.name, resolutions);
-      const key = newName
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-+|-+$/g, '');
-      return {
-        ...item,
-        name: newName,
-        key: key === '' || key === 'home' ? `${item.key}-copy` : key
-      };
+      return { ...item, name: newName, key: applicationKeyFromRename(item.key, newName) };
     })
   },
   documents: data.documents && {

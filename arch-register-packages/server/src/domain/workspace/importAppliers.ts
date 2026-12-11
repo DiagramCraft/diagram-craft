@@ -1333,6 +1333,11 @@ export const importApplications = async (
     const takenNames = new Set<string>();
 
     if (row) {
+      if (mode === 'rename') {
+        throw new Error(
+          `Renamed application '${application.name}' would replace existing application with key '${application.key}'`
+        );
+      }
       const existingDashboards = await db.dashboard.listByApplication(workspace, row.id);
       if (mode === 'merge') {
         // Keep the existing application and append the imported dashboards.
