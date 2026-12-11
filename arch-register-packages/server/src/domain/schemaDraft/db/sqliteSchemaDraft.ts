@@ -53,6 +53,9 @@ export class SqliteSchemaDraftDatabase implements SchemaDraftDatabase {
     return result.changes > 0;
   }
 
+  // Writers are already serialized by BEGIN IMMEDIATE, so no explicit lock is needed.
+  async lockWorkspaceDraft(_workspace: string) {}
+
   async getDraft(workspace: string) {
     try {
       return this.readDraft(workspace);
