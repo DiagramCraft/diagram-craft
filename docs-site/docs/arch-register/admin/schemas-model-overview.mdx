@@ -71,8 +71,15 @@ In draft mode:
   rejected and nothing is applied. Reload and review again.
 
 Staging requires the `schema.edit` capability. Publishing requires `schema.publish`. See
-[Roles and Permissions](roles-permissions). If there are pending changes, publish or revert them before importing
-definitions.
+[Roles and Permissions](roles-permissions).
+
+Two separate rules apply, and they depend on different conditions:
+
+- **Schema change mode.** While the workspace is in _Draft_ mode, direct create, update, archive, and delete requests
+  for schemas, relation schemas, enums, categories, field groups, and document types are rejected with HTTP 409. This
+  holds even when nothing is staged. Stage the change in the draft instead.
+- **Draft state.** Importing definitions is rejected with HTTP 409 while the draft contains any staged changes, in
+  either mode. An empty draft does not block an import. Publish or revert the pending changes first.
 
 ## Modeling Guidance
 

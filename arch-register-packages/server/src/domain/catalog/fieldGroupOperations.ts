@@ -1,4 +1,4 @@
-import { assertDirectSchemaChangeMode } from '../schemaDraft/schemaChangeMode';
+import { assertDirectSchemaEditsAllowed } from '../schemaDraft/schemaChangeMode';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseAdapter } from '../../db/database';
 import type { AuthenticatedEvent } from '../../middleware/auth';
@@ -372,7 +372,7 @@ export const createWorkspaceSharedFieldGroup = async (
     dbErrorMessages,
     operation: async ({ ws, authCtx }) => {
       requireWorkspaceCapability(authCtx, 'schema.edit');
-      await assertDirectSchemaChangeMode(db, ws);
+      await assertDirectSchemaEditsAllowed(db, ws);
       const row = await applyCreateSharedFieldGroup(db, ws, body, { userId: authCtx.userId });
       return apiGroup(db, ws, row);
     }
@@ -393,7 +393,7 @@ export const updateWorkspaceSharedFieldGroup = async (
     dbErrorMessages,
     operation: async ({ ws, authCtx }) => {
       requireWorkspaceCapability(authCtx, 'schema.edit');
-      await assertDirectSchemaChangeMode(db, ws);
+      await assertDirectSchemaEditsAllowed(db, ws);
       const updated = await applyUpdateSharedFieldGroup(db, ws, id, body, {
         userId: authCtx.userId
       });
@@ -415,7 +415,7 @@ export const deleteWorkspaceSharedFieldGroup = async (
     dbErrorMessages,
     operation: async ({ ws, authCtx }) => {
       requireWorkspaceCapability(authCtx, 'schema.edit');
-      await assertDirectSchemaChangeMode(db, ws);
+      await assertDirectSchemaEditsAllowed(db, ws);
       await applyDeleteSharedFieldGroup(db, ws, id);
       return { success: true, message: `Shared fieldgroup '${id}' deleted` };
     }

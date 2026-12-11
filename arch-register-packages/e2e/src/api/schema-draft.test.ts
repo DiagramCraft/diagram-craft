@@ -147,6 +147,184 @@ test.describe('schema draft', () => {
     expect(updated.name).toBe('Direct renamed');
   });
 
+  // Mode policy: in draft mode every direct write is rejected, whether or not anything is staged.
+  test('draft mode blocks direct writes to relation schemas, field groups and document types', async ({
+    orpc
+  }) => {
+    const workspace = await newWorkspace(orpc);
+    const params = { workspace: workspace.url_slug };
+
+    const entitySchema = await orpc.schemas.create({ params, body: { name: 'Endpoint' } });
+    const relationSchema = await orpc.relationSchemas.create({
+      params,
+      body: {
+        name: 'Live relation',
+        in: { schemaIds: [entitySchema.id] },
+        out: { schemaIds: [entitySchema.id] }
+      }
+    });
+    const fieldGroup = await orpc.fieldGroups.create({
+      params,
+      body: { name: 'Live group', fields: [] }
+    });
+    const documentType = await orpc.documents.documentTypes.create({
+      params,
+      body: { name: 'Live document type', fields: [] }
+    });
+
+    const snapshot = async () => ({
+      relationSchemas: await orpc.relationSchemas.list({ params }),
+      fieldGroups: await orpc.fieldGroups.list({ params }),
+      documentTypes: await orpc.documents.documentTypes.list({
+        params,
+        query: { include_archived: true }
+      })
+    });
+    const before = await snapshot();
+
+    await orpc.schemaDraft.setMode({ params, body: { schemaChangeMode: 'draft' } });
+
+    const blockedWrites: Record<string, () => Promise<unknown>> = {
+      'relation schema create': () =>
+        orpc.relationSchemas.create({
+          params,
+          body: {
+            name: 'Blocked relation',
+            in: { schemaIds: [entitySchema.id] },
+            out: { schemaIds: [entitySchema.id] }
+          }
+        }),
+      'relation schema update': () =>
+        orpc.relationSchemas.update({
+          params: { ...params, id: relationSchema.id },
+          body: {
+            name: 'Renamed relation',
+            in: { schemaIds: [entitySchema.id] },
+            out: { schemaIds: [entitySchema.id] }
+          }
+        }),
+      'relation schema remove': () =>
+        orpc.relationSchemas.remove({ params: { ...params, id: relationSchema.id } }),
+      'field group create': () =>
+        orpc.fieldGroups.create({ params, body: { name: 'Blocked group', fields: [] } }),
+      'field group update': () =>
+        orpc.fieldGroups.update({
+          params: { ...params, id: fieldGroup.id },
+          body: { name: 'Renamed group', fields: [] }
+        }),
+      'field group remove': () =>
+        orpc.fieldGroups.remove({ params: { ...params, id: fieldGroup.id } }),
+      'document type create': () =>
+        orpc.documents.documentTypes.create({
+          params,
+          body: { name: 'Blocked document type', fields: [] }
+        }),
+      'document type update': () =>
+        orpc.documents.documentTypes.update({
+          params: { ...params, id: documentType.id },
+          body: { name: 'Renamed document type', fields: [] }
+        }),
+      'document type archive': () =>
+        orpc.documents.documentTypes.archive({
+          params: { ...params, id: documentType.id },
+          body: { archived: true }
+        }),
+      'document type remove': () =>
+        orpc.documents.documentTypes.remove({ params: { ...params, id: documentType.id } })
+    };
+
+    for (const [name, write] of Object.entries(blockedWrites)) {
+      await expect(write(), name).rejects.toMatchObject({ code: 'CONFLICT' });
+    }
+
+    // Nothing was staged, and the live definitions are intact
+    expect(await orpc.schemaDraft.get({ params })).toMatchObject({ revision: 0, items: [] });
+    expect(await snapshot()).toEqual(before);
+  });
+
+  // Draft-state policy: import depends on staged items only, never on the schema change mode.
+  // Schema key prefixes are derived from the name and registered globally, so each case needs a
+  // distinctly-started schema name to avoid colliding with the other cases.
+  const importCases = [
+    { schemaName: 'Warehouse', mode: 'direct', staged: false, blocked: false },
+    { schemaName: 'Kitchen', mode: 'direct', staged: true, blocked: true },
+    { schemaName: 'Garage', mode: 'draft', staged: false, blocked: false },
+    { schemaName: 'Balcony', mode: 'draft', staged: true, blocked: true }
+  ] as const;
+
+  for (const { schemaName, mode, staged, blocked } of importCases) {
+    test(`definition import is ${blocked ? 'blocked' : 'allowed'} in ${mode} mode with ${
+      staged ? 'staged' : 'no staged'
+    } items`, async ({ orpc }) => {
+      const suffix = randomUUID();
+      const source = await orpc.workspaces.create({
+        body: { name: `Import source ${suffix}`, badge: randomBadge() }
+      });
+      const target = await newWorkspace(orpc);
+      const params = { workspace: target.url_slug };
+      const schema = await orpc.schemas.create({
+        params: { workspace: source.url_slug },
+        body: { name: `${schemaName} ${suffix}` }
+      });
+
+      // Stage first: staging in direct mode must not depend on the mode being `draft`
+      if (staged) {
+        await orpc.schemaDraft.stage({
+          params: { ...params, kind: 'category', itemId: randomUUID() },
+          body: { expectedRevision: 0, op: 'create', payload: { name: 'Pending' } }
+        });
+      }
+      await orpc.schemaDraft.setMode({ params, body: { schemaChangeMode: mode } });
+
+      const preview = await orpc.workspaces.definitionImportPreview({
+        params,
+        body: {
+          source: { kind: 'workspace', id: source.url_slug },
+          selection: {
+            schemas: [schema.id],
+            enums: [],
+            documentTypes: [],
+            relationSchemas: [],
+            fieldGroups: [],
+            dashboard: false
+          }
+        }
+      });
+      const execute = () =>
+        orpc.workspaces.definitionImportExecute({
+          params,
+          body: {
+            source: preview.source,
+            selection: preview.selection,
+            schemas: preview.schemas,
+            enums: preview.enums,
+            documentTypes: preview.documentTypes,
+            relationSchemas: preview.relationSchemas,
+            fieldGroups: preview.fieldGroups,
+            dashboardWidgets: preview.dashboardWidgets,
+            keyPrefixRemaps: preview.keyPrefixRemaps,
+            fingerprint: preview.fingerprint,
+            confirmed: true as const
+          }
+        });
+
+      if (blocked) {
+        await expect(execute()).rejects.toMatchObject({
+          status: 409,
+          message: 'A schema draft is open; publish or discard it before importing definitions'
+        });
+        expect(await orpc.schemas.list({ params })).not.toContainEqual(
+          expect.objectContaining({ name: schema.name })
+        );
+      } else {
+        await expect(execute()).resolves.toMatchObject({ schemas: 1 });
+        expect(await orpc.schemas.list({ params })).toContainEqual(
+          expect.objectContaining({ name: schema.name })
+        );
+      }
+    });
+  }
+
   test('definition import is allowed after reverting the last staged change', async ({ orpc }) => {
     const suffix = randomUUID();
     const source = await orpc.workspaces.create({

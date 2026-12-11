@@ -1,4 +1,4 @@
-import { assertDirectSchemaChangeMode } from '../schemaDraft/schemaChangeMode';
+import { assertDirectSchemaEditsAllowed } from '../schemaDraft/schemaChangeMode';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseAdapter } from '../../db/database';
 import type { AuthenticatedEvent } from '../../middleware/auth';
@@ -450,7 +450,7 @@ export const createWorkspaceRelationSchema = async (
     dbErrorMessages,
     operation: async ({ ws, authCtx }) => {
       requireWorkspaceCapability(authCtx, 'schema.edit');
-      await assertDirectSchemaChangeMode(db, ws);
+      await assertDirectSchemaEditsAllowed(db, ws);
       const { row, categoryName, relation_approval_policy } = await applyCreateRelationSchema(
         db,
         ws,
@@ -481,7 +481,7 @@ export const updateWorkspaceRelationSchema = async (
     dbErrorMessages,
     operation: async ({ ws, authCtx }) => {
       requireWorkspaceCapability(authCtx, 'schema.edit');
-      await assertDirectSchemaChangeMode(db, ws);
+      await assertDirectSchemaEditsAllowed(db, ws);
       const { row, categoryName, relationCount } = await applyUpdateRelationSchema(
         db,
         ws,
@@ -545,7 +545,7 @@ export const deleteWorkspaceRelationSchema = async (
     dbErrorMessages,
     operation: async ({ ws, authCtx }) => {
       requireWorkspaceCapability(authCtx, 'schema.edit');
-      await assertDirectSchemaChangeMode(db, ws);
+      await assertDirectSchemaEditsAllowed(db, ws);
       await applyDeleteRelationSchema(db, ws, id, { userId: authCtx.userId });
 
       return { success: true, message: `Relation schema '${id}' deleted` };
