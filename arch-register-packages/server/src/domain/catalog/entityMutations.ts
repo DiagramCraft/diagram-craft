@@ -3,6 +3,7 @@ import { computeChanges, flattenEntityAuditFields, logAudit } from '../audit/db/
 import { Entity, EntityVersionKind } from './db/catalogDatabase';
 import { outdateExternalMetadata, valueEquals } from '../externalMetadata/externalMetadataHelpers';
 import { materializeDerivedFields } from '../derived/derivedFields';
+import { loadDerivedEnumValues } from '../derived/derivedRecalculation';
 import { assertCatalogMutationTransaction } from './mutationTransaction';
 import { recalculateEntityDerivedFields } from '../derived/derivedRecalculation';
 import { assertEntityGraphValid, validateEntityGraph } from './entityValidationRules';
@@ -79,7 +80,11 @@ export const createEntityWithAudit = async (
             objectType: 'entity',
             objectId: params.entity.id
           },
-          schema.groups ?? []
+          schema.groups ?? [],
+          undefined,
+          undefined,
+          undefined,
+          await loadDerivedEnumValues(db, params.workspace)
         )
       }
     : params.entity;
@@ -155,7 +160,11 @@ export const updateEntityWithAudit = async (
             objectType: 'entity',
             objectId: params.entityId
           },
-          schema.groups ?? []
+          schema.groups ?? [],
+          undefined,
+          undefined,
+          undefined,
+          await loadDerivedEnumValues(db, params.workspace)
         )
       }
     : params.next;

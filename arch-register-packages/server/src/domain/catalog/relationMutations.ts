@@ -14,7 +14,10 @@ import { assertCatalogMutationTransaction } from './mutationTransaction';
 import { DatabaseError } from '../../db/database';
 import { throwRelationConstraintError } from './relationConstraintErrors';
 import { materializeDerivedFields } from '../derived/derivedFields';
-import { recalculateEntityDerivedFields } from '../derived/derivedRecalculation';
+import {
+  loadDerivedEnumValues,
+  recalculateEntityDerivedFields
+} from '../derived/derivedRecalculation';
 import { assertEntityGraphValid, validateEntityGraph } from './entityValidationRules';
 
 export const RELATION_AUTOSAVE_KEEP_COUNT = 50;
@@ -94,7 +97,11 @@ export const createRelationWithAudit = async (
           createSchema.fields,
           params.relation.data,
           { objectType: 'relation', objectId: params.relation.id },
-          createSchema.groups ?? []
+          createSchema.groups ?? [],
+          undefined,
+          undefined,
+          undefined,
+          await loadDerivedEnumValues(db, params.workspace)
         )
       }
     : params.relation;
@@ -240,7 +247,11 @@ export const updateRelationWithAudit = async (
           updateSchema.fields,
           params.next.data,
           { objectType: 'relation', objectId: params.relationId },
-          updateSchema.groups ?? []
+          updateSchema.groups ?? [],
+          undefined,
+          undefined,
+          undefined,
+          await loadDerivedEnumValues(db, params.workspace)
         )
       }
     : params.next;

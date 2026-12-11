@@ -44,6 +44,7 @@ import {
   closeAssessmentGovernanceCase
 } from './assessmentGovernance';
 import { materializeDerivedFields } from '../derived/derivedFields';
+import { loadDerivedEnumValues } from '../derived/derivedRecalculation';
 import {
   assessmentScopeHasRestrictedConditions,
   assertAssessmentScopeConditionsAuthorized,
@@ -435,6 +436,7 @@ export const updateAssessment = async (
           const previousDerivedIds = new Set(
             current.fields.filter(field => field.type === 'derived').map(field => field.id)
           );
+          const enumValues = await loadDerivedEnumValues(tx, ws);
           for (const response of responses) {
             const responseValues = { ...response.values };
             previousDerivedIds.forEach(fieldId => delete responseValues[fieldId]);
@@ -443,10 +445,16 @@ export const updateAssessment = async (
               id,
               response.entity_id,
               response.occurrence,
-              materializeDerivedFields(updated.fields, responseValues, {
-                objectType: 'assessment',
-                objectId: response.id
-              }) as Record<string, string | number | boolean>
+              materializeDerivedFields(
+                updated.fields,
+                responseValues,
+                { objectType: 'assessment', objectId: response.id },
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                enumValues
+              ) as Record<string, string | number | boolean>
             );
           }
         }
