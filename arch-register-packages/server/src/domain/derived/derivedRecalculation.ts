@@ -207,61 +207,92 @@ export const recalculateEntityDerivedFields = async (
   const schemaById = new Map(schemas.map(schema => [schema.id, schema]));
   const affected = affectedEntityIds(entities, neighborsByEntityId, changedEntityIds);
   let lastChangedIds = new Set<string>();
+  let lastChangedRelationIds = new Set<string>();
   const workingEntities = new Map(
     entities.map(entity => [entity.id, { ...entity, data: { ...entity.data } }])
   );
+  // Relation derived values are exposed to entity formulas, so entity and relation passes are
+  // alternated in memory until both are stable. Nothing is persisted before convergence.
+  const workingRelations: RelationDbResult[] = allTypedRelations.map(relation => ({
+    ...relation,
+    data: { ...relation.data }
+  }));
+  const fullScan = !changedEntityIds || changedEntityIds.length === 0;
   const maxPasses = Math.max(2, affected.size + 1);
+  const maxOuterPasses = Math.max(3, affected.size + 1);
   let stable = false;
 
-  for (let pass = 0; pass < maxPasses; pass += 1) {
-    let changed = false;
-    lastChangedIds = new Set<string>();
-    for (const entityId of [...affected].sort()) {
-      const entity = workingEntities.get(entityId);
-      const schema = entity ? schemaById.get(entity.schema_id) : undefined;
-      if (!entity || !schema?.fields.some(field => field.type === 'derived')) continue;
+  for (let outer = 0; outer < maxOuterPasses && !stable; outer += 1) {
+    let entitiesStable = false;
+    for (let pass = 0; pass < maxPasses; pass += 1) {
+      let changed = false;
+      lastChangedIds = new Set<string>();
+      for (const entityId of [...affected].sort()) {
+        const entity = workingEntities.get(entityId);
+        const schema = entity ? schemaById.get(entity.schema_id) : undefined;
+        if (!entity || !schema?.fields.some(field => field.type === 'derived')) continue;
 
-      const projection = buildEntityProjection(
-        entity.id,
-        [...workingEntities.values()],
-        schemas,
-        allTypedRelations,
-        relationSchemas,
-        { depth: 1 }
-      );
+        const projection = buildEntityProjection(
+          entity.id,
+          [...workingEntities.values()],
+          schemas,
+          workingRelations,
+          relationSchemas,
+          { depth: 1 }
+        );
 
-      const nextData = materializeDerivedFields(
-        schema.fields,
-        entity.data,
-        { objectType: 'entity', objectId: entity.id },
-        schema.groups ?? [],
-        projection ?? entity.data,
-        now,
-        fx,
-        enumValues
-      );
-      if (valuesEqual(entity.data, nextData)) continue;
-      entity.data = nextData;
-      changed = true;
-      lastChangedIds.add(entityId);
+        const nextData = materializeDerivedFields(
+          schema.fields,
+          entity.data,
+          { objectType: 'entity', objectId: entity.id },
+          schema.groups ?? [],
+          projection ?? entity.data,
+          now,
+          fx,
+          enumValues
+        );
+        if (valuesEqual(entity.data, nextData)) continue;
+        entity.data = nextData;
+        changed = true;
+        lastChangedIds.add(entityId);
+      }
+
+      if (!changed) {
+        entitiesStable = true;
+        break;
+      }
     }
+    if (!entitiesStable) break;
 
-    if (!changed) {
-      stable = true;
-      break;
-    }
+    lastChangedRelationIds = computeRelationDerived({
+      relations: workingRelations,
+      relationSchemas,
+      entities: [...workingEntities.values()],
+      schemas,
+      affected,
+      fullScan,
+      now,
+      enumValues
+    });
+    if (lastChangedRelationIds.size === 0) stable = true;
   }
 
   if (!stable) {
     // Only clear what is still changing plus everything connected to it; unrelated components
     // that converged keep their calculated values.
-    const nonConverging = connectedClosure(lastChangedIds, neighborsByEntityId, affected);
+    const seeds = new Set(lastChangedIds);
+    for (const relation of workingRelations) {
+      if (!lastChangedRelationIds.has(relation.id)) continue;
+      seeds.add(relation.in_entity_id);
+      seeds.add(relation.out_entity_id);
+    }
+    const nonConverging = connectedClosure(seeds, neighborsByEntityId, affected);
     logger.error(
       'Derived-field recalculation did not converge; clearing non-converging derived values',
       {
         workspace,
         entityCount: nonConverging.size,
-        changingEntityIds: [...lastChangedIds].sort().slice(0, 10)
+        changingEntityIds: [...seeds].sort().slice(0, 10)
       }
     );
     for (const entityId of nonConverging) {
@@ -270,6 +301,15 @@ export const recalculateEntityDerivedFields = async (
       if (!entity || !schema) continue;
       for (const field of schema.fields) {
         if (field.type === 'derived') delete entity.data[field.id];
+      }
+    }
+    const relationSchemaById = new Map(relationSchemas.map(schema => [schema.id, schema]));
+    for (const relation of workingRelations) {
+      if (!nonConverging.has(relation.in_entity_id) && !nonConverging.has(relation.out_entity_id)) {
+        continue;
+      }
+      for (const field of relationSchemaById.get(relation.schema_id)?.fields ?? []) {
+        if (field.type === 'derived') delete relation.data[field.id];
       }
     }
   }
@@ -294,16 +334,12 @@ export const recalculateEntityDerivedFields = async (
     if (applied === false) staleIds.add(entityId);
   }
 
-  const staleRelationEndpointIds = await recalculateRelationDerivedFields({
+  const staleRelationEndpointIds = await persistRelationDerived({
     db,
     workspace,
-    relations: allTypedRelations,
-    relationSchemas,
-    entities: [...workingEntities.values()],
-    schemas,
-    affected,
-    fullScan: !changedEntityIds || changedEntityIds.length === 0,
-    now
+    originals: allTypedRelations,
+    relations: workingRelations,
+    relationSchemas
   });
   for (const id of staleRelationEndpointIds) staleIds.add(id);
 
@@ -329,39 +365,35 @@ export const recalculateEntityDerivedFields = async (
   return true;
 };
 
+type RelationSchemas = Awaited<ReturnType<DatabaseAdapter['relation']['listRelationSchemas']>>;
+
 /**
  * Second recalculation direction (#3091): a relation's derived fields are a pure function of the
  * relation's own fields plus the entities it connects (`in` / `out` endpoints and `entityRelation`
- * targets). Relations never reference other relations, so a single pass after the entity fixpoint
- * is sufficient — there is nothing to converge.
+ * targets). Entity formulas may in turn read relation derived values, so the caller alternates this
+ * pass with the entity pass until both are stable (#4076). Mutates `relations` in memory only and
+ * returns the ids of relations whose data changed.
  */
-const recalculateRelationDerivedFields = async ({
-  db,
-  workspace,
+const computeRelationDerived = ({
   relations,
   relationSchemas,
   entities,
   schemas,
   affected,
   fullScan,
-  now
+  now,
+  enumValues
 }: {
-  db: DatabaseAdapter;
-  workspace: string;
   relations: RelationDbResult[];
-  relationSchemas: Awaited<ReturnType<DatabaseAdapter['relation']['listRelationSchemas']>>;
+  relationSchemas: RelationSchemas;
   entities: EntityDbResult[];
   schemas: SchemaDbResult[];
   affected: Set<string>;
   fullScan: boolean;
   now: Date;
+  enumValues: Awaited<ReturnType<typeof loadDerivedEnumValues>>;
 }) => {
-  // Endpoint entity ids of relations whose write was skipped because the relation changed
-  // concurrently; the caller retries them.
-  const stale = new Set<string>();
-  if (typeof db.relation.updateRelationDerivedFields !== 'function') return stale;
-  const enumValues = await loadDerivedEnumValues(db, workspace);
-
+  const changedIds = new Set<string>();
   const relationSchemaById = new Map(relationSchemas.map(schema => [schema.id, schema]));
   const touchesAffected = (
     relation: RelationDbResult,
@@ -404,13 +436,43 @@ const recalculateRelationDerivedFields = async ({
     );
     if (valuesEqual(relation.data, nextData)) continue;
     relation.data = nextData;
+    changedIds.add(relation.id);
+  }
+  return changedIds;
+};
+
+/** Persists relation derived values that differ from the originally loaded rows. */
+const persistRelationDerived = async ({
+  db,
+  workspace,
+  originals,
+  relations,
+  relationSchemas
+}: {
+  db: DatabaseAdapter;
+  workspace: string;
+  originals: RelationDbResult[];
+  relations: RelationDbResult[];
+  relationSchemas: RelationSchemas;
+}) => {
+  // Endpoint entity ids of relations whose write was skipped because the relation changed
+  // concurrently; the caller retries them.
+  const stale = new Set<string>();
+  if (typeof db.relation.updateRelationDerivedFields !== 'function') return stale;
+
+  const originalById = new Map(originals.map(relation => [relation.id, relation]));
+  const relationSchemaById = new Map(relationSchemas.map(schema => [schema.id, schema]));
+  for (const relation of relations) {
+    const original = originalById.get(relation.id);
+    const schema = relationSchemaById.get(relation.schema_id);
+    if (!original || !schema || valuesEqual(original.data, relation.data)) continue;
     const applied = await db.relation.updateRelationDerivedFields(
       workspace,
       relation.id,
-      nextData,
+      relation.data,
       {
         derivedKeys: schema.fields.filter(f => f.type === 'derived').map(f => f.id),
-        expectedVersion: relation.version
+        expectedVersion: original.version
       }
     );
     if (applied === false) {
