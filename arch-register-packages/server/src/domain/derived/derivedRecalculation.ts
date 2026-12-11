@@ -363,10 +363,15 @@ const recalculateRelationDerivedFields = async ({
     );
     if (valuesEqual(relation.data, nextData)) continue;
     relation.data = nextData;
-    const applied = await db.relation.updateRelationDerivedFields(workspace, relation.id, nextData, {
-      derivedKeys: schema.fields.filter(f => f.type === 'derived').map(f => f.id),
-      expectedVersion: relation.version
-    });
+    const applied = await db.relation.updateRelationDerivedFields(
+      workspace,
+      relation.id,
+      nextData,
+      {
+        derivedKeys: schema.fields.filter(f => f.type === 'derived').map(f => f.id),
+        expectedVersion: relation.version
+      }
+    );
     if (applied === false) {
       stale.add(relation.in_entity_id);
       stale.add(relation.out_entity_id);

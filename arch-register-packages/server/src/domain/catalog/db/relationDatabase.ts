@@ -2,7 +2,7 @@ import type { RelationField } from '@arch-register/api-types/relationSchemaContr
 import type { SharedFieldGroupLink, ValidationRule } from '@arch-register/api-types/schemaContract';
 import type { ExternalMetadata } from '@arch-register/api-types/common';
 import type { DerivedFieldsWriteOptions } from './catalogDatabase';
-import { databaseDate,parseDatabaseJson, type DatabaseRow } from '../../../db/rowMappers';
+import { databaseDate, parseDatabaseJson, type DatabaseRow } from '../../../db/rowMappers';
 
 type RelationValidationDiagnostic = {
   ruleId: string;
