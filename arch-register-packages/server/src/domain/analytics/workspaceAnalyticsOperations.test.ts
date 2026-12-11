@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { computeActivityTrend, computeWorkspaceAnalytics } from './workspaceAnalyticsOperations';
+import {
+  computeActivityTrend,
+  computeLifecycleBreakdown,
+  computeWorkspaceAnalytics
+} from './workspaceAnalyticsOperations';
 import { computeEntityCompleteness } from '../../utils/completeness';
 import { buildAuthorizationContext, type TeamRole } from '@arch-register/permissions';
 import type { EntityDbResult, SchemaDbResult } from '../catalog/db/catalogDatabase';
@@ -408,5 +412,36 @@ describe('computeWorkspaceAnalytics', () => {
 
     expect(analytics.stale.totalCount).toBe(1);
     expect(analytics.stale.schemas.find(s => s.schemaId === 'schema-service')?.staleCount).toBe(1);
+  });
+});
+
+describe('computeLifecycleBreakdown', () => {
+  it('orders buckets by sort order, keeps empty states and appends Unassigned', () => {
+    const entities = [
+      makeEntity({ id: 'a', lifecycle: 'production' }),
+      makeEntity({ id: 'b', lifecycle: null }),
+      makeEntity({ id: 'c', lifecycle: null })
+    ];
+
+    expect(computeLifecycleBreakdown(entities, [...lifecycleStates].reverse())).toEqual({
+      totalEntities: 3,
+      lifecycleBreakdown: [
+        { lifecycleId: 'proposed', label: 'Proposed', color: '#aaa', count: 0, percent: 0 },
+        { lifecycleId: 'production', label: 'Production', color: '#0f0', count: 1, percent: 33.3 },
+        { lifecycleId: null, label: 'Unassigned', color: null, count: 2, percent: 66.7 }
+      ]
+    });
+  });
+
+  it('matches the lifecycle breakdown of the full analytics computation', () => {
+    const entities = [
+      makeEntity({ id: 'a', lifecycle: 'proposed' }),
+      makeEntity({ id: 'b', lifecycle: 'production' }),
+      makeEntity({ id: 'c', lifecycle: null })
+    ];
+
+    expect(computeLifecycleBreakdown(entities, lifecycleStates).lifecycleBreakdown).toEqual(
+      computeWorkspaceAnalytics(entities, schemas, lifecycleStates).lifecycleBreakdown
+    );
   });
 });
