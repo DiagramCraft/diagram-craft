@@ -505,6 +505,78 @@ test.describe('workspace export/import', () => {
     ).toBeGreaterThan(0);
   });
 
+  test('renaming an imported application to another application key preserves both', async ({
+    orpc,
+    server
+  }) => {
+    const suffix = randomUUID().slice(0, 8);
+    const keyA = `rename-a-${suffix}`;
+    const keyB = `rename-b-${suffix}`;
+    const source = await orpc.workspaces.create({
+      body: { name: `Rename source ${suffix}`, badge: 'RNS' }
+    });
+    const target = await orpc.workspaces.create({
+      body: { name: `Rename target ${suffix}`, badge: 'RNT' }
+    });
+    const createApp = async (workspace: string, key: string, dashboard: string) => {
+      const application = await server.db.application.create({
+        id: randomUUID(),
+        workspace,
+        key,
+        name: key,
+        description: undefined,
+        accent_color: null,
+        sort_order: 50,
+        updated_by: null
+      });
+      await server.db.dashboard.create({
+        id: randomUUID(),
+        workspace,
+        name: dashboard,
+        key: dashboard.toLowerCase(),
+        sort_order: 0,
+        application_id: application.id,
+        application_order: 0,
+        updated_by: null
+      });
+    };
+    await createApp(source.id, keyA, 'SourceDash');
+    await createApp(target.id, keyA, 'TargetADash');
+    await createApp(target.id, keyB, 'TargetBDash');
+
+    const archive = await orpc.workspaces.export({
+      params: { workspace: source.url_slug },
+      body: { include: ['config', 'applications'], options: { include_content: false } }
+    });
+    const parsed = await orpc.workspaces.importParse({
+      params: { workspace: target.url_slug },
+      body: { file: new File([archive.body as Blob], 'rename.zip', { type: 'application/zip' }) }
+    });
+    const result = await orpc
+      .workspaces.importExecute({
+        params: { workspace: target.url_slug },
+        body: {
+          import_id: (parsed as any).import_id,
+          include: ['config', 'applications'],
+          conflict_resolutions: { [keyA]: { action: 'rename', new_name: keyB } },
+          options: { preserve_ids: false, update_references: true }
+        }
+      })
+      .catch(() => undefined);
+    expect(result?.success).not.toBe(true);
+
+    for (const [key, dashboard] of [
+      [keyA, 'TargetADash'],
+      [keyB, 'TargetBDash']
+    ]) {
+      const app = await server.db.application.getByKey(target.id, key!);
+      const names = (await server.db.dashboard.listByApplication(target.id, app!.id)).map(
+        d => d.name
+      );
+      expect(names).toEqual([dashboard]);
+    }
+  });
+
   test('rejects importing an application without dashboards', async ({ orpc, server }) => {
     const suffix = randomUUID();
     const source = await orpc.workspaces.create({
