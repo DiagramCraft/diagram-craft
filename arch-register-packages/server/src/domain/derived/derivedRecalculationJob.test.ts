@@ -69,11 +69,14 @@ type ScheduleStore = {
   schedules: JobScheduleDbResult[];
 };
 
-const scheduleDb = (entitySchemas: SchemaDbResult[]): ScheduleStore => {
+const scheduleDb = (
+  entitySchemas: SchemaDbResult[],
+  relationSchemas: unknown[] = []
+): ScheduleStore => {
   const schedules: JobScheduleDbResult[] = [];
   const db = {
     catalog: { listSchemas: async () => entitySchemas },
-    relation: { listRelationSchemas: async () => [] },
+    relation: { listRelationSchemas: async () => relationSchemas },
     jobs: {
       listSchedules: async () => schedules,
       getSchedule: async (id: string) => schedules.find(s => s.id === id) ?? null,
@@ -115,6 +118,28 @@ describe('ensureDerivedRecalculationScheduleExists', () => {
     expect(schedules).toHaveLength(1);
     expect(schedules[0]!.job_type).toBe(DERIVED_RECALC_SCAN_JOB_TYPE);
     expect(schedules[0]!.recurrence).toEqual({ type: 'daily', timeUtc: '02:00' });
+  });
+
+  it('creates an hourly schedule for a relation schema field with hourly recalc_interval', async () => {
+    const relationSchema = {
+      id: 'depends-on',
+      workspace: 'workspace-1',
+      fields: [
+        {
+          id: 'age',
+          name: 'Age',
+          type: 'derived',
+          requirementLevel: 'optional',
+          resultType: 'text',
+          recalc_interval: 'hourly',
+          expression: 'relation.now'
+        }
+      ]
+    };
+    const { db, schedules } = scheduleDb([], [relationSchema]);
+    await ensureDerivedRecalculationScheduleExists(db, 'workspace-1', now);
+    expect(schedules).toHaveLength(1);
+    expect(schedules[0]!.recurrence).toEqual({ type: 'hours', intervalHours: 1, startsAt: now });
   });
 
   it('upgrades the cadence to hourly and disables it again when the field is removed', async () => {
