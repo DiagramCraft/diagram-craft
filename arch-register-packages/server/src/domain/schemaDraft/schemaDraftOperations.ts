@@ -174,6 +174,7 @@ export const stageSchemaDraftItemInternal = async (
   const baseVersion = body.op === 'create' ? null : (existing?.base_version ?? liveVersion);
 
   return db.core.transaction(async tx => {
+    await tx.schemaDraft.lockWorkspaceDraft(ws);
     const draft = await tx.schemaDraft.stageItem(
       {
         workspace: ws,

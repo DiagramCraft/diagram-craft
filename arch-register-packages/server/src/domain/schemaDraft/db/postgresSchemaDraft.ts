@@ -41,6 +41,10 @@ export class PostgresSchemaDraftDatabase
     return row ? mapSchemaDraftRow(row) : null;
   }
 
+  async lockWorkspaceDraft(workspace: string) {
+    await this.sql`SELECT pg_advisory_xact_lock(hashtextextended(${'schema_draft:' + workspace}, 0))`;
+  }
+
   async getDraft(workspace: string) {
     const [row] = await this.sql<Record<string, unknown>[]>`
       SELECT * FROM schema_draft WHERE workspace = ${workspace}
