@@ -256,4 +256,6 @@ ordering, type coercion, invalid references, cycles, and field-group access:
 pnpm exec vitest run arch-register-packages/server/src/domain/derived/derivedFields.test.ts
 ```
 
+If a cycle between entities does not converge, only the entities still changing and the entities connected to them have their derived values cleared; unrelated entities keep their calculated values.
+
 Schema validation and API-level behavior are covered by the Arch Register schema and entity tests.
