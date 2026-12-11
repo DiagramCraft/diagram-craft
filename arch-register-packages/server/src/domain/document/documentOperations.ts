@@ -14,6 +14,7 @@ import type {
   DocumentTemplateWrite,
   DocumentType,
   DocumentTypeVersion,
+  DocumentTypeDraftWrite,
   DocumentTypeWrite
 } from '@arch-register/api-types/documentContract';
 import type { PendingFieldChange } from '@arch-register/api-types/common';
@@ -212,7 +213,7 @@ export const applyUpdateDocumentType = async (
   db: DatabaseAdapter,
   ws: string,
   id: string,
-  input: DocumentTypeWrite,
+  input: DocumentTypeDraftWrite,
   ctx: DocumentTypeApplyContext
 ) => {
   validateDocumentTypeWrite(input);

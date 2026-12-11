@@ -225,10 +225,10 @@ export class SqliteDocumentDatabase extends SqliteDatabaseBase implements Docume
   async updateDocumentType(
     workspace: string,
     id: string,
-    input: DocumentTypeWrite & { updated_at: Date; version?: number }
+    input: DocumentTypeWrite & { archived?: boolean; updated_at: Date; version?: number }
   ) {
     this.run(
-      'UPDATE document_type SET name = ?, description = ?, fields = ?, color = ?, icon = ?, ai_actions = ?, version = COALESCE(?, version), updated_at = ? WHERE workspace = ? AND id = ?',
+      'UPDATE document_type SET name = ?, description = ?, fields = ?, color = ?, icon = ?, ai_actions = ?, version = COALESCE(?, version), archived = COALESCE(?, archived), updated_at = ? WHERE workspace = ? AND id = ?',
       [
         input.name,
         input.description,
@@ -237,6 +237,7 @@ export class SqliteDocumentDatabase extends SqliteDatabaseBase implements Docume
         input.icon ?? null,
         JSON.stringify(input.aiActions ?? []),
         input.version ?? null,
+        input.archived === undefined ? null : input.archived ? 1 : 0,
         input.updated_at.toISOString(),
         workspace,
         id

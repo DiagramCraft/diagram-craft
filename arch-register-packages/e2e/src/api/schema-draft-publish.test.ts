@@ -63,6 +63,59 @@ test.describe('schema draft publish', () => {
     expect(versions[0]).toMatchObject({ version: 1, publicationId: publication.id });
   });
 
+  test('stages and publishes a document type archive and unarchive', async ({ orpc }) => {
+    const workspace = await newWorkspace(orpc);
+    const params = { workspace: workspace.url_slug };
+    const type = await orpc.documents.documentTypes.create({
+      params,
+      body: { name: 'Archivable', description: '', fields: [] }
+    });
+    await orpc.schemaDraft.setMode({ params, body: { schemaChangeMode: 'draft' } });
+
+    // The live endpoint stays blocked in draft mode.
+    await expect(
+      orpc.documents.documentTypes.archive({
+        params: { ...params, id: type.id },
+        body: { archived: true }
+      })
+    ).rejects.toMatchObject({ status: 409 });
+
+    const body = { name: 'Archivable', description: '', fields: [] };
+    await orpc.schemaDraft.stage({
+      params: { ...params, kind: 'document_type', itemId: type.id },
+      body: { expectedRevision: 0, op: 'update', payload: { ...body, archived: true } }
+    });
+    const live = await orpc.documents.documentTypes.list({
+      params,
+      query: { include_archived: true }
+    });
+    expect(live.find(t => t.id === type.id)?.archived).toBe(false);
+
+    await orpc.schemaDraft.publish({
+      params,
+      body: { expectedRevision: 1, summary: 'Archive', migrationDecisions: [] }
+    });
+    const archived = await orpc.documents.documentTypes.list({
+      params,
+      query: { include_archived: true }
+    });
+    expect(archived.find(t => t.id === type.id)?.archived).toBe(true);
+
+    await orpc.schemaDraft.stage({
+      params: { ...params, kind: 'document_type', itemId: type.id },
+      body: { expectedRevision: 0, op: 'update', payload: { ...body, archived: false } }
+    });
+    await orpc.schemaDraft.publish({
+      params,
+      body: { expectedRevision: 1, summary: 'Unarchive', migrationDecisions: [] }
+    });
+    const restored = await orpc.documents.documentTypes.list({
+      params,
+      query: { include_archived: true }
+    });
+    expect(restored.find(t => t.id === type.id)?.archived).toBe(false);
+  });
+
   test('rejects a stale draft revision and keeps the draft', async ({ orpc }) => {
     const workspace = await newWorkspace(orpc);
     const params = { workspace: workspace.url_slug };

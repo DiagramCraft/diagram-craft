@@ -238,6 +238,11 @@ export const documentTypeWriteSchema = z.object({
     )
 });
 
+/** Staged document-type payload: the live write body plus an optional archive toggle. */
+export const documentTypeDraftWriteSchema = documentTypeWriteSchema.extend({
+  archived: z.boolean().optional()
+});
+
 const documentTemplateWriteSchema = z.object({
   name: z.string().min(1),
   body: z.string(),
@@ -395,6 +400,7 @@ export type DocumentWorkflowHistoryEvent = z.infer<typeof documentWorkflowHistor
 export type DocumentType = z.infer<typeof documentTypeSchema>;
 export type DocumentTemplate = z.infer<typeof documentTemplateSchema>;
 export type DocumentTypeWrite = z.infer<typeof documentTypeWriteSchema>;
+export type DocumentTypeDraftWrite = z.infer<typeof documentTypeDraftWriteSchema>;
 export type DocumentTemplateWrite = z.infer<typeof documentTemplateWriteSchema>;
 
 // ── Document Type Versioning & Field Migrations ──────────────

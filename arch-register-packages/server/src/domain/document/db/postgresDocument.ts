@@ -194,11 +194,11 @@ export class PostgresDocumentDatabase extends PostgresDatabaseBase implements Do
   async updateDocumentType(
     workspace: string,
     id: string,
-    input: DocumentTypeWrite & { updated_at: Date; version?: number }
+    input: DocumentTypeWrite & { archived?: boolean; updated_at: Date; version?: number }
   ) {
     try {
       await this
-        .sql`UPDATE document_type SET name = ${input.name}, description = ${input.description}, fields = ${this.json(input.fields)}, color = ${input.color ?? null}, icon = ${input.icon ?? null}, ai_actions = ${this.json(input.aiActions ?? [])}, version = COALESCE(${input.version ?? null}::integer, version), updated_at = ${input.updated_at} WHERE workspace = ${workspace} AND id = ${id}`;
+        .sql`UPDATE document_type SET name = ${input.name}, description = ${input.description}, fields = ${this.json(input.fields)}, color = ${input.color ?? null}, icon = ${input.icon ?? null}, ai_actions = ${this.json(input.aiActions ?? [])}, version = COALESCE(${input.version ?? null}::integer, version), archived = COALESCE(${input.archived ?? null}::boolean, archived), updated_at = ${input.updated_at} WHERE workspace = ${workspace} AND id = ${id}`;
       await this.syncDocumentFields(workspace, id, input.fields, input.updated_at);
       return await this.getDocumentType(workspace, id);
     } catch (error) {
