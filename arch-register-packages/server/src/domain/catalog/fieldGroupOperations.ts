@@ -31,7 +31,10 @@ import {
   materializeDerivedFields,
   validateDerivedFieldGroupAccess
 } from '../derived/derivedFields';
-import { recalculateEntityDerivedFields } from '../derived/derivedRecalculation';
+import {
+  loadDerivedEnumValues,
+  recalculateEntityDerivedFields
+} from '../derived/derivedRecalculation';
 import { ensureDerivedRecalculationScheduleExists } from '../derived/derivedRecalculationJob';
 import { recordSnapshotVersion } from '../schemaDraft/snapshotVersions';
 import { computeChanges, extractEntityFields, logAudit } from '../audit/db/auditLogging';
@@ -273,6 +276,7 @@ export const applyUpdateSharedFieldGroup = async (
         created_at: now
       });
       const entities = await listAllCatalogEntities(tx, ws, { schemaId });
+      const enumValues = await loadDerivedEnumValues(tx, ws);
       for (const entity of entities) {
         await tx.catalog.updateEntityDerivedFields(
           ws,
@@ -284,7 +288,11 @@ export const applyUpdateSharedFieldGroup = async (
               objectType: 'entity',
               objectId: entity.id
             },
-            row.groups ?? []
+            row.groups ?? [],
+            undefined,
+            undefined,
+            undefined,
+            enumValues
           )
         );
       }

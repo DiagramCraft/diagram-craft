@@ -23,7 +23,17 @@ export type DerivedFieldDefinition = {
    * field to `'daily'` and rejects the flag on a field that does not reference `now`.
    */
   recalcInterval?: DerivedRecalcInterval;
+  /** Workspace enumeration backing a `select` result. */
+  enumId?: string;
 };
+
+/** Enum id → allowed option values (retired options included). */
+export type DerivedEnumValues = ReadonlyMap<string, ReadonlySet<string>>;
+
+export const buildEnumValueLookup = (
+  enums: ReadonlyArray<{ id: string; options: ReadonlyArray<{ value: string }> }>
+): DerivedEnumValues =>
+  new Map(enums.map(e => [e.id, new Set(e.options.map(option => option.value))]));
 
 /** ISO `YYYY-MM-DD` in UTC — matches how `date`-typed fields are stored and projected. */
 const toIsoDay = (date: Date): string => date.toISOString().slice(0, 10);
@@ -160,6 +170,7 @@ const derivedField = (field: DerivableField): DerivedFieldDefinition | null =>
         id: field.id,
         expression: field.expression,
         resultType: field.resultType,
+        enumId: (field as { enumId?: string }).enumId,
         recalcInterval: (field as { recalc_interval?: DerivedRecalcInterval }).recalc_interval
       }
     : null;
@@ -460,7 +471,11 @@ export const validateDerivedFieldGroupAccess = (
 
 const isMissing = (value: unknown) => value === undefined || value === null || value === '';
 
-const coerceResult = (field: DerivedFieldDefinition, value: unknown): unknown => {
+const coerceResult = (
+  field: DerivedFieldDefinition,
+  value: unknown,
+  enums?: DerivedEnumValues
+): unknown => {
   if (isMissing(value)) return undefined;
   switch (field.resultType) {
     case 'text':
@@ -492,6 +507,9 @@ const coerceResult = (field: DerivedFieldDefinition, value: unknown): unknown =>
     case 'select':
       if (typeof value !== 'string')
         throw new Error(`Expected select text, received ${typeof value}`);
+      if (enums && !enums.get(field.enumId ?? '')?.has(value)) {
+        throw new Error(`Value '${value}' is not an option of the field's enumeration`);
+      }
       return value;
   }
 };
@@ -503,7 +521,8 @@ export const evaluateDerivedFields = (
   unsafeDerivedFieldIds: ReadonlySet<string> = new Set(),
   entityContext: DerivedEntityContext = inputValues,
   now: Date = new Date(),
-  fx?: DerivedCurrencyConversion
+  fx?: DerivedCurrencyConversion,
+  enums?: DerivedEnumValues
 ): Record<string, unknown> => {
   const values = { ...inputValues };
   // `<root>.now` — the current date as an ISO day string, so expressions can compute
@@ -534,7 +553,7 @@ export const evaluateDerivedFields = (
     }
     try {
       const result = plan.compiled.get(field.id)!.evaluateSync(evaluationContext);
-      const coerced = coerceResult(field, result);
+      const coerced = coerceResult(field, result, enums);
       if (coerced === undefined) {
         delete values[field.id];
         delete rootContext[field.id];
@@ -563,7 +582,8 @@ export const materializeDerivedFields = (
   groups?: ReadonlyArray<DerivedFieldGroup>,
   entityContext?: DerivedEntityContext,
   now: Date = new Date(),
-  fx?: DerivedCurrencyConversion
+  fx?: DerivedCurrencyConversion,
+  enums?: DerivedEnumValues
 ) => {
   const plan = buildDerivedPlan(fields, context.objectType);
   const unsafeDerivedFieldIds = groups
@@ -599,7 +619,8 @@ export const materializeDerivedFields = (
     deferredDerivedFieldIds,
     entityContext ?? values,
     now,
-    fx
+    fx,
+    enums
   );
 };
 

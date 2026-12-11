@@ -2,7 +2,12 @@ import type { DatabaseAdapter } from '../../db/database';
 import type { EntityDbResult, SchemaDbResult } from '../catalog/db/catalogDatabase';
 import type { RelationDbResult } from '../catalog/db/relationDatabase';
 import { decodeRefs } from '../../types';
-import { materializeDerivedFields, type DerivedCurrencyConversion } from './derivedFields';
+import {
+  buildEnumValueLookup,
+  materializeDerivedFields,
+  type DerivedCurrencyConversion,
+  type DerivedEnumValues
+} from './derivedFields';
 import { buildEntityProjection } from './entityProjection';
 import { buildRelationProjection } from './relationProjection';
 import { createLogger } from '../../utils/logger';
@@ -107,6 +112,15 @@ const connectedClosure = (
   return result;
 };
 
+/** Allowed option values per workspace enum, used to validate derived select results. */
+export const loadDerivedEnumValues = async (
+  db: DatabaseAdapter,
+  workspace: string
+): Promise<DerivedEnumValues | undefined> =>
+  typeof db.catalog?.listEnums === 'function'
+    ? buildEnumValueLookup(await db.catalog.listEnums(workspace))
+    : undefined;
+
 /**
  * The workspace currency and latest exchange-rate snapshot, injected as `entity.fx` so currency
  * rollups (e.g. Vendor spend) are converted like the metrics rollup does. `undefined` when rates
@@ -176,6 +190,7 @@ export const recalculateEntityDerivedFields = async (
       : [];
 
   const fx = await loadCurrencyConversion(db, workspace);
+  const enumValues = await loadDerivedEnumValues(db, workspace);
 
   const { entityById, neighborsByEntityId } = buildNeighborIndex(entities, schemas);
   for (const relation of allTypedRelations) {
@@ -222,7 +237,8 @@ export const recalculateEntityDerivedFields = async (
         schema.groups ?? [],
         projection ?? entity.data,
         now,
-        fx
+        fx,
+        enumValues
       );
       if (valuesEqual(entity.data, nextData)) continue;
       entity.data = nextData;
@@ -344,6 +360,7 @@ const recalculateRelationDerivedFields = async ({
   // concurrently; the caller retries them.
   const stale = new Set<string>();
   if (typeof db.relation.updateRelationDerivedFields !== 'function') return stale;
+  const enumValues = await loadDerivedEnumValues(db, workspace);
 
   const relationSchemaById = new Map(relationSchemas.map(schema => [schema.id, schema]));
   const touchesAffected = (
@@ -381,7 +398,9 @@ const recalculateRelationDerivedFields = async ({
       { objectType: 'relation', objectId: relation.id },
       schema.groups ?? [],
       projection,
-      now
+      now,
+      undefined,
+      enumValues
     );
     if (valuesEqual(relation.data, nextData)) continue;
     relation.data = nextData;

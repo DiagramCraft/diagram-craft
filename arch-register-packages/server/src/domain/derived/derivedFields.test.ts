@@ -3,6 +3,7 @@ import type { AssessmentField } from '@arch-register/api-types/assessmentContrac
 import type { SchemaField, SchemaGroup } from '@arch-register/api-types/schemaContract';
 import {
   buildDerivedPlan,
+  buildEnumValueLookup,
   evaluateDerivedFields,
   materializeDerivedFields,
   validateDerivedFieldGroupAccess
@@ -40,6 +41,52 @@ const derivedSchemaText = (id: string, expression: string, groupId?: string): Sc
   expression,
   resultType: 'text',
   ...(groupId ? { groupId } : {})
+});
+
+describe('derived select results', () => {
+  const field = (enumId?: string): SchemaField =>
+    ({
+      id: 'status',
+      name: 'status',
+      type: 'derived',
+      requirementLevel: 'optional',
+      expression: 'entity.raw',
+      resultType: 'select',
+      enumId
+    }) as SchemaField;
+  const fields = [schemaText('raw'), field('e1')];
+  const context = { objectType: 'entity' as const, objectId: 'x' };
+  const enums = buildEnumValueLookup([
+    { id: 'e1', options: [{ value: 'a' }, { value: 'retired' }] }
+  ]);
+  const run = (raw: string, lookup?: ReturnType<typeof buildEnumValueLookup>) =>
+    materializeDerivedFields(
+      fields,
+      { raw },
+      context,
+      [],
+      undefined,
+      new Date(),
+      undefined,
+      lookup
+    );
+
+  it('keeps a value that is an option of the enum, including retired ones', () => {
+    expect(run('a', enums).status).toBe('a');
+    expect(run('retired', enums).status).toBe('retired');
+  });
+
+  it('omits a value that is not an option of the enum', () => {
+    expect(run('typo', enums)).not.toHaveProperty('status');
+  });
+
+  it('omits the value when the enum is unknown', () => {
+    expect(run('a', buildEnumValueLookup([]))).not.toHaveProperty('status');
+  });
+
+  it('does not validate when no enum lookup is supplied', () => {
+    expect(run('typo').status).toBe('typo');
+  });
 });
 
 describe('derived fields', () => {

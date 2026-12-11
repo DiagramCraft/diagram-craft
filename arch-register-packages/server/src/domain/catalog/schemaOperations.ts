@@ -38,7 +38,10 @@ import {
   materializeDerivedFields,
   validateDerivedFieldGroupAccess
 } from '../derived/derivedFields';
-import { recalculateEntityDerivedFields } from '../derived/derivedRecalculation';
+import {
+  loadDerivedEnumValues,
+  recalculateEntityDerivedFields
+} from '../derived/derivedRecalculation';
 import { ensureDerivedRecalculationScheduleExists } from '../derived/derivedRecalculationJob';
 import { previewEntityValidation } from './entityValidationRules';
 import { normalizeEntityScalarFields } from './entityScalarValues';
@@ -487,6 +490,7 @@ export const applyUpdateSchema = async (
       const entities = await listAllCatalogEntities(tx, ws, { schemaId: id });
       const currencyConfig = await tx.workspace.getSupportedCurrencies(ws);
       const supportedCurrencies = new Set(currencyConfig.currencies.map(currency => currency.code));
+      const enumValues = await loadDerivedEnumValues(tx, ws);
       for (const entity of entities) {
         const normalizedData = normalizeEntityScalarFields({
           schemaFields: finalFields,
@@ -503,7 +507,11 @@ export const applyUpdateSchema = async (
               objectType: 'entity',
               objectId: entity.id
             },
-            compiledNext.groups ?? []
+            compiledNext.groups ?? [],
+            undefined,
+            undefined,
+            undefined,
+            enumValues
           )
         );
       }

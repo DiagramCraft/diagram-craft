@@ -26,6 +26,7 @@ import type { AssessmentDbResult } from './db/projectDatabase';
 import { listAllCatalogEntities } from '../catalog/entityLoader';
 import { generateCsv } from '../../utils/csv';
 import { assertNoDerivedFieldWrites, materializeDerivedFields } from '../derived/derivedFields';
+import { loadDerivedEnumValues } from '../derived/derivedRecalculation';
 import { assessmentScopeHasRestrictedConditions } from './assessmentScopeAccess';
 
 // Entities the caller may view; response rows and CSV rows for any other entity must not be exposed.
@@ -251,10 +252,16 @@ export const upsertAssessmentResponse = async (
           else values[fieldId] = value;
         }
 
-        const materializedValues = materializeDerivedFields(fresh.fields, values, {
-          objectType: 'assessment',
-          objectId: entityId
-        }) as Record<string, string | number | boolean>;
+        const materializedValues = materializeDerivedFields(
+          fresh.fields,
+          values,
+          { objectType: 'assessment', objectId: entityId },
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          await loadDerivedEnumValues(tx, ws)
+        ) as Record<string, string | number | boolean>;
 
         const row = await tx.project.assessmentResponses.upsertAssessmentResponse({
           workspace: ws,
