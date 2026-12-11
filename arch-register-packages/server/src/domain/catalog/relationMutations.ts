@@ -127,45 +127,57 @@ export const createRelationWithAudit = async (
     ]);
   }
 
-  await logAudit(db, {
-    userId: params.actor.id,
-    userDisplayName: params.actor.displayName ?? null,
-    workspace: params.workspace,
-    operation: 'create',
-    entityType: 'relation',
-    entityId: row.id,
-    entityName: `${row.in_entity_name} → ${row.out_entity_name}`,
-    schemaId: row.schema_id,
-    changes: { new: flattenRelationAuditFields(row) },
-    metadata: { relation: relationAuditContext(row), ...params.auditMetadata }
-  });
-
-  await db.catalog.createEntityVersion({
-    id: randomUUID(),
-    workspace: params.workspace,
-    record_id: row.id,
-    version_number: row.version,
-    kind: 'autosave',
-    commit_message: null,
-    created_at: row.updated_at,
-    created_by: params.actor.id,
-    state: relationToBaseState(row),
-    applied_case_revision_id: null
-  });
-  await db.catalog.pruneAutosaveVersions(params.workspace, row.id, RELATION_AUTOSAVE_KEEP_COUNT);
-  await recalculateEntityDerivedFields(db, params.workspace, [row.in_entity_id, row.out_entity_id]);
+  const recalculated = await recalculateEntityDerivedFields(db, params.workspace, [
+    row.in_entity_id,
+    row.out_entity_id
+  ]);
   const validation = await validateEntityGraph(db, params.workspace, [
     row.in_entity_id,
     row.out_entity_id
   ]);
   assertEntityGraphValid(validation);
 
-  return {
-    ...row,
-    ...(validation.relationResults.find(result => result.relationId === row.id)
-      ? { validation: validation.relationResults.find(result => result.relationId === row.id) }
-      : {})
-  };
+  // Recalculation can materialize derived values without incrementing the relation version.
+  const snapshotRow = recalculated ? await db.relation.getRelation(params.workspace, row.id) : row;
+  if (snapshotRow == null) {
+    throw new Error(`Relation ${row.id} is missing after derived field recalculation`);
+  }
+
+  await logAudit(db, {
+    userId: params.actor.id,
+    userDisplayName: params.actor.displayName ?? null,
+    workspace: params.workspace,
+    operation: 'create',
+    entityType: 'relation',
+    entityId: snapshotRow.id,
+    entityName: `${snapshotRow.in_entity_name} → ${snapshotRow.out_entity_name}`,
+    schemaId: snapshotRow.schema_id,
+    changes: { new: flattenRelationAuditFields(snapshotRow) },
+    metadata: { relation: relationAuditContext(snapshotRow), ...params.auditMetadata }
+  });
+
+  await db.catalog.createEntityVersion({
+    id: randomUUID(),
+    workspace: params.workspace,
+    record_id: snapshotRow.id,
+    version_number: snapshotRow.version,
+    kind: 'autosave',
+    commit_message: null,
+    created_at: snapshotRow.updated_at,
+    created_by: params.actor.id,
+    state: relationToBaseState(snapshotRow),
+    applied_case_revision_id: null
+  });
+  await db.catalog.pruneAutosaveVersions(
+    params.workspace,
+    snapshotRow.id,
+    RELATION_AUTOSAVE_KEEP_COUNT
+  );
+
+  const relationValidation = validation.relationResults.find(
+    result => result.relationId === snapshotRow.id
+  );
+  return { ...snapshotRow, ...(relationValidation ? { validation: relationValidation } : {}) };
 };
 
 export const deleteRelationWithAudit = async (
@@ -266,39 +278,7 @@ export const updateRelationWithAudit = async (
         );
   if (row == null) return null;
 
-  const changes = computeChanges(
-    flattenRelationAuditFields(params.previous),
-    flattenRelationAuditFields(row),
-    { alwaysInclude: ['_inEntityId', '_outEntityId'] }
-  );
-  await logAudit(db, {
-    userId: params.actor.id,
-    userDisplayName: params.actor.displayName ?? null,
-    workspace: params.workspace,
-    operation: 'update',
-    entityType: 'relation',
-    entityId: params.relationId,
-    entityName: `${row.in_entity_name} → ${row.out_entity_name}`,
-    schemaId: row.schema_id,
-    changes,
-    metadata: { relation: relationAuditContext(row), ...params.auditMetadata }
-  });
-
-  await db.catalog.createEntityVersion({
-    id: randomUUID(),
-    workspace: params.workspace,
-    record_id: row.id,
-    version_number: row.version,
-    kind: params.versionKind ?? 'autosave',
-    commit_message: params.commitMessage ?? null,
-    created_at: row.updated_at,
-    created_by: params.actor.id,
-    state: relationToBaseState(row),
-    applied_case_revision_id: params.appliedCaseRevisionId ?? null
-  });
-  await db.catalog.pruneAutosaveVersions(params.workspace, row.id, RELATION_AUTOSAVE_KEEP_COUNT);
-
-  await recalculateEntityDerivedFields(db, params.workspace, [
+  const recalculated = await recalculateEntityDerivedFields(db, params.workspace, [
     params.previous.in_entity_id,
     params.previous.out_entity_id,
     row.in_entity_id,
@@ -312,10 +292,50 @@ export const updateRelationWithAudit = async (
   ]);
   assertEntityGraphValid(validation);
 
-  return {
-    ...row,
-    ...(validation.relationResults.find(result => result.relationId === row.id)
-      ? { validation: validation.relationResults.find(result => result.relationId === row.id) }
-      : {})
-  };
+  // Recalculation can materialize derived values without incrementing the relation version.
+  const snapshotRow = recalculated ? await db.relation.getRelation(params.workspace, row.id) : row;
+  if (snapshotRow == null) {
+    throw new Error(`Relation ${row.id} is missing after derived field recalculation`);
+  }
+
+  const changes = computeChanges(
+    flattenRelationAuditFields(params.previous),
+    flattenRelationAuditFields(snapshotRow),
+    { alwaysInclude: ['_inEntityId', '_outEntityId'] }
+  );
+  await logAudit(db, {
+    userId: params.actor.id,
+    userDisplayName: params.actor.displayName ?? null,
+    workspace: params.workspace,
+    operation: 'update',
+    entityType: 'relation',
+    entityId: params.relationId,
+    entityName: `${snapshotRow.in_entity_name} → ${snapshotRow.out_entity_name}`,
+    schemaId: snapshotRow.schema_id,
+    changes,
+    metadata: { relation: relationAuditContext(snapshotRow), ...params.auditMetadata }
+  });
+
+  await db.catalog.createEntityVersion({
+    id: randomUUID(),
+    workspace: params.workspace,
+    record_id: snapshotRow.id,
+    version_number: snapshotRow.version,
+    kind: params.versionKind ?? 'autosave',
+    commit_message: params.commitMessage ?? null,
+    created_at: snapshotRow.updated_at,
+    created_by: params.actor.id,
+    state: relationToBaseState(snapshotRow),
+    applied_case_revision_id: params.appliedCaseRevisionId ?? null
+  });
+  await db.catalog.pruneAutosaveVersions(
+    params.workspace,
+    snapshotRow.id,
+    RELATION_AUTOSAVE_KEEP_COUNT
+  );
+
+  const relationValidation = validation.relationResults.find(
+    result => result.relationId === snapshotRow.id
+  );
+  return { ...snapshotRow, ...(relationValidation ? { validation: relationValidation } : {}) };
 };

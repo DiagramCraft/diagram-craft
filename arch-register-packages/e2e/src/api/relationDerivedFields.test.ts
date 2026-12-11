@@ -102,6 +102,76 @@ test.describe('relation derived fields', () => {
     expect(updated.cross_boundary).toBe('internal');
   });
 
+  test('returns and snapshots endpoint-derived values on create and update', async ({ orpc }) => {
+    const suffix = randomUUID();
+    const endpointSchema = await orpc.schemas.create({
+      params: { workspace },
+      body: {
+        name: `${suffix} endpoint`,
+        fields: [{ id: 'region', name: 'Region', type: 'text' }]
+      } as never
+    });
+    const inEntity = await orpc.entities.create({
+      params: { workspace },
+      body: { _schemaId: endpointSchema.id, _name: `${suffix} source`, region: 'eu' } as never
+    });
+    const outEntity = await orpc.entities.create({
+      params: { workspace },
+      body: { _schemaId: endpointSchema.id, _name: `${suffix} target`, region: 'us' } as never
+    });
+    const relationSchema = await orpc.relationSchemas.create({
+      params: { workspace },
+      body: {
+        name: `${suffix} flow`,
+        in: { schemaIds: [endpointSchema.id] },
+        out: { schemaIds: [endpointSchema.id] },
+        fields: [
+          { id: 'note', name: 'Note', type: 'text' },
+          {
+            id: 'regions',
+            name: 'Regions',
+            type: 'derived',
+            requirementLevel: 'optional',
+            expression: "relation._in.region + '>' + relation._out.region",
+            resultType: 'text'
+          }
+        ]
+      }
+    });
+
+    const expectConsistent = async (id: string, response: Record<string, unknown>) => {
+      const fetched = (await orpc.relations.get({ params: { workspace, id } })) as Record<
+        string,
+        unknown
+      >;
+      const versions = await orpc.relationVersions.list({ params: { workspace, id } });
+      const latest = versions.reduce((a, b) => (b.version_number > a.version_number ? b : a));
+      expect(response.regions).toBe('eu>us');
+      expect(fetched.regions).toBe('eu>us');
+      // The version API redacts derived fields that read endpoint entities, so only the
+      // version number and the non-derived data can be compared here.
+      expect(latest.version_number).toBe(response._version);
+      expect(latest.state.data).toMatchObject({ note: response.note });
+    };
+
+    const created = (await orpc.relations.create({
+      params: { workspace },
+      body: {
+        _schemaId: relationSchema.id,
+        _inEntityId: inEntity._uid,
+        _outEntityId: outEntity._uid,
+        note: 'a'
+      } as never
+    })) as Record<string, unknown> & { _uid: string };
+    await expectConsistent(created._uid, created);
+
+    const updated = (await orpc.relations.update({
+      params: { workspace, id: created._uid },
+      body: { note: 'b' } as never
+    })) as Record<string, unknown>;
+    await expectConsistent(created._uid, updated);
+  });
+
   test('exposes the derived field to the relation query engine', async ({ orpc }) => {
     const { relationSchema, inEntity, outEntity } = await setup(orpc);
 
