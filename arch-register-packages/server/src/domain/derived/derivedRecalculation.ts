@@ -133,8 +133,9 @@ export const recalculateEntityDerivedFields = async (
   changedEntityIds?: string[],
   // Threaded into derived evaluation so time-dependent fields (`<root>.now`) resolve against a
   // caller-controlled instant; the recurring scan job passes the real current time.
-  now: Date = new Date()
-) => {
+  now: Date = new Date(),
+  attemptsLeft = 3
+): Promise<boolean> => {
   // Small unit-test adapters often exercise the low-level mutation helpers without providing the
   // complete catalog/relation surface. Production adapters always provide these methods.
   if (
@@ -235,14 +236,27 @@ export const recalculateEntityDerivedFields = async (
     }
   }
 
+  const staleIds = new Set<string>();
   for (const entityId of [...affected].sort()) {
     const original = entityById.get(entityId);
     const recalculated = workingEntities.get(entityId);
     if (!original || !recalculated || valuesEqual(original.data, recalculated.data)) continue;
-    await db.catalog.updateEntityDerivedFields(workspace, entityId, recalculated.data);
+    // Persist only derived keys, and only if the row is still at the version we calculated from;
+    // otherwise a concurrent user edit would be reverted (or the value computed from stale data).
+    const schema = schemaById.get(original.schema_id);
+    const applied = await db.catalog.updateEntityDerivedFields(
+      workspace,
+      entityId,
+      recalculated.data,
+      {
+        derivedKeys: (schema?.fields ?? []).filter(f => f.type === 'derived').map(f => f.id),
+        expectedVersion: original.version
+      }
+    );
+    if (applied === false) staleIds.add(entityId);
   }
 
-  await recalculateRelationDerivedFields({
+  const staleRelationEndpointIds = await recalculateRelationDerivedFields({
     db,
     workspace,
     relations: allTypedRelations,
@@ -253,6 +267,26 @@ export const recalculateEntityDerivedFields = async (
     fullScan: !changedEntityIds || changedEntityIds.length === 0,
     now
   });
+  for (const id of staleRelationEndpointIds) staleIds.add(id);
+
+  // Rows edited while we were calculating were skipped above. Recalculate them (and their
+  // neighbours) from freshly read data; give up after a few attempts — the next mutation or scan
+  // will converge them.
+  if (staleIds.size > 0) {
+    if (attemptsLeft > 1) {
+      return await recalculateEntityDerivedFields(
+        db,
+        workspace,
+        [...staleIds],
+        now,
+        attemptsLeft - 1
+      );
+    }
+    logger.warn('Derived-field recalculation skipped rows edited concurrently', {
+      workspace,
+      count: staleIds.size
+    });
+  }
 
   return true;
 };
@@ -284,7 +318,10 @@ const recalculateRelationDerivedFields = async ({
   fullScan: boolean;
   now: Date;
 }) => {
-  if (typeof db.relation.updateRelationDerivedFields !== 'function') return;
+  // Endpoint entity ids of relations whose write was skipped because the relation changed
+  // concurrently; the caller retries them.
+  const stale = new Set<string>();
+  if (typeof db.relation.updateRelationDerivedFields !== 'function') return stale;
 
   const relationSchemaById = new Map(relationSchemas.map(schema => [schema.id, schema]));
   const touchesAffected = (
@@ -326,6 +363,14 @@ const recalculateRelationDerivedFields = async ({
     );
     if (valuesEqual(relation.data, nextData)) continue;
     relation.data = nextData;
-    await db.relation.updateRelationDerivedFields(workspace, relation.id, nextData);
+    const applied = await db.relation.updateRelationDerivedFields(workspace, relation.id, nextData, {
+      derivedKeys: schema.fields.filter(f => f.type === 'derived').map(f => f.id),
+      expectedVersion: relation.version
+    });
+    if (applied === false) {
+      stale.add(relation.in_entity_id);
+      stale.add(relation.out_entity_id);
+    }
   }
+  return stale;
 };

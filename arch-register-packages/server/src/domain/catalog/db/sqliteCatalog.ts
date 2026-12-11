@@ -23,7 +23,13 @@ import type {
   TimelineMarkerDbResult,
   TimelineMarkerScope
 } from './catalogDatabase';
-import { ENTITY_SELECT_SQL, catalogMappers, resolveEntityListPagination } from './catalogDatabase';
+import {
+  ENTITY_SELECT_SQL,
+  catalogMappers,
+  mergeDerivedKeys,
+  resolveEntityListPagination,
+  type DerivedFieldsWriteOptions
+} from './catalogDatabase';
 import { compileEntityViewPermissionScope } from './entityPermissionScope';
 import { DatabaseError } from '../../../db/database';
 import { SqliteDatabaseBase } from '../../../db/sqliteBase';
@@ -850,13 +856,34 @@ export class SqliteCatalogDatabase extends SqliteDatabaseBase implements Catalog
     );
   }
 
-  async updateEntityDerivedFields(workspace: string, id: string, data: Record<string, unknown>) {
-    this.writeReferenceSource(workspace, id, () =>
-      this.run(
-        "UPDATE catalog_record SET data = ? WHERE workspace = ? AND id = ? AND kind = 'entity'",
-        [JSON.stringify(data), workspace, id]
-      )
-    );
+  async updateEntityDerivedFields(
+    workspace: string,
+    id: string,
+    data: Record<string, unknown>,
+    options?: DerivedFieldsWriteOptions
+  ) {
+    return this.writeReferenceSource(workspace, id, () => {
+      let next = data;
+      if (options?.derivedKeys || options?.expectedVersion !== undefined) {
+        const row = this.get<{ data: string; version: number }>(
+          "SELECT data, version FROM catalog_record WHERE workspace = ? AND id = ? AND kind = 'entity' AND deleted_at IS NULL",
+          [workspace, id]
+        );
+        if (!row) return false;
+        if (options.expectedVersion !== undefined && row.version !== options.expectedVersion) {
+          return false;
+        }
+        if (options.derivedKeys) {
+          next = mergeDerivedKeys(JSON.parse(row.data), data, options.derivedKeys);
+        }
+      }
+      return (
+        this.run(
+          "UPDATE catalog_record SET data = ? WHERE workspace = ? AND id = ? AND kind = 'entity'",
+          [JSON.stringify(next), workspace, id]
+        ).changes > 0
+      );
+    });
   }
 
   // System-maintained attestation stamp — does not bump `version` or `updated_at`, since

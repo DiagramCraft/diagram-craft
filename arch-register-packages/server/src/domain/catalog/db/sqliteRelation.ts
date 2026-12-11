@@ -9,7 +9,11 @@ import type {
   RelationSchemaVersionDbCreate
 } from './relationDatabase';
 import { RELATION_SELECT_SQL, relationMappers } from './relationDatabase';
-import { resolveEntityListPagination } from './catalogDatabase';
+import {
+  mergeDerivedKeys,
+  resolveEntityListPagination,
+  type DerivedFieldsWriteOptions
+} from './catalogDatabase';
 import { SqliteDatabaseBase } from '../../../db/sqliteBase';
 
 export class SqliteRelationDatabase extends SqliteDatabaseBase implements RelationDatabase {
@@ -368,11 +372,34 @@ export class SqliteRelationDatabase extends SqliteDatabaseBase implements Relati
     return result.changes === 0 ? null : await this.getRelation(workspace, id);
   }
 
-  async updateRelationDerivedFields(workspace: string, id: string, data: Record<string, unknown>) {
-    this.run(
-      "UPDATE catalog_record SET data = ? WHERE workspace = ? AND id = ? AND kind = 'relation'",
-      [JSON.stringify(data), workspace, id]
-    );
+  async updateRelationDerivedFields(
+    workspace: string,
+    id: string,
+    data: Record<string, unknown>,
+    options?: DerivedFieldsWriteOptions
+  ) {
+    return this.db.transaction(() => {
+      let next = data;
+      if (options?.derivedKeys || options?.expectedVersion !== undefined) {
+        const row = this.get<{ data: string; version: number }>(
+          "SELECT data, version FROM catalog_record WHERE workspace = ? AND id = ? AND kind = 'relation' AND deleted_at IS NULL",
+          [workspace, id]
+        );
+        if (!row) return false;
+        if (options.expectedVersion !== undefined && row.version !== options.expectedVersion) {
+          return false;
+        }
+        if (options.derivedKeys) {
+          next = mergeDerivedKeys(JSON.parse(row.data), data, options.derivedKeys);
+        }
+      }
+      return (
+        this.run(
+          "UPDATE catalog_record SET data = ? WHERE workspace = ? AND id = ? AND kind = 'relation'",
+          [JSON.stringify(next), workspace, id]
+        ).changes > 0
+      );
+    })();
   }
 
   async deleteRelation(workspace: string, id: string) {

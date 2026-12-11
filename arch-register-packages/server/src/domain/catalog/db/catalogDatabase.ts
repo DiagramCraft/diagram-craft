@@ -658,6 +658,27 @@ export const catalogMappers = {
   })
 };
 
+export type DerivedFieldsWriteOptions = {
+  /** Only these keys of `data` are persisted; every other stored key is left untouched. */
+  derivedKeys?: string[];
+  /** The write is skipped (returns false) unless the row is still at this version. */
+  expectedVersion?: number;
+};
+
+export const pickDerivedKeys = (data: Record<string, unknown>, keys: string[]) =>
+  Object.fromEntries(keys.filter(key => key in data).map(key => [key, data[key]]));
+
+/** Replaces the derived keys of `stored` with those of `derived`, leaving all other keys intact. */
+export const mergeDerivedKeys = (
+  stored: Record<string, unknown>,
+  derived: Record<string, unknown>,
+  keys: string[]
+) => {
+  const next = { ...stored };
+  for (const key of keys) delete next[key];
+  return { ...next, ...pickDerivedKeys(derived, keys) };
+};
+
 export type CatalogDatabase = {
   resolveWorkspaceSlug(slug: string): Promise<string | null>;
 
