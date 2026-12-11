@@ -9,13 +9,16 @@ const DEFAULT_STALE_AFTER_DAYS = 90;
 
 export const EntityLifecycleChart = () => {
   const navigate = useNavigate();
-  const { workspaceSlug } = useWorkspaceContext();
+  const { workspaceSlug, permissions } = useWorkspaceContext();
 
   const {
     data: analytics,
     isLoading,
     isError
-  } = useWorkspaceAnalytics(workspaceSlug, DEFAULT_STALE_AFTER_DAYS);
+  } = useWorkspaceAnalytics(workspaceSlug, DEFAULT_STALE_AFTER_DAYS, permissions.canViewAudit);
+
+  if (!permissions.canViewAudit)
+    return <EmptyState compact title="You do not have access to the lifecycle breakdown." />;
 
   if (isLoading) return <LoadingState text="Loading lifecycle breakdown…" size="sm" />;
   if (isError || analytics == null)

@@ -11,14 +11,17 @@ const DEFAULT_STALE_AFTER_DAYS = 90;
 
 export const EntityActivityTrendChart = ({ config }: { config: EntityActivityTrendChartProps }) => {
   const navigate = useNavigate();
-  const { workspaceSlug } = useWorkspaceContext();
+  const { workspaceSlug, permissions } = useWorkspaceContext();
   const initialWindowDays = config.lookbackDays === 90 ? 90 : 30;
 
   const {
     data: analytics,
     isLoading,
     isError
-  } = useWorkspaceAnalytics(workspaceSlug, DEFAULT_STALE_AFTER_DAYS);
+  } = useWorkspaceAnalytics(workspaceSlug, DEFAULT_STALE_AFTER_DAYS, permissions.canViewAudit);
+
+  if (!permissions.canViewAudit)
+    return <EmptyState compact title="You do not have access to activity trends." />;
 
   if (isLoading) return <LoadingState text="Loading activity trends…" size="sm" />;
   if (isError || analytics == null)
