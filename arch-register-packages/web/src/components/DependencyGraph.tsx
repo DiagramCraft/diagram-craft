@@ -72,15 +72,22 @@ const groupEdgesByPair = (edgeList: DependencyGraphEdge[]): Map<string, Dependen
   return map;
 };
 
-const getFanoutOffset = (
+// The returned offset is applied along the perpendicular of the edge's own direction, which
+// flips for edges running opposite to the pair's canonical (sorted) orientation. The sign is
+// flipped here to compensate, so every edge in a pair fans out on a distinct side regardless
+// of its direction.
+export const getFanoutOffset = (
   groups: Map<string, DependencyGraphEdge[]>,
   edge: DependencyGraphEdge
 ): number => {
   const group = groups.get(pairKey(edge.from, edge.to));
   if (!group || group.length <= 1) return 0;
   const index = group.indexOf(edge);
-  return (index - (group.length - 1) / 2) * FANOUT_SPACING;
+  const canonicalSign = edge.from <= edge.to ? 1 : -1;
+  return (index - (group.length - 1) / 2) * FANOUT_SPACING * canonicalSign;
 };
+
+export const groupEdgesForFanout = groupEdgesByPair;
 
 /**
  * Distance from rectangle center to its border along direction (ux, uy).
