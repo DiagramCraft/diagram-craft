@@ -107,8 +107,28 @@ const analyticsResponseSchema = z.object({
   stale: staleAnalyticsSchema.describe('Entities whose last update predates the selected cutoff')
 });
 
+const lifecycleResponseSchema = z.object({
+  totalEntities: z.number().int().describe('Total number of entities visible to the caller'),
+  lifecycleBreakdown: z
+    .array(lifecycleBucketSchema)
+    .describe('Distribution of entities across lifecycle states')
+});
+
 export const workspaceAnalyticsContract = oc.tag('Analytics').router({
   analytics: {
+    lifecycle: oc
+      .route({
+        method: 'GET',
+        path: '/{workspace}/analytics/lifecycle',
+        inputStructure: 'detailed',
+        summary: 'Get workspace lifecycle breakdown',
+        description:
+          'Retrieves only the distribution of entities across lifecycle states, without the other workspace analytics metrics.',
+        tags: ['Analytics']
+      })
+      .input(z.object({ params: ws }))
+      .output(lifecycleResponseSchema),
+
     get: oc
       .route({
         method: 'GET',
@@ -141,3 +161,4 @@ export type ActivityTrendBucket = z.infer<typeof activityTrendBucketSchema>;
 export type StaleSchemaAnalytics = z.infer<typeof staleSchemaSchema>;
 export type StaleAnalytics = z.infer<typeof staleAnalyticsSchema>;
 export type WorkspaceAnalytics = z.infer<typeof analyticsResponseSchema>;
+export type WorkspaceLifecycleBreakdown = z.infer<typeof lifecycleResponseSchema>;

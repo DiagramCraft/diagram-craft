@@ -77,7 +77,10 @@ export const AnalyticsOverview = ({ onSelectStale }: { onSelectStale: () => void
 
       <ActivityTrendsSection analytics={analytics} onNavigate={navigateToActivity} />
 
-      <LifecycleSection analytics={analytics} onNavigate={navigateToEntities} />
+      <LifecycleSection
+        lifecycleBreakdown={analytics.lifecycleBreakdown}
+        onNavigate={navigateToEntities}
+      />
 
       <Section title="Coverage" sub="Distribution by schema and lifecycle.">
         {analytics.coverage.length === 0 ? (

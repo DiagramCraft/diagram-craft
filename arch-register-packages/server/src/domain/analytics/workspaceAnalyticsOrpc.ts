@@ -4,7 +4,7 @@ import type { DatabaseAdapter } from '../../db/database';
 import type { AuthenticatedEvent } from '../../middleware/auth';
 import { createOrpcHandler } from '../../utils/orpcHandler';
 import { orpcErrorMiddleware } from '../../utils/orpcErrors';
-import { getWorkspaceAnalytics } from './workspaceAnalyticsOperations';
+import { getWorkspaceAnalytics, getWorkspaceLifecycle } from './workspaceAnalyticsOperations';
 
 type ORPCContext = {
   db: DatabaseAdapter;
@@ -17,6 +17,9 @@ const analyticsRouter = implement(workspaceAnalyticsContract)
 
 export const workspaceAnalyticsORPCRouter = analyticsRouter.router({
   analytics: {
+    lifecycle: analyticsRouter.analytics.lifecycle.handler(async ({ input, context }) => {
+      return await getWorkspaceLifecycle(context.db, input.params.workspace, context.event);
+    }),
     get: analyticsRouter.analytics.get.handler(async ({ input, context }) => {
       return await getWorkspaceAnalytics(
         context.db,
