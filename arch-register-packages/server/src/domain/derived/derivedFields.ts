@@ -195,6 +195,27 @@ const collectRootDependencies = (node: Node, root: DerivedRoot, dependencies: st
   forEachChild(node, child => collectRootDependencies(child, root, dependencies));
 };
 
+/**
+ * Finds uses of the root variable that are not a direct, name-resolvable property access
+ * (`root.x` / `root['x']`). Such uses (computed index, bare root passed around) would bypass
+ * dependency ordering and field-group access checks.
+ */
+const hasUnresolvableRootUse = (
+  node: Node,
+  root: DerivedRoot,
+  resolvedRoots: Set<Node>
+): boolean => {
+  if (directRootProperty(node, root) !== undefined) {
+    resolvedRoots.add((node as Extract<Node, { type: 'Member' | 'Index' }>).object);
+  }
+  if (node.type === 'Variable' && node.name === root && !resolvedRoots.has(node)) return true;
+  let found = false;
+  forEachChild(node, child => {
+    if (!found && hasUnresolvableRootUse(child, root, resolvedRoots)) found = true;
+  });
+  return found;
+};
+
 const collectObjectLiteralKeys = (node: Node, keys: Set<string>) => {
   if (node.type === 'Map') {
     for (const entry of node.entries) {
@@ -257,6 +278,12 @@ export const buildDerivedPlan = (
     if (unsupportedIdentifiers.length > 0) {
       throw new Error(
         `Derived field '${definition.id}' may only reference fields through ${root} — found ${unsupportedIdentifiers.join(', ')}`
+      );
+    }
+
+    if (hasUnresolvableRootUse(program.ast, root, new Set())) {
+      throw new Error(
+        `Derived field '${definition.id}' must reference ${root} fields by name (${root}.field or ${root}['field'])`
       );
     }
 

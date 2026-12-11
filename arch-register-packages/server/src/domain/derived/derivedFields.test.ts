@@ -43,6 +43,40 @@ const derivedSchemaText = (id: string, expression: string, groupId?: string): Sc
 });
 
 describe('derived fields', () => {
+  it.each(['entity[entity.other]', "entity['a' + 'b']", 'isBlank(entity)', '{ x: entity }'])(
+    'rejects untracked root access in %s',
+    expression => {
+      expect(() =>
+        buildDerivedPlan([schemaText('other'), derivedSchemaText('d', expression)], 'entity')
+      ).toThrow(/by name|Invalid expression/);
+    }
+  );
+
+  it('rejects unknown entity references and allows _in/_out only for relations', () => {
+    expect(() =>
+      buildDerivedPlan([schemaText('a'), derivedSchemaText('d', 'entity.missing')], 'entity')
+    ).toThrow(/unknown entity field 'missing'/);
+    expect(() =>
+      buildDerivedPlan([schemaText('a'), derivedSchemaText('d', 'entity._in')], 'entity')
+    ).toThrow(/unknown entity field '_in'/);
+    expect(() =>
+      buildDerivedPlan([schemaText('a'), derivedSchemaText('d', 'relation._in')], 'relation')
+    ).not.toThrow();
+  });
+
+  it('orders derived fields by dependencies regardless of declaration order', () => {
+    const plan = buildDerivedPlan(
+      [
+        derivedSchemaText('c', "entity['b']"),
+        derivedSchemaText('b', 'entity.a'),
+        derivedSchemaText('a', 'entity.base'),
+        schemaText('base')
+      ],
+      'entity'
+    );
+    expect(plan.fields.map(f => f.id)).toEqual(['a', 'b', 'c']);
+  });
+
   it('evaluates entity references in dependency order and materializes typed values', () => {
     const fields: AssessmentField[] = [
       field('input'),
