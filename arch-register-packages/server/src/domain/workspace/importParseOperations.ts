@@ -28,6 +28,35 @@ import {
 } from '../auth/fieldGroupAccessControl';
 
 const checker = new PermissionChecker();
+
+const IMPORT_SECTION_PERMISSIONS = {
+  config: ['ws.settings', 'workspace configuration'],
+  schemas: ['schema.publish', 'schemas'],
+  relation_schemas: ['schema.publish', 'relation schemas'],
+  entities: ['ent.edit', 'entities'],
+  relations: ['ent.edit', 'relations'],
+  projects: ['proj.create', 'projects'],
+  content_nodes: ['ws.settings', 'content nodes'],
+  applications: ['ws.settings', 'applications'],
+  documents: ['ws.settings', 'typed documents']
+} as const;
+
+export type ImportSection = keyof typeof IMPORT_SECTION_PERMISSIONS;
+
+/**
+ * Returns permission errors for the given sections, evaluated against the caller's current
+ * permissions.
+ */
+export const getImportPermissionErrors = (
+  authCtx: WorkspaceAuthorizationContext,
+  sections: readonly ImportSection[]
+): string[] =>
+  sections.flatMap(section => {
+    const [capability, label] = IMPORT_SECTION_PERMISSIONS[section];
+    return checker.hasWorkspaceCapability(authCtx, capability)
+      ? []
+      : [`You do not have permission to import ${label}`];
+  });
 export const parseImport = async (
   db: DatabaseAdapter,
   authCtx: WorkspaceAuthorizationContext,
