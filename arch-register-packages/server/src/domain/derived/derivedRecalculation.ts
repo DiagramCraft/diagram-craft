@@ -79,20 +79,32 @@ const affectedEntityIds = (
   }
 
   const entityIds = new Set(entities.map(entity => entity.id));
-  const affected = new Set<string>();
-  const queue = [...new Set(changedEntityIds)].filter(id => entityIds.has(id));
-  queue.forEach(id => affected.add(id));
+  return connectedClosure(
+    [...new Set(changedEntityIds)].filter(id => entityIds.has(id)),
+    neighborsByEntityId
+  );
+};
+
+/** Seeds plus everything reachable from them over the (undirected) entity graph. */
+const connectedClosure = (
+  seedIds: Iterable<string>,
+  neighborsByEntityId: Map<string, Map<string, EntityEdge>>,
+  allowed?: Set<string>
+) => {
+  const result = new Set<string>();
+  const queue = [...seedIds];
+  queue.forEach(id => result.add(id));
 
   while (queue.length > 0) {
     const currentId = queue.shift()!;
     for (const neighborId of neighborsByEntityId.get(currentId)?.keys() ?? []) {
-      if (affected.has(neighborId)) continue;
-      affected.add(neighborId);
+      if (result.has(neighborId) || (allowed && !allowed.has(neighborId))) continue;
+      result.add(neighborId);
       queue.push(neighborId);
     }
   }
 
-  return affected;
+  return result;
 };
 
 /**
@@ -179,6 +191,7 @@ export const recalculateEntityDerivedFields = async (
 
   const schemaById = new Map(schemas.map(schema => [schema.id, schema]));
   const affected = affectedEntityIds(entities, neighborsByEntityId, changedEntityIds);
+  let lastChangedIds = new Set<string>();
   const workingEntities = new Map(
     entities.map(entity => [entity.id, { ...entity, data: { ...entity.data } }])
   );
@@ -187,6 +200,7 @@ export const recalculateEntityDerivedFields = async (
 
   for (let pass = 0; pass < maxPasses; pass += 1) {
     let changed = false;
+    lastChangedIds = new Set<string>();
     for (const entityId of [...affected].sort()) {
       const entity = workingEntities.get(entityId);
       const schema = entity ? schemaById.get(entity.schema_id) : undefined;
@@ -213,6 +227,7 @@ export const recalculateEntityDerivedFields = async (
       if (valuesEqual(entity.data, nextData)) continue;
       entity.data = nextData;
       changed = true;
+      lastChangedIds.add(entityId);
     }
 
     if (!changed) {
@@ -222,11 +237,18 @@ export const recalculateEntityDerivedFields = async (
   }
 
   if (!stable) {
-    logger.error('Derived-field recalculation did not converge; clearing affected derived values', {
-      workspace,
-      entityCount: affected.size
-    });
-    for (const entityId of affected) {
+    // Only clear what is still changing plus everything connected to it; unrelated components
+    // that converged keep their calculated values.
+    const nonConverging = connectedClosure(lastChangedIds, neighborsByEntityId, affected);
+    logger.error(
+      'Derived-field recalculation did not converge; clearing non-converging derived values',
+      {
+        workspace,
+        entityCount: nonConverging.size,
+        changingEntityIds: [...lastChangedIds].sort().slice(0, 10)
+      }
+    );
+    for (const entityId of nonConverging) {
       const entity = workingEntities.get(entityId);
       const schema = entity ? schemaById.get(entity.schema_id) : undefined;
       if (!entity || !schema) continue;
