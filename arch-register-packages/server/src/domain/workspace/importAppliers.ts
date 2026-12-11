@@ -42,7 +42,7 @@ import type {
 } from './exportTypes';
 import type { DashboardWidget } from '@arch-register/api-types/dashboardContract';
 import { resolveTemplateDashboardWidgets } from '../catalog/schemaTemplates';
-import { requireNoRestrictedFieldWrites } from '../auth/fieldGroupAccessControl';
+import { mergeImportedFieldData } from '../auth/fieldGroupAccessControl';
 import { DOCUMENT_STATUS_CASE_KIND } from '../document/documentWorkflowOperations';
 import { encodeCaseSubkind } from '../governance/governanceCaseSubkind';
 import {
@@ -863,20 +863,20 @@ export const importEntities = async (
       message: `Schema '${schemaId}' is unavailable while importing entity '${entity.id}'`
     });
     schemasById.set(schema.id, schema);
-    const normalizedData = normalizeEntityScalarFields({
-      schemaFields: schema.fields,
-      fields: entity.data,
-      supportedCurrencies,
-      enumDefinitions,
-      previousFields: existing?.data
-    });
-    normalizedDataByEntityId.set(nextId, normalizedData);
-    requireNoRestrictedFieldWrites(
+    const normalizedData = mergeImportedFieldData(
       authCtx,
       schema,
-      Object.keys(normalizedData),
+      existing?.data,
+      normalizeEntityScalarFields({
+        schemaFields: schema.fields,
+        fields: entity.data,
+        supportedCurrencies,
+        enumDefinitions,
+        previousFields: existing?.data
+      }),
       'You do not have permission to import one or more restricted fields on this entity'
     );
+    normalizedDataByEntityId.set(nextId, normalizedData);
     if (!existing) continue;
     if (schema && (await entityRequiresApproval(db, workspace, schema, existing))) {
       throw new Error(
@@ -971,6 +971,7 @@ type RelationIdentityRecord = {
   schema_id: string;
   in_entity_id: string;
   out_entity_id: string;
+  data?: Record<string, unknown>;
 };
 
 export const importRelations = async (
@@ -1042,19 +1043,19 @@ export const importRelations = async (
       ],
       schema.id
     );
-    requireNoRestrictedFieldWrites(
-      authCtx,
-      schema,
-      Object.keys(relation.data),
-      'You do not have permission to import one or more restricted relation fields'
-    );
-
     const mappedInEntityId = inEntity!.id;
     const mappedOutEntityId = outEntity!.id;
     const existing =
       existingById.get(nextId) ??
       existingByIdentity.get(relationIdentity(schema.id, mappedInEntityId, mappedOutEntityId));
     if (existing && existing.id !== nextId) idMapping.relations.set(relation.id, existing.id);
+    const mergedData = mergeImportedFieldData(
+      authCtx,
+      schema,
+      existing?.data,
+      relation.data,
+      'You do not have permission to import one or more restricted relation fields'
+    );
     const createdAt = new Date(relation.created_at);
     const updatedAt = new Date(relation.updated_at);
     const input = {
@@ -1063,7 +1064,7 @@ export const importRelations = async (
       schema_id: schema.id,
       in_entity_id: mappedInEntityId,
       out_entity_id: mappedOutEntityId,
-      data: relation.data,
+      data: mergedData,
       version: relation.version ?? 1,
       approval_policy_override: relation.approval_policy_override,
       created_at: Number.isNaN(createdAt.getTime()) ? now : createdAt,
