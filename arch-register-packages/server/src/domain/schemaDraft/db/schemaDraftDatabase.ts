@@ -160,6 +160,8 @@ export const mapSchemaDraftItemRow = (row: Record<string, unknown>): SchemaDraft
  * saw and returns `null` (without writing) when it no longer matches.
  */
 export type SchemaDraftDatabase = {
+  /** Takes a transaction-scoped per-workspace lock serializing draft creation against bulk definition writes. */
+  lockWorkspaceDraft(workspace: string): Promise<void>;
   getDraft(workspace: string): Promise<SchemaDraftDbResult | null>;
   listItems(workspace: string): Promise<SchemaDraftItemDbResult[]>;
   stageItem(
