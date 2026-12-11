@@ -305,6 +305,49 @@ describe('relation derived recalculation', () => {
     await recalculateEntityDerivedFields(db, 'workspace-1', ['asset-1']);
     expect(relations[0]!.data.permitted_count).toBe(2);
   });
+
+  it('propagates an endpoint edit through a relation value into an entity total in one pass (#4076)', async () => {
+    const entities = [
+      entity('system-a', 'system', {}),
+      entity('system-b', 'system', { annual_cost: 20 })
+    ];
+    const schemas = [
+      entitySchema('system', [
+        { id: 'annual_cost', name: 'Annual cost', type: 'number' },
+        {
+          id: 'flows',
+          name: 'Flows',
+          type: 'typedRelation',
+          relationSchemaId: 'data-flow',
+          direction: 'in',
+          minCount: 0,
+          maxCount: -1
+        },
+        {
+          id: 'total',
+          name: 'Total',
+          type: 'derived',
+          requirementLevel: 'optional',
+          expression: 'entity.flows.map(.cost).sum()',
+          resultType: 'number'
+        }
+      ] as unknown as SchemaDbResult['fields'])
+    ];
+    const relations = [relationRow({})];
+    const rSchema = relationSchema([
+      derivedField('cost', 'relation._out.annual_cost', undefined, 'number')
+    ]);
+    const db = buildDb(entities, schemas, relations, [rSchema]);
+
+    await recalculateEntityDerivedFields(db, 'workspace-1');
+    expect(relations[0]!.data.cost).toBe(20);
+    expect(entities[0]!.data.total).toBe(20);
+
+    entities[1]!.data.annual_cost = 30;
+    await recalculateEntityDerivedFields(db, 'workspace-1', ['system-b']);
+    expect(relations[0]!.data.cost).toBe(30);
+    expect(entities[0]!.data.total).toBe(30);
+  });
 });
 
 // -- #3066: Data Flow's cross_boundary / residency_invalid derived fields ---------------------
