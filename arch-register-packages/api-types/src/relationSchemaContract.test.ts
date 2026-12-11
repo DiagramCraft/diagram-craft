@@ -114,6 +114,33 @@ describe('derivedRelationFieldInputSchema', () => {
     expect(result.success).toBe(true);
   });
 
+  it('preserves an hourly recalc_interval', () => {
+    const result = relationFieldInputSchema.safeParse({
+      ...baseField,
+      type: 'derived',
+      requirementLevel: 'optional',
+      expression: 'relation.now',
+      resultType: 'text',
+      recalc_interval: 'hourly'
+    });
+    expect(result.success).toBe(true);
+    expect(result.success && (result.data as { recalc_interval?: string }).recalc_interval).toBe(
+      'hourly'
+    );
+  });
+
+  it('rejects an unknown recalc_interval', () => {
+    const result = relationFieldInputSchema.safeParse({
+      ...baseField,
+      type: 'derived',
+      requirementLevel: 'optional',
+      expression: 'relation.now',
+      resultType: 'text',
+      recalc_interval: 'weekly'
+    });
+    expect(result.success).toBe(false);
+  });
+
   it('requires enumId for a derived select result', () => {
     const result = relationFieldInputSchema.safeParse({
       ...baseField,
