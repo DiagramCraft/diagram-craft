@@ -193,6 +193,7 @@ export const exportWorkspace = async (
   }
 
   // Export content nodes
+  const includeContent = options.include_content ?? true;
   let contentFiles: Map<string, Buffer> | undefined;
   if (options.include.includes('content_nodes')) {
     const result = await exportContentNodes(
@@ -200,7 +201,7 @@ export const exportWorkspace = async (
       storage,
       workspace,
       options.project_ids,
-      options.include_content ?? true
+      includeContent
     );
     data.content_nodes = result.nodes;
     contentFiles = result.contentFiles;
@@ -244,7 +245,7 @@ export const exportWorkspace = async (
       ...(data.content_nodes && { content_nodes: 'content-nodes.json' }),
       ...(data.documents && { documents: 'documents.json' }),
       ...(data.applications && { applications: 'applications.json' }),
-      ...(data.content_nodes && options.include_content && { content_directory: 'content/' })
+      ...(data.content_nodes && includeContent && { content_directory: 'content/' })
     },
     statistics,
     checksums: {},
@@ -705,12 +706,12 @@ const exportContentNodes = async (
       try {
         const fileExt = node.type === 'diagram' ? 'json' : node.type === 'markdown' ? 'md' : 'bin';
         const contentPath = `content/${node.type}s/${node.id}.${fileExt}`;
-        exportNode.content_file = contentPath;
 
-        // Read actual file content from storage
+        // Read actual file content from storage; only reference it once the read succeeded
         const storageScope = node.project_id ?? node.entity_id ?? workspace;
         const content = await storage.read(workspace, storageScope, node.id);
         contentFiles.set(contentPath, content);
+        exportNode.content_file = contentPath;
 
         // Handle preview SVG if available
         if (node.preview_svg) {
