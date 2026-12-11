@@ -1418,3 +1418,134 @@ describe('workspace relation import', () => {
     expect(db.relation.createRelation).not.toHaveBeenCalled();
   });
 });
+
+describe('workspace config import preserves destination items', () => {
+  const emptyMapping = () => ({
+    schemas: new Map<string, string>(),
+    shared_field_groups: new Map<string, string>(),
+    relation_schemas: new Map<string, string>(),
+    entities: new Map<string, string>(),
+    relations: new Map<string, string>(),
+    teams: new Map<string, string>(),
+    lifecycle_states: new Map<string, string>(),
+    projects: new Map<string, string>(),
+    content_nodes: new Map<string, string>()
+  });
+  const created = new Date('2020-01-01T00:00:00Z');
+  const team = (id: string, name: string) => ({
+    id,
+    workspace: 'workspace-1',
+    name,
+    sort_order: 0,
+    color: null,
+    description: '',
+    created_at: created
+  });
+  const state = (id: string, label: string, deprecated = false) => ({
+    id,
+    workspace: 'workspace-1',
+    label,
+    color: '#000',
+    sort_order: 0,
+    created_at: created,
+    is_deprecated_state: deprecated
+  });
+  const config = (partial: Record<string, unknown>) =>
+    ({
+      lifecycle_states: [],
+      teams: [],
+      roles: [],
+      capability_configurations: [],
+      ...partial
+    }) as never;
+
+  it('keeps matched and destination-only teams when merging alongside a new team', async () => {
+    const db = makeDb();
+    db.workspace.listTeams.mockResolvedValue([
+      team('t-match', 'Platform'),
+      team('t-only', 'Only here')
+    ]);
+    const mapping = emptyMapping();
+    mapping.teams.set('s-match', 't-match');
+
+    const result = await importConfig(
+      db,
+      'workspace-1',
+      config({
+        teams: [
+          { id: 's-match', name: 'Platform', sort_order: 1, color: null, description: 'x' },
+          { id: 's-new', name: 'New', sort_order: 2, color: null, description: '' }
+        ]
+      }),
+      false,
+      { 's-match': { action: 'merge' } },
+      mapping
+    );
+
+    const rows = db.workspace.replaceTeams.mock.calls[0]![1];
+    expect(rows.map((r: { name: string }) => r.name).sort()).toEqual([
+      'New',
+      'Only here',
+      'Platform'
+    ]);
+    expect(rows.find((r: { id: string }) => r.id === 't-match').description).toBe('');
+    expect(result.teams).toBe(1);
+  });
+
+  it('keeps destination-only lifecycle states and applies overwrites', async () => {
+    const db = makeDb();
+    db.workspace.listLifecycleStates.mockResolvedValue([
+      state('l-match', 'Live', true),
+      state('l-only', 'Only here'),
+      state('l-skip', 'Skipped')
+    ]);
+    const mapping = emptyMapping();
+    mapping.lifecycle_states.set('s-match', 'l-match');
+    mapping.lifecycle_states.set('s-skip', 'l-skip');
+
+    await importConfig(
+      db,
+      'workspace-1',
+      config({
+        lifecycle_states: [
+          { id: 's-match', label: 'Live', color: '#fff', sort_order: 5 },
+          { id: 's-skip', label: 'Skipped', color: '#fff', sort_order: 6 },
+          { id: 's-new', label: 'Fresh', color: '#fff', sort_order: 7 }
+        ]
+      }),
+      false,
+      { 's-match': { action: 'overwrite' }, 's-skip': { action: 'skip' } },
+      mapping
+    );
+
+    const rows = db.workspace.replaceLifecycleStates.mock.calls[0]![1];
+    expect(rows).toHaveLength(4);
+    const matched = rows.find((r: { id: string }) => r.id === 'l-match');
+    expect(matched.color).toBe('#fff');
+    expect(matched.is_deprecated_state).toBe(true);
+    expect(matched.created_at).toBe(created);
+    expect(rows.find((r: { id: string }) => r.id === 'l-skip').color).toBe('#000');
+    expect(rows.some((r: { id: string }) => r.id === 'l-only')).toBe(true);
+  });
+
+  it('does not touch teams or lifecycle states when everything is merged', async () => {
+    const db = makeDb();
+    db.workspace.listTeams.mockResolvedValue([team('t-match', 'Platform')]);
+    const mapping = emptyMapping();
+    mapping.teams.set('s-match', 't-match');
+
+    await importConfig(
+      db,
+      'workspace-1',
+      config({
+        teams: [{ id: 's-match', name: 'Platform', sort_order: 1, color: null, description: '' }]
+      }),
+      false,
+      { 's-match': { action: 'merge' } },
+      mapping
+    );
+
+    expect(db.workspace.replaceTeams).not.toHaveBeenCalled();
+    expect(db.workspace.replaceLifecycleStates).not.toHaveBeenCalled();
+  });
+});
