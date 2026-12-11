@@ -552,8 +552,8 @@ test.describe('workspace export/import', () => {
       params: { workspace: target.url_slug },
       body: { file: new File([archive.body as Blob], 'rename.zip', { type: 'application/zip' }) }
     });
-    const result = await orpc
-      .workspaces.importExecute({
+    const result = await orpc.workspaces
+      .importExecute({
         params: { workspace: target.url_slug },
         body: {
           import_id: (parsed as any).import_id,
