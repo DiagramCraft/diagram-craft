@@ -8,8 +8,12 @@ import {
   type DerivedCurrencyConversion,
   type DerivedEnumValues
 } from './derivedFields';
-import { buildEntityProjection } from './entityProjection';
-import { buildRelationProjection } from './relationProjection';
+import {
+  buildEntityProjectionInContext,
+  createProjectionContext,
+  type ProjectionContext
+} from './entityProjection';
+import { buildRelationProjectionInContext } from './relationProjection';
 import { createLogger } from '../../utils/logger';
 
 const logger = createLogger('derived-recalculation');
@@ -180,10 +184,12 @@ export const recalculateEntityDerivedFields = async (
     workspace,
     entities.map(entity => entity.id)
   );
-  const allTypedRelations: RelationDbResult[] = [
-    ...relationRows.outgoing,
-    ...relationRows.incoming
-  ].filter((row, index, rows) => rows.findIndex(candidate => candidate.id === row.id) === index);
+  // Every relation between loaded entities appears in both lists; keep the first occurrence of each id.
+  const relationsById = new Map<string, RelationDbResult>();
+  for (const row of [...relationRows.outgoing, ...relationRows.incoming]) {
+    if (!relationsById.has(row.id)) relationsById.set(row.id, row);
+  }
+  const allTypedRelations: RelationDbResult[] = [...relationsById.values()];
   const relationSchemas =
     typeof db.relation.listRelationSchemas === 'function'
       ? await db.relation.listRelationSchemas(workspace)
@@ -221,25 +227,26 @@ export const recalculateEntityDerivedFields = async (
   const maxPasses = Math.max(2, affected.size + 1);
   const maxOuterPasses = Math.max(3, affected.size + 1);
   let stable = false;
+  // Built once: entity/relation objects are mutated in place, so the indexes stay valid.
+  const projectionContext = createProjectionContext(
+    workingEntities,
+    schemas,
+    workingRelations,
+    relationSchemas
+  );
+  const sortedAffected = [...affected].sort();
 
   for (let outer = 0; outer < maxOuterPasses && !stable; outer += 1) {
     let entitiesStable = false;
     for (let pass = 0; pass < maxPasses; pass += 1) {
       let changed = false;
       lastChangedIds = new Set<string>();
-      for (const entityId of [...affected].sort()) {
+      for (const entityId of sortedAffected) {
         const entity = workingEntities.get(entityId);
         const schema = entity ? schemaById.get(entity.schema_id) : undefined;
         if (!entity || !schema?.fields.some(field => field.type === 'derived')) continue;
 
-        const projection = buildEntityProjection(
-          entity.id,
-          [...workingEntities.values()],
-          schemas,
-          workingRelations,
-          relationSchemas,
-          { depth: 1 }
-        );
+        const projection = buildEntityProjectionInContext(entity.id, projectionContext, 1);
 
         const nextData = materializeDerivedFields(
           schema.fields,
@@ -267,8 +274,7 @@ export const recalculateEntityDerivedFields = async (
     lastChangedRelationIds = computeRelationDerived({
       relations: workingRelations,
       relationSchemas,
-      entities: [...workingEntities.values()],
-      schemas,
+      projectionContext,
       affected,
       fullScan,
       now,
@@ -377,8 +383,7 @@ type RelationSchemas = Awaited<ReturnType<DatabaseAdapter['relation']['listRelat
 const computeRelationDerived = ({
   relations,
   relationSchemas,
-  entities,
-  schemas,
+  projectionContext,
   affected,
   fullScan,
   now,
@@ -386,8 +391,7 @@ const computeRelationDerived = ({
 }: {
   relations: RelationDbResult[];
   relationSchemas: RelationSchemas;
-  entities: EntityDbResult[];
-  schemas: SchemaDbResult[];
+  projectionContext: ProjectionContext;
   affected: Set<string>;
   fullScan: boolean;
   now: Date;
@@ -416,14 +420,9 @@ const computeRelationDerived = ({
     if (!schema.fields.some(field => field.type === 'derived')) continue;
     if (!touchesAffected(relation, schema)) continue;
 
-    const projection = buildRelationProjection(
-      relation,
-      entities,
-      schemas,
-      relations,
-      relationSchemas,
-      { depth: 1 }
-    );
+    const projection = buildRelationProjectionInContext(relation, projectionContext, {
+      depth: 1
+    });
     const nextData = materializeDerivedFields(
       schema.fields,
       relation.data,

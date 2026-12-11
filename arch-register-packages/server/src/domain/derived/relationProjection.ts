@@ -2,7 +2,11 @@ import type { AuthorizationContext } from '@arch-register/permissions';
 import type { EntityDbResult, SchemaDbResult } from '../catalog/db/catalogDatabase';
 import type { RelationDbResult, RelationSchemaDbResult } from '../catalog/db/relationDatabase';
 import { filterRelationFieldData } from '../catalog/relationHelpers';
-import { buildEntityProjection } from './entityProjection';
+import {
+  buildEntityProjectionInContext,
+  createProjectionContext,
+  type ProjectionContext
+} from './entityProjection';
 
 export type RelationProjectionOptions = {
   depth?: number;
@@ -27,16 +31,25 @@ export const buildRelationProjection = (
   relations: RelationDbResult[],
   relationSchemas: RelationSchemaDbResult[],
   options: RelationProjectionOptions = {}
+): Record<string, unknown> =>
+  buildRelationProjectionInContext(
+    relation,
+    createProjectionContext(entities, schemas, relations, relationSchemas, options.authCtx),
+    options
+  );
+
+/** Same as `buildRelationProjection`, reusing a shared context (its `authCtx` applies). */
+export const buildRelationProjectionInContext = (
+  relation: RelationDbResult,
+  context: ProjectionContext,
+  options: Pick<RelationProjectionOptions, 'depth'> = {}
 ): Record<string, unknown> => {
-  const authCtx = options.authCtx ?? null;
+  const authCtx = context.authCtx;
   const depth = Math.max(0, options.depth ?? 1);
-  const relationSchema = relationSchemas.find(schema => schema.id === relation.schema_id);
+  const relationSchema = context.relationSchemasById.get(relation.schema_id);
 
   const projectEntity = (entityId: string, entityDepth: number) =>
-    buildEntityProjection(entityId, entities, schemas, relations, relationSchemas, {
-      depth: entityDepth,
-      authCtx
-    });
+    buildEntityProjectionInContext(entityId, context, entityDepth);
 
   const result: Record<string, unknown> = {
     ...filterRelationFieldData(authCtx, relationSchema, relation.data),
