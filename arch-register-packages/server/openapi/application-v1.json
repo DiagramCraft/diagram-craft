@@ -190636,6 +190636,103 @@
         }
       }
     },
+    "/{workspace}/analytics/lifecycle": {
+      "get": {
+        "operationId": "analytics.lifecycle",
+        "summary": "Get workspace lifecycle breakdown",
+        "description": "Retrieves only the distribution of entities across lifecycle states, without the other workspace analytics metrics.",
+        "tags": [
+          "Analytics",
+          "Analytics"
+        ],
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "totalEntities": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "Total number of entities visible to the caller"
+                    },
+                    "lifecycleBreakdown": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "lifecycleId": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Lifecycle state identifier (null for entities without lifecycle)"
+                          },
+                          "label": {
+                            "type": "string",
+                            "description": "Lifecycle state label"
+                          },
+                          "color": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Lifecycle state color (hex format)"
+                          },
+                          "count": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "Number of entities in this lifecycle state"
+                          },
+                          "percent": {
+                            "type": "number",
+                            "description": "Percentage of total entities in this lifecycle state"
+                          }
+                        },
+                        "required": [
+                          "lifecycleId",
+                          "label",
+                          "color",
+                          "count",
+                          "percent"
+                        ]
+                      },
+                      "description": "Distribution of entities across lifecycle states"
+                    }
+                  },
+                  "required": [
+                    "totalEntities",
+                    "lifecycleBreakdown"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/{workspace}/analytics": {
       "get": {
         "operationId": "analytics.get",

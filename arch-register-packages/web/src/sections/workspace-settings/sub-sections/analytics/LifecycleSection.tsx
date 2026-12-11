@@ -1,14 +1,14 @@
-import type { WorkspaceAnalytics } from '@arch-register/api-types/analyticsContract';
+import type { LifecycleAnalyticsBucket } from '@arch-register/api-types/analyticsContract';
 import type { EntitySearchParams } from '../../../../routes/searchParams';
 import styles from './WorkspaceAnalyticsScreen.module.css';
 import { Section, formatPercent } from './analyticsPrimitives';
 import { lifecycleSearch } from './workspaceAnalyticsHelpers';
 
 export const LifecycleSection = ({
-  analytics,
+  lifecycleBreakdown,
   onNavigate
 }: {
-  analytics: WorkspaceAnalytics;
+  lifecycleBreakdown: LifecycleAnalyticsBucket[];
   onNavigate: (search: EntitySearchParams) => void;
 }) => (
   <Section
@@ -16,7 +16,7 @@ export const LifecycleSection = ({
     sub="Workspace-wide counts and percentages by lifecycle value."
   >
     <div className={styles.bucketList}>
-      {analytics.lifecycleBreakdown.map(bucket => (
+      {lifecycleBreakdown.map(bucket => (
         <button
           key={bucket.lifecycleId ?? 'unassigned'}
           type="button"

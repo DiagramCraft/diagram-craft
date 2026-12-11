@@ -1,28 +1,26 @@
 import { useNavigate } from '@tanstack/react-router';
 import { useWorkspaceContext } from '../../../layouts/WorkspaceContext';
-import { useWorkspaceAnalytics } from '../../../hooks/useWorkspaceAnalytics';
+import { useWorkspaceLifecycle } from '../../../hooks/useWorkspaceLifecycle';
 import { Banner } from '../../../components/Banner';
 import { EmptyState } from '../../../components/EmptyState';
 import { LoadingState } from '../../../components/LoadingState';
 import { LifecycleSection } from '../../../sections/workspace-settings/sub-sections/analytics/LifecycleSection';
-
-const DEFAULT_STALE_AFTER_DAYS = 90;
 
 export const EntityLifecycleChart = () => {
   const navigate = useNavigate();
   const { workspaceSlug, permissions } = useWorkspaceContext();
 
   const {
-    data: analytics,
+    data: lifecycle,
     isLoading,
     isError
-  } = useWorkspaceAnalytics(workspaceSlug, DEFAULT_STALE_AFTER_DAYS, permissions.canViewAudit);
+  } = useWorkspaceLifecycle(workspaceSlug, permissions.canViewAudit);
 
   if (!permissions.canViewAudit)
     return <EmptyState compact title="You do not have access to the lifecycle breakdown." />;
 
   if (isLoading) return <LoadingState text="Loading lifecycle breakdown…" size="sm" />;
-  if (analytics == null)
+  if (lifecycle == null)
     return <EmptyState compact title="Lifecycle breakdown could not be loaded." />;
 
   return (
@@ -33,7 +31,7 @@ export const EntityLifecycleChart = () => {
         </Banner>
       )}
       <LifecycleSection
-        analytics={analytics}
+        lifecycleBreakdown={lifecycle.lifecycleBreakdown}
         onNavigate={search =>
           navigate({
             to: '/$workspaceSlug/entities',

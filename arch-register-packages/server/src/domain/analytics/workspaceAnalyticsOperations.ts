@@ -1,6 +1,7 @@
 import type {
   ActivityTrendBucket,
-  WorkspaceAnalytics
+  WorkspaceAnalytics,
+  WorkspaceLifecycleBreakdown
 } from '@arch-register/api-types/analyticsContract';
 import type { AuthorizationContext } from '@arch-register/permissions';
 import type { DatabaseAdapter } from '../../db/database';
@@ -78,6 +79,35 @@ export const computeActivityTrend = (
   return buckets;
 };
 
+const buildLifecycleBuckets = (
+  sortedStates: LifecycleStateDbResult[],
+  counts: Map<string | null, number>,
+  total: number
+) => [
+  ...sortedStates.map(state =>
+    makeLifecycleBucket(state.id, state.label, state.color, counts.get(state.id) ?? 0, total)
+  ),
+  makeLifecycleBucket(null, 'Unassigned', null, counts.get(null) ?? 0, total)
+];
+
+export const computeLifecycleBreakdown = (
+  entities: Pick<EntityDbResult, 'lifecycle'>[],
+  lifecycleStates: LifecycleStateDbResult[]
+): WorkspaceLifecycleBreakdown => {
+  const counts = new Map<string | null, number>();
+  for (const entity of entities) {
+    counts.set(entity.lifecycle, (counts.get(entity.lifecycle) ?? 0) + 1);
+  }
+  return {
+    totalEntities: entities.length,
+    lifecycleBreakdown: buildLifecycleBuckets(
+      [...lifecycleStates].sort((a, b) => a.sort_order - b.sort_order),
+      counts,
+      entities.length
+    )
+  };
+};
+
 export const computeWorkspaceAnalytics = (
   entities: EntityDbResult[],
   schemas: SchemaDbResult[],
@@ -117,18 +147,11 @@ export const computeWorkspaceAnalytics = (
     if (entity.owner != null) entitiesWithOwner++;
   }
 
-  const lifecycleBreakdown = [
-    ...lifecycleStatesSorted.map(state =>
-      makeLifecycleBucket(
-        state.id,
-        state.label,
-        state.color,
-        lifecycleCounts.get(state.id) ?? 0,
-        totalEntities
-      )
-    ),
-    makeLifecycleBucket(null, 'Unassigned', null, lifecycleCounts.get(null) ?? 0, totalEntities)
-  ];
+  const lifecycleBreakdown = buildLifecycleBuckets(
+    lifecycleStatesSorted,
+    lifecycleCounts,
+    totalEntities
+  );
 
   const summaryCompleteness = completenessAvailable
     ? summarizeCompleteness(visibleCompletenessScores)
@@ -266,6 +289,28 @@ export const computeWorkspaceAnalytics = (
     },
     stale
   };
+};
+
+export const getWorkspaceLifecycle = async (
+  db: DatabaseAdapter,
+  workspace: string,
+  event: AuthenticatedEvent
+): Promise<WorkspaceLifecycleBreakdown> => {
+  return runAuthorizedOperation({
+    db,
+    event,
+    scope: { kind: 'entity', workspace },
+    operation: async ({ ws, authCtx }) => {
+      requireWorkspaceCapability(authCtx, 'ws.audit');
+
+      const [entities, lifecycleStates] = await Promise.all([
+        listAllCatalogEntities(db, ws),
+        db.workspace.listLifecycleStates(ws)
+      ]);
+
+      return computeLifecycleBreakdown(filterVisibleEntities(authCtx, entities), lifecycleStates);
+    }
+  });
 };
 
 export const getWorkspaceAnalytics = async (
