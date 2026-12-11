@@ -14,10 +14,10 @@ export const assertDirectSchemaChangeMode = async (db: DatabaseAdapter, workspac
   });
 };
 
-/** Blocks bulk definition changes (e.g. definition import) while a draft is open. */
-export const assertNoOpenSchemaDraft = async (db: DatabaseAdapter, workspace: string) => {
-  const draft = await db.schemaDraft.getDraft(workspace);
-  httpAssert.true(draft === null, {
+/** Blocks bulk definition changes while there are staged items. */
+export const assertNoPendingSchemaDraftItems = async (db: DatabaseAdapter, workspace: string) => {
+  const items = await db.schemaDraft.listItems(workspace);
+  httpAssert.true(items.length === 0, {
     status: 409,
     message: 'A schema draft is open; publish or discard it before importing definitions'
   });

@@ -147,18 +147,27 @@ test.describe('schema draft', () => {
     expect(updated.name).toBe('Direct renamed');
   });
 
-  test('definition import is blocked while a draft is open', async ({ orpc }) => {
+  test('definition import is allowed after reverting the last staged change', async ({ orpc }) => {
     const suffix = randomUUID();
     const source = await orpc.workspaces.create({
       body: { name: `Import source ${suffix}`, badge: randomBadge() }
     });
     const target = await newWorkspace(orpc);
+    const params = { workspace: target.url_slug };
     const schema = await orpc.schemas.create({
       params: { workspace: source.url_slug },
       body: { name: `Imported ${suffix}` }
     });
+    await orpc.schemaDraft.setMode({ params, body: { schemaChangeMode: 'draft' } });
+    const itemParams = { ...params, kind: 'category' as const, itemId: randomUUID() };
+    const pendingChange = { op: 'create' as const, payload: { name: 'Pending' } };
+    const staged = await orpc.schemaDraft.stage({
+      params: itemParams,
+      body: { ...pendingChange, expectedRevision: 0 }
+    });
+
     const preview = await orpc.workspaces.definitionImportPreview({
-      params: { workspace: target.url_slug },
+      params,
       body: {
         source: { kind: 'workspace', id: source.url_slug },
         selection: {
@@ -171,28 +180,47 @@ test.describe('schema draft', () => {
         }
       }
     });
-    await orpc.schemaDraft.stage({
-      params: { workspace: target.url_slug, kind: 'category', itemId: randomUUID() },
-      body: { expectedRevision: 0, op: 'create', payload: { name: 'Pending' } }
+    const importRequest = {
+      params,
+      body: {
+        source: preview.source,
+        selection: preview.selection,
+        schemas: preview.schemas,
+        enums: preview.enums,
+        documentTypes: preview.documentTypes,
+        relationSchemas: preview.relationSchemas,
+        fieldGroups: preview.fieldGroups,
+        dashboardWidgets: preview.dashboardWidgets,
+        keyPrefixRemaps: preview.keyPrefixRemaps,
+        fingerprint: preview.fingerprint,
+        confirmed: true as const
+      }
+    };
+    await expect(orpc.workspaces.definitionImportExecute(importRequest)).rejects.toMatchObject({
+      status: 409,
+      message: 'A schema draft is open; publish or discard it before importing definitions'
     });
+
+    const reverted = await orpc.schemaDraft.unstage({
+      params: itemParams,
+      query: { expectedRevision: staged.revision }
+    });
+    expect(reverted).toMatchObject({ revision: staged.revision + 1, items: [] });
+
+    await expect(orpc.workspaces.definitionImportExecute(importRequest)).resolves.toMatchObject({
+      schemas: 1
+    });
+    expect(await orpc.schemas.list({ params })).toContainEqual(
+      expect.objectContaining({ name: schema.name })
+    );
+
     await expect(
-      orpc.workspaces.definitionImportExecute({
-        params: { workspace: target.url_slug },
-        body: {
-          source: preview.source,
-          selection: preview.selection,
-          schemas: preview.schemas,
-          enums: preview.enums,
-          documentTypes: preview.documentTypes,
-          relationSchemas: preview.relationSchemas,
-          fieldGroups: preview.fieldGroups,
-          dashboardWidgets: preview.dashboardWidgets,
-          keyPrefixRemaps: preview.keyPrefixRemaps,
-          fingerprint: preview.fingerprint,
-          confirmed: true
-        }
+      orpc.schemaDraft.stage({
+        params: itemParams,
+        body: { ...pendingChange, expectedRevision: staged.revision }
       })
-    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await orpc.schemaDraft.get({ params })).toEqual(reverted);
   });
 
   test('returns 401 without authentication', async ({ server }) => {

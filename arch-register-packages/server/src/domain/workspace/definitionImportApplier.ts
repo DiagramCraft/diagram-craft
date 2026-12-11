@@ -14,7 +14,7 @@ import {
 import type { WorkspaceAuthorizationContext } from '@arch-register/permissions';
 import type { DatabaseAdapter } from '../../db/database';
 import { httpAssert } from '../../utils/httpAssert';
-import { assertNoOpenSchemaDraft } from '../schemaDraft/schemaChangeMode';
+import { assertNoPendingSchemaDraftItems } from '../schemaDraft/schemaChangeMode';
 import { SCHEMA_TEMPLATES, resolveTemplateDashboardWidgets } from '../catalog/schemaTemplates';
 import type {
   SchemaDbCreate,
@@ -115,7 +115,7 @@ export const applyDefinitionImport = async (
   const now = new Date();
   await db.core.transaction(async tx => {
     await tx.schemaDraft.lockWorkspaceDraft(workspace);
-    await assertNoOpenSchemaDraft(tx, workspace);
+    await assertNoPendingSchemaDraftItems(tx, workspace);
     const categoryIdCache = new Map<string, string>();
     const resolveCategoryId = async (rawName: string | null): Promise<string | null> => {
       if (!rawName) return null;

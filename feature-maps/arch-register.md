@@ -230,11 +230,10 @@
               changes to entity schemas, relation schemas, document types, enums, shared field groups and categories
               are staged in one shared workspace draft instead of being saved, and the direct edit routes are
               refused; staging, unstaging and discarding never change live definitions. Concurrent edits to the
-              draft are rejected when stale, and definition import is blocked while a draft is open. The mode is set in
-              the General workspace settings; in draft mode the schema, relation, enum, field group, document type
-              and category editors stage their changes instead of saving them, staged items are marked as changed
-              in the sidebar and editor and can be reverted to live individually, and the schema settings show
-              the number of pending changes. A draft can be reviewed before publishing: the review screen lists
+              draft are rejected when stale. Pending changes block definition import, and reverting the last change
+              allows import again. Administrators set the mode in General workspace settings. The sidebar and editor
+              mark staged items, which can be reverted to live individually. Schema settings show the number of
+              pending changes. Before publishing, the review screen lists
               each change, the field migrations it needs (with blocked changes and a dialog to make the missing
               decisions), conflicts with saved views, validation rules, derived fields, templates, relation
               endpoints and enum or category references, and the existing entities and relations the draft would
