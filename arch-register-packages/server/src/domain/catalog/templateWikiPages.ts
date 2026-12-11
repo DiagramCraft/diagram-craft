@@ -115,7 +115,7 @@ const relationsInvolving = (
 ): SymbolicRelationSchema[] =>
   (template.relationSchemas ?? []).filter(relation => {
     const touches = (ids: SymbolicReference[] | 'any') =>
-      ids !== 'any' && ids.some(id => refersTo(id, template, schema));
+      ids === 'any' || ids.some(id => refersTo(id, template, schema));
     return touches(relation.inSymSchemaIds) || touches(relation.outSymSchemaIds);
   });
 
@@ -142,10 +142,10 @@ const relationshipsSection = (template: SchemaTemplate, schema: TemplateSchema):
   const typed: string[] = [];
   for (const relation of relationsInvolving(template, schema)) {
     const isSource =
-      relation.inSymSchemaIds !== 'any' &&
+      relation.inSymSchemaIds === 'any' ||
       relation.inSymSchemaIds.some(id => refersTo(id, template, schema));
     const isTarget =
-      relation.outSymSchemaIds !== 'any' &&
+      relation.outSymSchemaIds === 'any' ||
       relation.outSymSchemaIds.some(id => refersTo(id, template, schema));
     if (isSource) {
       typed.push(

@@ -88,6 +88,12 @@ describe('buildTemplateWikiPages', () => {
     expect(pageBody('default', 'contract')).toContain('*Used by System* ← **System**');
   });
 
+  test('includes relations with unrestricted endpoints on applicable pages', () => {
+    const control = pageBody('risk-compliance', 'control');
+    expect(control).toContain('(via the **Risk Affects** relation)');
+    expect(control).toContain('<SchemaRelationDiagram');
+  });
+
   test('summarises relationships on the overview page', () => {
     const overview = buildTemplateWikiPages({ workspaceId: WS, templateIds: ['default'] }).find(
       n => n.path === 'data-model/default/overview'

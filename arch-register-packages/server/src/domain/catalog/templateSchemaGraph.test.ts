@@ -39,4 +39,20 @@ describe('buildTemplateSchemaGraph', () => {
       }
     }
   });
+
+  it('includes unrestricted relations in a focused graph of any schema', () => {
+    const rc = SCHEMA_TEMPLATES.find(t => t.id === 'risk-compliance')!;
+    const graph = buildTemplateSchemaGraph(rc, { focusSymId: 'control' });
+    const edge = graph.edges.find(e => e.id === 'relation:risk-affects:risk:control');
+    expect(edge).toBeDefined();
+    expect(graph.nodes.some(n => n.id === 'risk')).toBe(true);
+    expect(graph.nodes.some(n => n.id === '*')).toBe(false);
+  });
+
+  it('keeps the wildcard node when focusing the constrained end', () => {
+    const rc = SCHEMA_TEMPLATES.find(t => t.id === 'risk-compliance')!;
+    const graph = buildTemplateSchemaGraph(rc, { focusSymId: 'risk' });
+    expect(graph.edges.some(e => e.id === 'relation:risk-affects:risk:*')).toBe(true);
+    expect(graph.nodes.some(n => n.id === '*')).toBe(true);
+  });
 });
