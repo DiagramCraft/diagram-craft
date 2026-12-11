@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Dialog } from '@diagram-craft/app-components/Dialog';
 import type { DashboardWidget } from '@arch-register/api-types/dashboardContract';
 import { useSavedViews } from '../../hooks/useSavedViews';
+import { useWorkspaceContext } from '../../layouts/WorkspaceContext';
 import { useMdxContext } from '../markdown/MdxContext';
 import { createDefaultWidget } from './dashboardWidgets';
 import type { WidgetSurface } from '../../widgets/shared/types';
@@ -41,6 +42,7 @@ export const WidgetPickerDialog = ({
   const [activeCategory, setActiveCategory] = useState<WidgetCategory | 'all'>('all');
 
   const { projectId } = useMdxContext();
+  const { permissions } = useWorkspaceContext();
   const { data: savedViews = [] } = useSavedViews(workspaceSlug, {
     projectId,
     includeWorkspace: true
@@ -60,10 +62,12 @@ export const WidgetPickerDialog = ({
           widget =>
             widget.spec.surfaces.includes(surface) &&
             !exclude.includes(widget.type) &&
+            (widget.spec.requiredPermission == null ||
+              permissions[widget.spec.requiredPermission] === true) &&
             matchesCatalogSearch(search, widget)
         )
         .sort((a, b) => a.label.localeCompare(b.label)),
-    [surface, exclude, search]
+    [surface, exclude, search, permissions]
   );
   const countByCategory = (category: WidgetCategory) =>
     matching.filter(widget => widget.category === category).length;

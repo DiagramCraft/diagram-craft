@@ -42,7 +42,7 @@ type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
   render: () => (
-    <StoryProviders client={storyQueryClient}>
+    <StoryProviders client={storyQueryClient} permissions={{ canViewAudit: true }}>
       <DashboardStory
         widgets={[
           dashboardWidget('lifecycle-chart-large', 'entity-lifecycle-chart', {}, 0, 0, 12, 6)
