@@ -10,6 +10,7 @@ import type {
 } from '@platejs/markdown';
 import type { TElement } from 'platejs';
 import type { WidgetCategory } from './widgetCategories';
+import type { WorkspaceContextType } from '../../layouts/WorkspaceContext';
 
 export type ComponentIcon = React.ComponentType<{ size?: number }>;
 
