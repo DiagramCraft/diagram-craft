@@ -147,6 +147,7 @@ div[data-frame="true"] {
 
 /* Lifecycle breakdown pills */
 .bucketList {
+  --bucket-min-width: 148px;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -154,13 +155,26 @@ div[data-frame="true"] {
 }
 
 div[data-frame="true"] {
+  .section:has(> .bucketList) {
+    height: auto;
+  }
+
   .bucketList {
     padding: 0;
 
     @container frame (max-width: 320px) {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: repeat(auto-fit, minmax(min(var(--bucket-min-width), 100%), 1fr));
     }
+  }
+
+  .bucketCard {
+    min-width: min(var(--bucket-min-width), 100%);
+    max-width: 100%;
+  }
+
+  .bucketName {
+    overflow-wrap: anywhere;
   }
 }
 
@@ -172,7 +186,7 @@ div[data-frame="true"] {
   background: var(--cmp-bg);
   border: 1px solid var(--panel-border);
   border-radius: var(--r-md);
-  min-width: 148px;
+  min-width: var(--bucket-min-width);
   cursor: pointer;
   appearance: none;
   font: inherit;

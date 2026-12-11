@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test';
 import { test } from '../fixtures';
 import { HomePage } from '../pages/HomePage';
+import { workspaceEntitiesRoute } from '../support/routes';
 import { defaultWorkspace } from '../support/workspaces';
 
 test.describe('dashboard section', () => {
@@ -23,6 +24,71 @@ test.describe('dashboard section', () => {
 
     await page.reload();
     await homePage.expectLoaded(defaultWorkspace.name);
+  });
+
+  test('lifecycle buckets fit and remain usable in a narrow widget', async ({ page }) => {
+    const homePage = new HomePage(page, defaultWorkspace.slug);
+
+    await homePage.goto();
+    await homePage.enterEditMode();
+    await homePage.addWidgetButton().click();
+    await page.getByRole('button', { name: 'Lifecycle chart' }).click();
+
+    const experimentalName = /^Experimental \d+ \d+\.\d%$/;
+    const frame = page
+      .locator('[data-frame="true"]')
+      .filter({ has: page.getByRole('button', { name: experimentalName }) })
+      .last();
+    const buckets = frame.getByRole('button');
+    const experimental = frame.getByRole('button', { name: experimentalName });
+    await expect(experimental).toBeVisible();
+
+    // Set the content width directly so the column threshold does not depend on the dashboard grid.
+    await frame.evaluate(element => {
+      Object.assign(element.style, { boxSizing: 'content-box', inlineSize: '240px', flex: 'none' });
+    });
+    const narrowLayout = await buckets.evaluateAll(cards => {
+      const bounds = cards[0]!.parentElement!.getBoundingClientRect();
+      return {
+        rows: new Set(cards.map(card => card.getBoundingClientRect().top)).size,
+        contentFits: cards.every(card =>
+          [card, ...card.querySelectorAll('span')].every(element => {
+            const rect = element.getBoundingClientRect();
+            return rect.left >= bounds.left && rect.right <= bounds.right;
+          })
+        )
+      };
+    });
+    expect(narrowLayout).toEqual({ rows: await buckets.count(), contentFits: true });
+
+    await frame.evaluate(element => {
+      element.style.inlineSize = '302px';
+    });
+    const firstTwoTops = await buckets.evaluateAll(cards =>
+      cards.slice(0, 2).map(card => card.getBoundingClientRect().top)
+    );
+    expect(firstTwoTops[1]).toBe(firstTwoTops[0]);
+
+    await frame.evaluate(element => {
+      element.style.inlineSize = '240px';
+      element.style.blockSize = '100px';
+    });
+    await frame.scrollIntoViewIfNeeded();
+    const unassigned = frame.getByRole('button', { name: /^Unassigned\b/ });
+    await expect(unassigned).not.toBeInViewport();
+    await frame.evaluate(element => {
+      element.scrollTop = element.scrollHeight;
+    });
+    await expect(unassigned).toBeInViewport({ ratio: 1 });
+    await unassigned.press('Enter');
+    await expect(page).toHaveURL(url => {
+      const filters = JSON.stringify([{ fieldId: '_lifecycle', op: 'empty', value: '' }]);
+      return (
+        url.pathname === workspaceEntitiesRoute(defaultWorkspace.slug) &&
+        url.searchParams.get('filters') === JSON.stringify(filters)
+      );
+    });
+    await expect(page.getByRole('heading', { name: 'Filtered entities' })).toBeVisible();
   });
 
   test('admin can add and retitle widgets on a workspace dashboard', async ({ page }) => {

@@ -9,7 +9,7 @@ const query = vi.hoisted(() => ({
 
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => vi.fn() }));
 vi.mock('../../../layouts/WorkspaceContext', () => ({
-  useWorkspaceContext: () => ({ workspaceSlug: 'ws' })
+  useWorkspaceContext: () => ({ workspaceSlug: 'ws', permissions: { canViewAudit: true } })
 }));
 vi.mock('../../../hooks/useWorkspaceAnalytics', () => ({
   useWorkspaceAnalytics: () => query.current
