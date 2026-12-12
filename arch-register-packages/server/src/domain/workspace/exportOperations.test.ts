@@ -575,3 +575,61 @@ describe('typed relation export', () => {
     expect(visible.data.relations).toHaveLength(1);
   });
 });
+
+describe('content node export', () => {
+  const node = {
+    id: 'node-1',
+    project_id: null,
+    entity_id: null,
+    parent_id: null,
+    path: '/a.bin',
+    name: 'a.bin',
+    type: 'file',
+    size_bytes: 3,
+    is_template: false,
+    is_workspace_template: false,
+    is_folder_default: false,
+    preview_svg: '<svg/>'
+  };
+  const makeContentDb = () => {
+    const db = makeDb();
+    db.project = { contentNodes: { listAllContentNodes: vi.fn(async () => [node]) } };
+    return db;
+  };
+
+  beforeEach(() => {
+    hasWorkspaceCapability.mockReturnValue(true);
+  });
+
+  it('omits file references when content is not included', async () => {
+    const storage = { read: vi.fn(async () => Buffer.from('abc')) } as any;
+    const { manifest, data, contentFiles } = await exportWorkspace(
+      makeContentDb(),
+      storage,
+      {} as any,
+      'workspace-1',
+      { include: ['content_nodes'], include_content: false }
+    );
+    expect(data.content_nodes![0]).not.toHaveProperty('content_file');
+    expect(data.content_nodes![0]).not.toHaveProperty('preview_file');
+    expect(manifest.files?.content_directory).toBeUndefined();
+    expect(contentFiles?.size).toBe(0);
+    expect(storage.read).not.toHaveBeenCalled();
+  });
+
+  it('includes content by default and omits the reference when the read fails', async () => {
+    const storage = { read: vi.fn(async () => Buffer.from('abc')) } as any;
+    const ok = await exportWorkspace(makeContentDb(), storage, {} as any, 'workspace-1', {
+      include: ['content_nodes']
+    });
+    expect(ok.data.content_nodes?.[0]?.content_file).toBe('content/files/node-1.bin');
+    expect(ok.manifest.files?.content_directory).toBe('content/');
+    expect(ok.contentFiles?.size).toBe(2);
+
+    const failing = { read: vi.fn(async () => Promise.reject(new Error('gone'))) } as any;
+    const failed = await exportWorkspace(makeContentDb(), failing, {} as any, 'workspace-1', {
+      include: ['content_nodes']
+    });
+    expect(failed.data.content_nodes![0]).not.toHaveProperty('content_file');
+  });
+});

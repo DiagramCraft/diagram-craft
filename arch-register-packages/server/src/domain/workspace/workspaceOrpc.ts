@@ -138,7 +138,7 @@ export const workspaceManagementORPCRouter = wsRouter.router({
         context.storage,
         authCtx,
         workspaceId,
-        input.body
+        { include: input.body.include, ...input.body.options }
       );
 
       // Build ZIP archive
@@ -189,7 +189,7 @@ export const workspaceManagementORPCRouter = wsRouter.router({
         checksums['content-nodes.json'] = calculateChecksum(content);
 
         // Add actual content files from storage
-        if (input.body.options?.include_content && contentFiles) {
+        if (contentFiles && contentFiles.size > 0) {
           zipBuilder.addDirectory('content');
           zipBuilder.addDirectory('content/diagrams');
           zipBuilder.addDirectory('content/markdowns');
