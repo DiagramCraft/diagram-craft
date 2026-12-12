@@ -3,11 +3,15 @@ import { Dialog } from '@diagram-craft/app-components/Dialog';
 import { TextInput } from '@diagram-craft/app-components/TextInput';
 import { Select } from '@diagram-craft/app-components/Select';
 import { Banner } from '../../../components/Banner';
+import { Pagination } from '../../../components/Pagination';
 import { useEntities } from '../../../hooks/useEntities';
 import { useAddProjectEntity } from '../../../hooks/useProjects';
 import { useAutoFocus } from '../../../hooks/useAutoFocus';
 import { getErrorMessage } from '../../../lib/http';
 import styles from './AddEntityToProjectDialog.module.css';
+
+const PAGE_SIZE_OPTIONS = [25, 50, 100, 200];
+const DEFAULT_PAGE_SIZE = 50;
 
 type Props = {
   open: boolean;
@@ -29,27 +33,40 @@ export const AddEntityToProjectDialog = ({
   const [selectedId, setSelectedId] = useState('');
   const [entityType, setEntityType] = useState('');
   const [error, setError] = useState('');
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [pageIndex, setPageIndex] = useState(0);
   const searchRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   useAutoFocus(searchRef, { enabled: open, delay: 40 });
 
-  const { data: allResults = [] } = useEntities(workspaceId, {
-    view: 'summary',
-    limit: 200
-  });
+  const {
+    data: results,
+    total = 0,
+    isLoading,
+    isError
+  } = useEntities(
+    workspaceId,
+    {
+      view: 'summary',
+      q: q.trim() || undefined,
+      limit: pageSize,
+      offset: pageIndex * pageSize
+    },
+    { enabled: open }
+  );
 
-  const filtered = allResults.filter(e => {
-    if (!q.trim()) return true;
-    const lower = q.toLowerCase();
-    return `${e._name} ${e._slug}`.toLowerCase().includes(lower);
-  });
+  const changeQuery = (value: string) => {
+    setQ(value);
+    setPageIndex(0);
+  };
 
   // Auto-select first result
   useEffect(() => {
-    if (filtered.length > 0 && (!selectedId || !filtered.find(e => e._uid === selectedId))) {
-      setSelectedId(filtered[0]!._uid);
+    if (results.length > 0 && (!selectedId || !results.find(e => e._uid === selectedId))) {
+      setSelectedId(results[0]!._uid);
     }
-    if (filtered.length === 0) setSelectedId('');
-  }, [filtered, selectedId]);
+    if (results.length === 0) setSelectedId('');
+  }, [results, selectedId]);
 
   useEffect(() => {
     if (open) {
@@ -57,6 +74,7 @@ export const AddEntityToProjectDialog = ({
       setSelectedId('');
       setEntityType('');
       setError('');
+      setPageIndex(0);
     }
   }, [open]);
 
@@ -82,20 +100,24 @@ export const AddEntityToProjectDialog = ({
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
         ev.preventDefault();
-        if (!filtered.length) return;
-        const idx = filtered.findIndex(e => e._uid === selectedId);
+        if (!results.length) return;
+        const idx = results.findIndex(e => e._uid === selectedId);
         const next =
-          ev.key === 'ArrowDown' ? Math.min(idx + 1, filtered.length - 1) : Math.max(idx - 1, 0);
-        setSelectedId(filtered[next]!._uid);
+          ev.key === 'ArrowDown' ? Math.min(idx + 1, results.length - 1) : Math.max(idx - 1, 0);
+        setSelectedId(results[next]!._uid);
       }
-      if (ev.key === 'Enter' && selectedId) {
+      // Only submit from the search box or the results, so that Enter keeps its normal
+      // meaning on the paging controls and other buttons
+      const target = ev.target as Node;
+      const isSubmitTarget = target === searchRef.current || listRef.current?.contains(target);
+      if (ev.key === 'Enter' && selectedId && isSubmitTarget) {
         ev.preventDefault();
         void handleSubmit();
       }
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [open, filtered, selectedId, handleSubmit]);
+  }, [open, results, selectedId, handleSubmit]);
 
   return (
     <Dialog
@@ -124,8 +146,8 @@ export const AddEntityToProjectDialog = ({
             variant="search"
             value={q}
             placeholder="Type to search entities…"
-            onChange={v => setQ(v ?? '')}
-            onClear={() => setQ('')}
+            onChange={v => changeQuery(v ?? '')}
+            onClear={() => changeQuery('')}
             autoComplete="off"
             style={{ width: '100%' }}
           />
@@ -134,13 +156,19 @@ export const AddEntityToProjectDialog = ({
         {/* ENTITY listbox */}
         <div className={styles.aedSection}>
           <div className={styles.aedLabel}>Entity</div>
-          <div className={styles.aedList}>
-            {filtered.length === 0 ? (
+          <div key={pageIndex} ref={listRef} className={styles.aedList}>
+            {results.length === 0 ? (
               <div className={styles.aedListEmpty}>
-                {q ? 'No entities match that search.' : 'No entities found.'}
+                {isLoading
+                  ? 'Searching…'
+                  : isError
+                    ? 'Unable to search entities.'
+                    : q
+                      ? 'No entities match that search.'
+                      : 'No entities found.'}
               </div>
             ) : (
-              filtered.map(e => (
+              results.map(e => (
                 <button
                   key={e._uid}
                   type="button"
@@ -153,6 +181,20 @@ export const AddEntityToProjectDialog = ({
               ))
             )}
           </div>
+          {total > PAGE_SIZE_OPTIONS[0]! && (
+            <Pagination
+              pageSize={pageSize}
+              pageSizeOptions={PAGE_SIZE_OPTIONS}
+              onPageSizeChange={size => {
+                setPageSize(size);
+                setPageIndex(0);
+              }}
+              canGoPrev={pageIndex > 0}
+              canGoNext={(pageIndex + 1) * pageSize < total}
+              onPrev={() => setPageIndex(i => i - 1)}
+              onNext={() => setPageIndex(i => i + 1)}
+            />
+          )}
         </div>
 
         {/* ROLE */}
