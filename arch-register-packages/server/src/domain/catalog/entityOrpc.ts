@@ -149,7 +149,14 @@ const entityHandlers = {
 
   batchRelations: entityRouter.entities.batchRelations.handler(async ({ input, context }) => {
     const { workspace, authCtx } = context;
-    return await getBatchEntityRelations(context.db, workspace, input.body.ids, authCtx);
+    const { ids, asOf, includePlannedChanges, projectId } = input.body;
+    return await getBatchEntityRelations(
+      context.db,
+      workspace,
+      ids,
+      authCtx,
+      asOf ? { asOf: new Date(asOf), includePlannedChanges, projectId } : undefined
+    );
   }),
 
   dependents: entityRouter.entities.dependents.handler(async ({ input, context }) => {

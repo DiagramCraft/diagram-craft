@@ -7,6 +7,12 @@ import { invalidateNotificationQueries } from './notifications';
 import { orpcClient } from '../lib/orpcClient';
 import { toEntityListQuery, type EntityListOptions } from '../hooks/entityListQuery';
 
+export type RelationsSnapshotOptions = {
+  asOf?: string;
+  includePlannedChanges?: boolean;
+  projectId?: string;
+};
+
 export const entityKeys = {
   all: ['entities'] as const,
   lists: () => [...entityKeys.all, 'list'] as const,
@@ -31,8 +37,10 @@ export const entityKeys = {
     [...entityKeys.workspaceRelations(workspaceId), entityId] as const,
   workspaceBatchRelations: (workspaceId: string) =>
     [...entityKeys.all, 'batch-relations', workspaceId] as const,
-  batchRelations: (workspaceId: string, ids: string[]) =>
-    [...entityKeys.workspaceBatchRelations(workspaceId), ids] as const,
+  batchRelations: (workspaceId: string, ids: string[], snapshot?: RelationsSnapshotOptions) =>
+    snapshot?.asOf
+      ? ([...entityKeys.workspaceBatchRelations(workspaceId), ids, snapshot] as const)
+      : ([...entityKeys.workspaceBatchRelations(workspaceId), ids] as const),
   workspaceTypedRelations: (workspaceId: string) =>
     [...entityKeys.all, 'typed-relations', workspaceId] as const,
   typedRelations: (workspaceId: string, entityId: string) =>
@@ -224,14 +232,18 @@ export const entityTreeQuery = (
     enabled: enabled && !!workspaceId
   });
 
-export const entityBatchRelationsQuery = (workspaceId: string, ids: string[]) =>
+export const entityBatchRelationsQuery = (
+  workspaceId: string,
+  ids: string[],
+  snapshot?: RelationsSnapshotOptions
+) =>
   queryOptions({
-    queryKey: entityKeys.batchRelations(workspaceId, ids),
+    queryKey: entityKeys.batchRelations(workspaceId, ids, snapshot),
     queryFn: ({ signal }) =>
       orpcClient.entities.batchRelations(
         {
           params: { workspace: workspaceId },
-          body: { ids }
+          body: { ids, ...(snapshot?.asOf ? snapshot : {}) }
         },
         { signal }
       ),

@@ -16,6 +16,14 @@ import {
 import { EntityDependents, EntityRelations } from '@arch-register/api-types/entityContract';
 
 import { listAllCatalogEntities } from './entityLoader';
+import { reconstructEntitiesAsOf } from './entitySnapshotReconstruction';
+import { reconstructRelationsAsOf } from './relationSnapshotReconstruction';
+import {
+  availableRelationSchemaCatalog,
+  availableSchemaCatalog,
+  resolveEntitySchemaCatalogAt,
+  resolveRelationSchemaCatalogAt
+} from './schemaHistory';
 
 const checker = new PermissionChecker();
 
@@ -57,19 +65,76 @@ export const getEntityRelations = async (
   }
 };
 
+export type RelationsSnapshot = {
+  asOf: Date;
+  includePlannedChanges?: boolean;
+  projectId?: string;
+};
+
+const loadLiveRelationsData = async (db: DatabaseAdapter, workspace: string, ids: string[]) => {
+  const [schemas, entitiesRaw, typedRelationsRaw, relationSchemas] = await Promise.all([
+    db.catalog.listSchemas(workspace),
+    listAllCatalogEntities(db, workspace),
+    db.relation.listRelationsForEntities(workspace, ids),
+    db.relation.listRelationSchemas(workspace)
+  ]);
+  return { schemas, entitiesRaw, typedRelationsRaw, relationSchemas };
+};
+
+// Same shape as the live data, but reconstructed as of the snapshot date
+const loadSnapshotRelationsData = async (
+  db: DatabaseAdapter,
+  workspace: string,
+  ids: string[],
+  authCtx: AuthorizationContext | null,
+  { asOf, includePlannedChanges = true, projectId }: RelationsSnapshot
+) => {
+  const [currentSchemas, currentRelationSchemas, entities, relations, projectLinks] =
+    await Promise.all([
+      db.catalog.listSchemas(workspace),
+      db.relation.listRelationSchemas(workspace),
+      reconstructEntitiesAsOf(db, workspace, asOf, authCtx, undefined, includePlannedChanges),
+      reconstructRelationsAsOf(db, workspace, asOf, authCtx, undefined, includePlannedChanges),
+      projectId
+        ? db.project.projectEntities.listProjectEntityLinks(workspace, projectId)
+        : Promise.resolve([])
+    ]);
+  const [schemaCatalog, relationSchemaCatalog] = await Promise.all([
+    resolveEntitySchemaCatalogAt(db, workspace, currentSchemas, asOf),
+    resolveRelationSchemaCatalogAt(db, workspace, currentRelationSchemas, asOf)
+  ]);
+  const linkedIds = new Set(
+    projectLinks.filter(link => link.created_at <= asOf).map(link => link.entity_id)
+  );
+  const availableRelationSchemas = availableRelationSchemaCatalog(relationSchemaCatalog);
+  const idSet = new Set(ids);
+  const visibleRelations = relations.filter(row => availableRelationSchemas.has(row.schema_id));
+
+  return {
+    schemas: [...availableSchemaCatalog(schemaCatalog).values()],
+    entitiesRaw: entities.filter(
+      entity =>
+        entity.project_id == null || entity.project_id === projectId || linkedIds.has(entity.id)
+    ),
+    typedRelationsRaw: {
+      outgoing: visibleRelations.filter(row => idSet.has(row.in_entity_id)),
+      incoming: visibleRelations.filter(row => idSet.has(row.out_entity_id))
+    },
+    relationSchemas: [...availableRelationSchemas.values()]
+  };
+};
+
 export const getBatchEntityRelations = async (
   db: DatabaseAdapter,
   workspace: string,
   ids: string[],
-  authCtx: AuthorizationContext | null
+  authCtx: AuthorizationContext | null,
+  snapshot?: RelationsSnapshot
 ): Promise<Record<string, EntityRelations>> => {
   try {
-    const [schemas, entitiesRaw, typedRelationsRaw, relationSchemas] = await Promise.all([
-      db.catalog.listSchemas(workspace),
-      listAllCatalogEntities(db, workspace),
-      db.relation.listRelationsForEntities(workspace, ids),
-      db.relation.listRelationSchemas(workspace)
-    ]);
+    const { schemas, entitiesRaw, typedRelationsRaw, relationSchemas } = snapshot
+      ? await loadSnapshotRelationsData(db, workspace, ids, authCtx, snapshot)
+      : await loadLiveRelationsData(db, workspace, ids);
     const entities = authCtx
       ? entitiesRaw.filter(row => checker.hasEntityPermission(authCtx, row, 'view_entity'))
       : entitiesRaw;

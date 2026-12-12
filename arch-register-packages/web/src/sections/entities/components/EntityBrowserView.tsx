@@ -188,6 +188,9 @@ export const EntityBrowserView = ({
           isLoading={isLoading}
           hideToolbar={hideToolbar}
           allowActions={mode.kind === 'interactive'}
+          projectId={projectId}
+          asOf={asOf}
+          includePlannedChanges={includePlannedChanges}
         />
       );
     case 'compare-dates':
