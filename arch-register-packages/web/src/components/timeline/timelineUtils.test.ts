@@ -6,6 +6,8 @@ import {
   groupByDate,
   parseTimelineDate,
   stringDateToTimelinePx,
+  timelineDateToPos,
+  timelinePosToDate,
   type TimelineColumnWidths
 } from './timelineUtils';
 
@@ -118,6 +120,32 @@ describe('timelineUtils', () => {
     expect(stringDateToTimelinePx('not-a-date', range)).toBeNull();
     expect(getTodayTimelinePx(new Date(NaN), range)).toBeNull();
     expect(getTodayTimelinePx(range.rangeStart, { ...range, totalWidth: 0 })).toBeNull();
+  });
+
+  it('preserves every date when converting to a track position and back', () => {
+    // Two years, so both DST transitions are covered in zones that have them
+    const startMs = new Date(2025, 0, 1, 15, 37, 12, 345).getTime();
+    const rangeMs = new Date(2028, 0, 1).getTime() - startMs;
+
+    for (let day = 2; day <= 731; day++) {
+      const date = new Date(2025, 0, day);
+      const value = [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+        .map(part => String(part).padStart(2, '0'))
+        .join('-');
+
+      const pos = timelineDateToPos(value, startMs, rangeMs);
+      expect(timelinePosToDate(pos, startMs, rangeMs)).toBe(value);
+    }
+  });
+
+  it('maps any time within a local day to that day', () => {
+    const startMs = new Date(2026, 8, 1).getTime();
+    const rangeMs = new Date(2026, 9, 1).getTime() - startMs;
+    const posOf = (date: Date) => ((date.getTime() - startMs) / rangeMs) * 100;
+
+    for (const time of [new Date(2026, 8, 10, 0, 1), new Date(2026, 8, 10, 23, 59)]) {
+      expect(timelinePosToDate(posOf(time), startMs, rangeMs)).toBe('2026-09-10');
+    }
   });
 
   it('formats timeline dates consistently', () => {

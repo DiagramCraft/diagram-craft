@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import { toLocalDate } from '../../sections/baselines/baselineEffectiveDate';
 
 export type TimelineZoom = 'month' | 'quarter' | 'year';
 
@@ -44,6 +45,18 @@ export const formatTimelineDate = (
   if (!date) return '—';
   return date.toLocaleDateString(locale, options);
 };
+
+/** Track position in percent of local midnight on `value`, clamped to the track. */
+export const timelineDateToPos = (value: string, startMs: number, rangeMs: number) => {
+  const date = parseTimelineDate(value);
+  if (!date || rangeMs <= 0) return 0;
+  return Math.max(0, Math.min(100, ((date.getTime() - startMs) / rangeMs) * 100));
+};
+
+/** Local calendar date at a track position, as yyyy-mm-dd. */
+export const timelinePosToDate = (pct: number, startMs: number, rangeMs: number) =>
+  // Rounded as `Date` truncates, so float error just short of midnight would lose a day
+  toLocalDate(new Date(Math.round(startMs + (pct / 100) * rangeMs)));
 
 /** Splits items by their date-only (`YYYY-MM-DD`) string, earliest date first. */
 export const groupByDate = <T extends { date: string }>(items: T[]) => {
