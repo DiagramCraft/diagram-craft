@@ -369,6 +369,125 @@ describe('workspace export/import guards', () => {
     });
   });
 
+  describe('importing a subset of a previewed archive', () => {
+    const manifest = (export_options: ExportDataType[]) => ({
+      version: '1.0',
+      format: 'zip-multi-file' as const,
+      exported_at: '2026-01-01T00:00:00.000Z',
+      exported_by: 'User',
+      source_workspace: { id: 'source', name: 'Source', url_slug: 'source' },
+      export_options,
+      files: {},
+      statistics: {
+        entity_count: 0,
+        project_count: 0,
+        schema_count: 0,
+        content_node_count: 0,
+        total_content_size_bytes: 0
+      },
+      checksums: {}
+    });
+    const options = (include: ExportDataType[]) => ({
+      import_id: 'import-1',
+      include,
+      conflict_resolutions: {},
+      preserve_ids: false,
+      update_references: true
+    });
+
+    it('imports one independent section without resolving conflicts in the others', async () => {
+      const db = makeDb();
+      db.catalog.listSchemas.mockResolvedValue([
+        { id: 'schema-existing', name: 'Service', fields: [] }
+      ]);
+      const data = {
+        schemas: [
+          {
+            id: 'schema-old',
+            name: 'Service',
+            fields: [],
+            color: null,
+            icon: null,
+            default_owner: null,
+            key_prefix: null
+          }
+        ],
+        projects: [
+          {
+            id: 'project-old',
+            name: 'Imported project',
+            description: '',
+            owner: null,
+            status: 'active' as const,
+            color: null
+          }
+        ]
+      };
+
+      const preview = await parseImport(
+        db,
+        makeAuthCtx(),
+        'workspace-1',
+        manifest(['schemas', 'projects']),
+        data
+      );
+      expect(preview.valid).toBe(true);
+      expect(preview.conflicts).toEqual([expect.objectContaining({ item_id: 'schema-old' })]);
+
+      const result = await executeImport(
+        db,
+        undefined,
+        makeAuthCtx(),
+        'workspace-1',
+        options(['projects']),
+        data
+      );
+
+      expect(result.errors).toEqual([]);
+      expect(result.success).toBe(true);
+      expect(Object.keys(result.imported)).toEqual(['projects']);
+      expect(db.project.projects.createProject).toHaveBeenCalledOnce();
+      expect(db.catalog.createSchema).not.toHaveBeenCalled();
+      expect(db.catalog.updateSchema).not.toHaveBeenCalled();
+    });
+
+    it('rejects a selection that omits a required section before writing', async () => {
+      const db = makeDb();
+      db.transaction = vi.fn();
+      db.relation = {
+        listRelations: vi.fn(async () => ({ items: [] })),
+        listRelationSchemas: vi.fn(async () => [
+          { id: 'depends-on', name: 'Depends on', fields: [] }
+        ])
+      };
+      const entity = (id: string) => ({ id, name: id, slug: id, schema_id: 'schema', data: {} });
+
+      const result = await executeImport(
+        db,
+        undefined,
+        makeAuthCtx(),
+        'workspace-1',
+        options(['relations']),
+        {
+          entities: [entity('entity-in'), entity('entity-out')] as any,
+          relations: [
+            {
+              id: 'relation-old',
+              schema_id: 'depends-on',
+              in_entity_id: 'entity-in',
+              out_entity_id: 'entity-out',
+              data: {}
+            }
+          ] as any
+        }
+      );
+
+      expect(result.success).toBe(false);
+      expect(result.failure?.stage).toBe('planning');
+      expect(db.transaction).not.toHaveBeenCalled();
+    });
+  });
+
   it('requires ws.settings for content node import parsing', async () => {
     hasWorkspaceCapability.mockImplementation((_ctx, capability) => capability !== 'ws.settings');
 
