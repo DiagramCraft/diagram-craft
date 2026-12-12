@@ -1637,7 +1637,8 @@
           preserve destination custom drawer profiles, report stale drawer references as non-fatal diagnostics, reject
           restricted values the importing caller cannot edit, redact restricted values from conflict previews, and
           report missing
-          relation dependencies.
+          relation dependencies. Merging a conflicting file or page keeps the destination's content, document
+          metadata, and revisions.
 
         - @id:ar.import-export.workspace-applications Workspace exports and imports can include applications with
           their ordered dashboards (widgets, sidebar, icon) and access policies, plus workspace home dashboards.

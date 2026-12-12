@@ -32,6 +32,12 @@ export const resolveMappedIdOrNull = (
   id: string | null | undefined
 ): string | null => (id == null ? null : (mapping.get(id) ?? null));
 
+/** Whether the import writes this content node; skip and merge keep the destination untouched. */
+export const writesContentNode = (
+  resolutions: Record<string, { action: string }>,
+  nodeId: string
+): boolean => !['skip', 'merge'].includes(resolutions[nodeId]?.action ?? '');
+
 export const resolveStorageScope = (workspace: string, node: StorageScopeNode): string =>
   node.project_id ?? node.entity_id ?? workspace;
 

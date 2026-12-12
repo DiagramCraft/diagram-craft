@@ -20,7 +20,7 @@ import type {
 } from './exportTypes';
 
 import { parseImport } from './importParseOperations';
-import { resolveMappedId, resolveStorageScope } from './workspaceRemapping';
+import { resolveMappedId, resolveStorageScope, writesContentNode } from './workspaceRemapping';
 
 type ImportResolution = { action: string; new_name?: string };
 
@@ -234,7 +234,8 @@ export const buildImportPlan = async (
     if (
       !options.include.includes('content_nodes') ||
       !node.content_file ||
-      !mapping.content_nodes.has(node.id)
+      !mapping.content_nodes.has(node.id) ||
+      !writesContentNode(options.conflict_resolutions, node.id)
     )
       continue;
     if (!contentFiles?.has(node.content_file)) {
