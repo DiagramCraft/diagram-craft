@@ -15,8 +15,22 @@ import {
   refreshDiagramFileCaches
 } from './content';
 import { auditKeys } from './audit';
-import { invalidateChangeCaseQueries } from './changeCases';
+import {
+  changeCaseQuery,
+  changeCasesByEntityQuery,
+  changeCasesByProjectQuery,
+  changeCasesByRelationQuery,
+  invalidateChangeCaseQueries
+} from './changeCases';
 import { entityTimelineBatchQuery } from './entityTimeline';
+import { invalidateMilestoneQueries, milestonesQuery } from './milestones';
+import type { ChangeCase } from '@arch-register/api-types/changeCaseContract';
+import type { Milestone } from '@arch-register/api-types/milestoneContract';
+import { buildTimelineMarkers } from '../sections/projects/entities/changeCaseTimelineMarkers';
+import {
+  flattenChangeCaseMembers,
+  toMilestonesById
+} from '../sections/entities/components/snapshotDisplay';
 import {
   entityVersionKeys,
   invalidateEntityVersionBatchQueries,
@@ -26,6 +40,7 @@ import { dashboardKeys } from './dashboard';
 import { definitionImportKeys, invalidateDefinitionImportQueries } from './definitionImports';
 import {
   entityKeys,
+  entityTimelineMarkersQuery,
   hydratedEntitiesBySchemaQuery,
   invalidateDeletedEntity,
   invalidateEntityQueries
@@ -368,6 +383,79 @@ describe('timeline refresh after edits', () => {
     expect(keys.filter(k => k[0] === 'entityTimeline')).toHaveLength(1);
     expect(keys.filter(k => k[0] === 'audit' && k[1] === 'log')).toHaveLength(1);
     expect(keys.filter(k => k[0] === 'audit' && k[1] === 'stats')).toHaveLength(1);
+  });
+});
+
+describe('milestone reschedule cache refresh', () => {
+  const dateQueryKeys = (workspaceId: string) => [
+    milestonesQuery(workspaceId).queryKey,
+    milestonesQuery(workspaceId, 'project-1').queryKey,
+    changeCasesByProjectQuery(workspaceId, 'project-1').queryKey,
+    changeCasesByEntityQuery(workspaceId, 'entity-1').queryKey,
+    changeCasesByRelationQuery(workspaceId, 'relation-1').queryKey,
+    changeCaseQuery(workspaceId, 'project-1', 'case-1').queryKey,
+    entityTimelineBatchQuery(workspaceId, ['entity-1']).queryKey,
+    entityTimelineMarkersQuery(workspaceId).queryKey
+  ];
+
+  it('invalidates every query carrying milestone dates, only in the mutated workspace', async () => {
+    const queryClient = createQueryClient();
+    for (const key of [...dateQueryKeys('ws-1'), ...dateQueryKeys('ws-2')]) {
+      queryClient.setQueryData<unknown>(key, []);
+    }
+
+    await invalidateMilestoneQueries(queryClient, 'ws-1', 'milestone-1');
+
+    const isInvalidated = (key: readonly unknown[]) =>
+      queryClient.getQueryState(key)?.isInvalidated;
+    expect(dateQueryKeys('ws-1').map(isInvalidated)).not.toContain(false);
+    expect(dateQueryKeys('ws-2').map(isInvalidated)).not.toContain(true);
+    queryClient.clear();
+  });
+
+  it('plots the new date when project entities remounts after a reschedule', async () => {
+    const queryClient = createQueryClient();
+    const milestones = milestonesQuery('ws-1', 'project-1');
+    const changeCases = changeCasesByProjectQuery('ws-1', 'project-1');
+    const milestoneOn = (date: string) => [{ id: 'milestone-1', target_date: date } as Milestone];
+    const changeCaseOn = (date: string) => [
+      {
+        status: 'planned',
+        milestone_id: 'milestone-1',
+        target_date: date,
+        members: [{ kind: 'entity' }]
+      } as ChangeCase
+    ];
+    queryClient.setQueryData(milestones.queryKey, milestoneOn('2026-05-01'));
+    queryClient.setQueryData(changeCases.queryKey, changeCaseOn('2026-05-01'));
+
+    await invalidateMilestoneQueries(queryClient, 'ws-1', 'milestone-1');
+
+    const milestoneObserver = new QueryObserver(queryClient, {
+      ...milestones,
+      queryFn: async () => milestoneOn('2026-06-01')
+    });
+    const changeCaseObserver = new QueryObserver(queryClient, {
+      ...changeCases,
+      queryFn: async () => changeCaseOn('2026-06-01')
+    });
+    const unsubscribers = [
+      milestoneObserver.subscribe(() => {}),
+      changeCaseObserver.subscribe(() => {})
+    ];
+    try {
+      await vi.waitFor(() =>
+        expect(
+          buildTimelineMarkers(
+            flattenChangeCaseMembers(changeCaseObserver.getCurrentResult().data ?? []),
+            toMilestonesById(milestoneObserver.getCurrentResult().data ?? [])
+          )
+        ).toEqual([{ date: '2026-06-01', type: 'future_update', count: 1 }])
+      );
+    } finally {
+      for (const unsubscribe of unsubscribers) unsubscribe();
+      queryClient.clear();
+    }
   });
 });
 

@@ -149,7 +149,8 @@ export const entityTimelineMarkersQuery = (workspaceId: string, enabled = true) 
     queryKey: entityKeys.timelineMarkers(workspaceId),
     queryFn: ({ signal }) =>
       orpcClient.entities.timelineMarkers({ params: { workspace: workspaceId } }, { signal }),
-    enabled: enabled && !!workspaceId
+    enabled: enabled && !!workspaceId,
+    refetchOnMount: true
   });
 
 export const entityCountQuery = (

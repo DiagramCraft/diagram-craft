@@ -22,7 +22,8 @@ export const changeCasesByProjectQuery = (workspaceId: string, projectId: string
     queryKey: changeCaseKeys.byProject(workspaceId, projectId),
     queryFn: () =>
       orpcClient.changeCases.listByProject({ params: { workspace: workspaceId, id: projectId } }),
-    enabled: enabled && !!workspaceId && !!projectId
+    enabled: enabled && !!workspaceId && !!projectId,
+    refetchOnMount: true
   });
 
 export const changeCasesByEntityQuery = (workspaceId: string, entityId: string, enabled = true) =>
@@ -30,7 +31,8 @@ export const changeCasesByEntityQuery = (workspaceId: string, entityId: string, 
     queryKey: changeCaseKeys.byEntity(workspaceId, entityId),
     queryFn: () =>
       orpcClient.changeCases.listByEntity({ params: { workspace: workspaceId, id: entityId } }),
-    enabled: enabled && !!workspaceId && !!entityId
+    enabled: enabled && !!workspaceId && !!entityId,
+    refetchOnMount: true
   });
 
 export const changeCasesByRelationQuery = (
@@ -42,7 +44,8 @@ export const changeCasesByRelationQuery = (
     queryKey: changeCaseKeys.byRelation(workspaceId, relationId),
     queryFn: () =>
       orpcClient.changeCases.listByRelation({ params: { workspace: workspaceId, id: relationId } }),
-    enabled: enabled && !!workspaceId && !!relationId
+    enabled: enabled && !!workspaceId && !!relationId,
+    refetchOnMount: true
   });
 
 export const changeCaseQuery = (
@@ -57,7 +60,8 @@ export const changeCaseQuery = (
       orpcClient.changeCases.get({
         params: { workspace: workspaceId, id: projectId, caseId }
       }),
-    enabled: enabled && !!workspaceId && !!projectId && !!caseId
+    enabled: enabled && !!workspaceId && !!projectId && !!caseId,
+    refetchOnMount: true
   });
 
 export const changeCaseApplyConflictsQuery = (
@@ -74,6 +78,18 @@ export const changeCaseApplyConflictsQuery = (
       }),
     enabled: enabled && !!workspaceId && !!projectId && !!caseId
   });
+
+// For changes made outside a case, e.g. to a milestone, that move the dates of any number of cases
+export const invalidateChangeCaseDateQueries = async (
+  queryClient: QueryClient,
+  workspaceId: string
+) => {
+  await Promise.all(
+    ['by-project', 'by-entity', 'by-relation', 'detail'].map(family =>
+      queryClient.invalidateQueries({ queryKey: [...changeCaseKeys.all, family, workspaceId] })
+    )
+  );
+};
 
 export const invalidateChangeCaseQueries = async (
   queryClient: QueryClient,
