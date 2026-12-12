@@ -10,7 +10,18 @@ import { useWorkspaceContext } from '../../../layouts/WorkspaceContext';
 import { SettingsBlock, SettingsBlockField } from '../SettingsBlock';
 import styles from './ExportImportSubSection.module.css';
 import { downloadBlob } from '../../../lib/browserDownload';
+import { ApiError } from '../../../lib/http';
 import { DefinitionImportSubSection } from './DefinitionImportSubSection';
+
+// The upload size limit is applied before oRPC handles the request, so the server's message for
+// it is only available in the response body
+const getImportParseErrorMessage = (error: Error) => {
+  if (error instanceof ApiError && error.status === 413) {
+    const body = error.data as { body?: { message?: string } } | undefined;
+    return body?.body?.message ?? error.message;
+  }
+  return error.message;
+};
 
 type ImportConflict = {
   type:
@@ -165,15 +176,6 @@ export const ExportImportSubSection = () => {
         return;
       }
 
-      const maxSize = 500 * 1024 * 1024;
-      if (file.size > maxSize) {
-        setImportError(
-          `File size exceeds maximum allowed size of 500MB (${(file.size / 1024 / 1024).toFixed(2)}MB)`
-        );
-        setImportFile(null);
-        return;
-      }
-
       setImportFile(file);
       setImportError(null);
       setImportSummary(null);
@@ -220,7 +222,7 @@ export const ExportImportSubSection = () => {
       console.error('Import parse failed:', error);
       setImportError(
         error instanceof Error
-          ? error.message
+          ? getImportParseErrorMessage(error)
           : 'Failed to parse import file. Please ensure the file is a valid workspace export.'
       );
       setImportStatus('error');

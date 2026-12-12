@@ -10,17 +10,12 @@ import {
   parseExportPackage,
   type ParsedExportPackage
 } from '../domain/workspace/exportSchemas';
-
-export class ImportArchiveValidationError extends Error {
-  constructor(
-    readonly filename: string,
-    cause: unknown
-  ) {
-    const detail = cause instanceof Error ? cause.message : 'invalid JSON structure';
-    super(`Invalid import archive file "${filename}": ${detail}`, { cause });
-    this.name = 'ImportArchiveValidationError';
-  }
-}
+import { IMPORT_LIMITS } from '../domain/workspace/importLimits';
+import {
+  ImportArchiveValidationError,
+  openBoundedArchive,
+  type ArchiveLimits
+} from './zipArchiveReader';
 
 export class ZipBuilder {
   private archive: Archiver;
@@ -206,7 +201,10 @@ export class ZipExtractor {
   /**
    * Parse a ZIP buffer and extract JSON files and content files
    */
-  static async parseImportZip(zipBuffer: Buffer): Promise<{
+  static async parseImportZip(
+    zipBuffer: Buffer,
+    limits: ArchiveLimits = IMPORT_LIMITS
+  ): Promise<{
     manifest: ExportManifest;
     config?: ParsedExportPackage['config'];
     schemas?: ParsedExportPackage['schemas'];
@@ -220,10 +218,11 @@ export class ZipExtractor {
     contentFiles?: Map<string, Buffer>;
     jsonFiles: Map<string, string>;
   }> {
-    const directory = await unzipper.Open.buffer(zipBuffer);
+    const archive = await openBoundedArchive(zipBuffer, limits);
 
     // Extract JSON metadata files
-    const files = await ZipExtractor.extractFiles(zipBuffer, [
+    const files = new Map<string, string>();
+    for (const filename of [
       'manifest.json',
       'config.json',
       'schemas.json',
@@ -234,7 +233,10 @@ export class ZipExtractor {
       'content-nodes.json',
       'documents.json',
       'applications.json'
-    ]);
+    ]) {
+      const file = archive.files.find(f => f.path === filename);
+      if (file) files.set(filename, (await archive.read(file)).toString('utf-8'));
+    }
 
     const manifestStr = files.get('manifest.json');
     if (!manifestStr) {
@@ -299,10 +301,9 @@ export class ZipExtractor {
 
     // Extract content files from content/ directory
     const contentFiles = new Map<string, Buffer>();
-    for (const file of directory.files) {
+    for (const file of archive.files) {
       if (file.path.startsWith('content/') && file.type !== 'Directory') {
-        const buffer = await file.buffer();
-        contentFiles.set(file.path, buffer);
+        contentFiles.set(file.path, await archive.read(file));
       }
     }
 
