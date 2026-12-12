@@ -13,6 +13,7 @@ import {
 } from '@arch-register/api-types/assessmentFilter';
 import type { AssessmentDbResult } from '../project/db/projectDatabase';
 
+import { parseAsOf } from './asOf';
 import {
   toApiEntity,
   toApiEntitySummary,
@@ -318,13 +319,13 @@ const compileEntityQueries = async (
   httpAssert.present(query, { status: 400, message: 'EntityQuery is required' });
 
   const historicalSchemas = query.asOf
-    ? await resolveEntitySchemaCatalogAt(db, workspace, schemas, new Date(query.asOf))
+    ? await resolveEntitySchemaCatalogAt(db, workspace, schemas, parseAsOf(query.asOf))
     : null;
   const schemaCatalog: SchemaCatalog = historicalSchemas
     ? availableSchemaCatalog(historicalSchemas)
     : new Map(schemas.map(schema => [schema.id, schema]));
   const historicalRelationSchemas = query.asOf
-    ? await resolveRelationSchemaCatalogAt(db, workspace, relationSchemas, new Date(query.asOf))
+    ? await resolveRelationSchemaCatalogAt(db, workspace, relationSchemas, parseAsOf(query.asOf))
     : null;
   const relationSchemaCatalog = historicalRelationSchemas
     ? availableRelationSchemaCatalog(historicalRelationSchemas)
@@ -1047,7 +1048,7 @@ export const getEntityTree = async (
 ): Promise<TreeResponse> => {
   const normalized = normalizeEntityQueryOptions(options);
   const entityQueryAsOf = normalized.entityQuery?.asOf
-    ? new Date(normalized.entityQuery.asOf)
+    ? parseAsOf(normalized.entityQuery.asOf)
     : null;
   const asOf =
     normalized.asOf ??
@@ -1353,13 +1354,13 @@ const compileRelationQueries = async (
 ) => {
   const query = options.relationQuery;
   const historicalSchemas = query.asOf
-    ? await resolveEntitySchemaCatalogAt(db, workspace, schemas, new Date(query.asOf))
+    ? await resolveEntitySchemaCatalogAt(db, workspace, schemas, parseAsOf(query.asOf))
     : null;
   const schemaCatalog: SchemaCatalog = historicalSchemas
     ? availableSchemaCatalog(historicalSchemas)
     : new Map(schemas.map(schema => [schema.id, schema]));
   const historicalRelationSchemas = query.asOf
-    ? await resolveRelationSchemaCatalogAt(db, workspace, relationSchemas, new Date(query.asOf))
+    ? await resolveRelationSchemaCatalogAt(db, workspace, relationSchemas, parseAsOf(query.asOf))
     : null;
   const relationSchemaCatalog = historicalRelationSchemas
     ? availableRelationSchemaCatalog(historicalRelationSchemas)

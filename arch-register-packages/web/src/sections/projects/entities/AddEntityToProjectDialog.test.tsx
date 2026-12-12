@@ -65,6 +65,9 @@ beforeEach(async () => {
     { _uid: 'b', _name: 'Beta', _slug: 'beta' }
   ];
   await render();
+
+  // The dialog focuses the search field after a delay, which would otherwise steal focus mid-test
+  await act(() => new Promise(resolve => setTimeout(resolve, 50)));
 });
 
 afterEach(async () => {

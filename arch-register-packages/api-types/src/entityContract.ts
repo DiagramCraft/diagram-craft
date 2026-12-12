@@ -324,7 +324,7 @@ export const entityListFiltersSchema = z.object({
     .string()
     .optional()
     .describe(
-      'ISO 8601 date/time — if set, return entities reconstructed as they existed/will exist at this point in time (read-only snapshot mode)'
+      'ISO 8601 date/time — if set, return entities reconstructed as they existed/will exist at this point in time (read-only snapshot mode). A date without a time means the end of that UTC day.'
     ),
   includePlannedChanges: booleanQuerySchema
     .optional()
@@ -365,7 +365,9 @@ const entityLandscapeDiffStateSchema = z.object({
   asOf: z
     .string()
     .refine(value => !Number.isNaN(Date.parse(value)), 'Invalid asOf date')
-    .describe('ISO 8601 timestamp for the reconstructed state'),
+    .describe(
+      'ISO 8601 date/time for the reconstructed state. A date without a time means the end of that UTC day.'
+    ),
   projectId: z
     .string()
     .optional()

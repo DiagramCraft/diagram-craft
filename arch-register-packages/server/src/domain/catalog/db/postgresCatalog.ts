@@ -1265,18 +1265,21 @@ export class PostgresCatalogDatabase extends PostgresDatabaseBase implements Cat
              UNION ALL SELECT unnest(${scope.relationIds}::uuid[])
            )
       SELECT date, type, COUNT(*)::int AS count FROM (
-        SELECT v.created_at::date::text AS date, 'saved_version' AS type
+        SELECT (v.created_at AT TIME ZONE 'UTC')::date::text AS date, 'saved_version' AS type
         FROM record_version v
         WHERE v.workspace = ${workspace} AND v.kind = 'saved_version'
           AND v.record_id IN (SELECT id FROM visible_entities)
         UNION ALL
-        SELECT COALESCE(c.effective_date, m.target_date)::text AS date,
+        SELECT COALESCE(
+                 CASE c.status WHEN 'applied' THEN (c.closed_at AT TIME ZONE 'UTC')::date END,
+                 c.effective_date,
+                 m.target_date
+               )::text AS date,
                CASE c.status WHEN 'planned' THEN 'future_update' ELSE 'applied' END AS type
         FROM entity_change_case c
         LEFT JOIN project_milestone m ON m.id = c.milestone_id AND m.workspace = c.workspace
         WHERE c.workspace = ${workspace} AND c.purpose = 'planned_change'
           AND c.status IN ('planned', 'applied')
-          AND COALESCE(c.effective_date, m.target_date) IS NOT NULL
           AND (c.project_id IS NULL OR c.project_id = ANY(${scope.projectIds}::uuid[]))
           AND EXISTS (
             SELECT 1 FROM entity_change_case_revision r
@@ -1289,7 +1292,7 @@ export class PostgresCatalogDatabase extends PostgresDatabaseBase implements Cat
               )
               AND member.record_id IN (SELECT id FROM visible_records)
           )
-      ) markers GROUP BY date, type ORDER BY date, type
+      ) markers WHERE date IS NOT NULL GROUP BY date, type ORDER BY date, type
     `;
   }
 
