@@ -337,7 +337,12 @@
   font-family: var(--font-sans);
 }
 
+.tipGroup + .tipGroup {
+  margin-top: 8px;
+}
+
 .tipDate {
+  display: block;
   font-size: 10px;
   font-family: var(--font-mono);
   color: var(--cmp-fg-disabled);
@@ -384,4 +389,33 @@
   margin-top: 7px;
   padding-top: 6px;
   border-top: 1px solid var(--cmp-border);
+}
+
+/* Date chooser for clustered markers */
+.dateList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 180px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.dateOption {
+  display: block;
+  flex-shrink: 0;
+  width: 100%;
+  padding: 6px 8px 3px;
+  border-radius: var(--r);
+  text-align: left;
+  cursor: pointer;
+}
+
+.dateOption:hover {
+  background: var(--cmp-bg-hover);
+}
+
+.dateOption:focus-visible {
+  outline: 1px solid var(--accent-9);
+  outline-offset: -1px;
 }

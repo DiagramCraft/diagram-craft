@@ -39733,7 +39733,7 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "description": "ISO 8601 date/time — if set, return entities reconstructed as they existed/will exist at this point in time (read-only snapshot mode)"
+              "description": "ISO 8601 date/time — if set, return entities reconstructed as they existed/will exist at this point in time (read-only snapshot mode). A date without a time means the end of that UTC day."
             },
             "allowEmptyValue": true,
             "allowReserved": true
@@ -44060,7 +44060,7 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "description": "ISO 8601 date/time — if set, return entities reconstructed as they existed/will exist at this point in time (read-only snapshot mode)"
+              "description": "ISO 8601 date/time — if set, return entities reconstructed as they existed/will exist at this point in time (read-only snapshot mode). A date without a time means the end of that UTC day."
             },
             "allowEmptyValue": true,
             "allowReserved": true
@@ -44168,7 +44168,7 @@
                     "properties": {
                       "asOf": {
                         "type": "string",
-                        "description": "ISO 8601 timestamp for the reconstructed state"
+                        "description": "ISO 8601 date/time for the reconstructed state. A date without a time means the end of that UTC day."
                       },
                       "projectId": {
                         "type": "string",
@@ -44255,7 +44255,7 @@
                     "properties": {
                       "asOf": {
                         "type": "string",
-                        "description": "ISO 8601 timestamp for the reconstructed state"
+                        "description": "ISO 8601 date/time for the reconstructed state. A date without a time means the end of that UTC day."
                       },
                       "projectId": {
                         "type": "string",
@@ -47861,6 +47861,17 @@
                                 "updated_at": {
                                   "type": "string",
                                   "description": "ISO 8601 last update timestamp"
+                                },
+                                "applied_at": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "description": "ISO 8601 timestamp the case was applied, otherwise null"
                                 }
                               },
                               "required": [
@@ -47874,7 +47885,8 @@
                                 "milestone_id",
                                 "commit_message",
                                 "created_at",
-                                "updated_at"
+                                "updated_at",
+                                "applied_at"
                               ]
                             },
                             "member": {
@@ -50627,7 +50639,7 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "description": "ISO 8601 date/time — if set, return entities reconstructed as they existed/will exist at this point in time (read-only snapshot mode)"
+              "description": "ISO 8601 date/time — if set, return entities reconstructed as they existed/will exist at this point in time (read-only snapshot mode). A date without a time means the end of that UTC day."
             },
             "allowEmptyValue": true,
             "allowReserved": true
@@ -59805,7 +59817,7 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "description": "ISO 8601 date/time — if set, return entities reconstructed as they existed/will exist at this point in time (read-only snapshot mode)"
+              "description": "ISO 8601 date/time — if set, return entities reconstructed as they existed/will exist at this point in time (read-only snapshot mode). A date without a time means the end of that UTC day."
             },
             "allowEmptyValue": true,
             "allowReserved": true
@@ -183289,6 +183301,17 @@
                         "type": "string",
                         "description": "ISO 8601 last update timestamp"
                       },
+                      "applied_at": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "ISO 8601 timestamp the case was applied, otherwise null"
+                      },
                       "members": {
                         "type": "array",
                         "items": {
@@ -183379,6 +183402,7 @@
                       "commit_message",
                       "created_at",
                       "updated_at",
+                      "applied_at",
                       "members"
                     ]
                   }
@@ -183638,6 +183662,17 @@
                       "type": "string",
                       "description": "ISO 8601 last update timestamp"
                     },
+                    "applied_at": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "ISO 8601 timestamp the case was applied, otherwise null"
+                    },
                     "members": {
                       "type": "array",
                       "items": {
@@ -183728,6 +183763,7 @@
                     "commit_message",
                     "created_at",
                     "updated_at",
+                    "applied_at",
                     "members"
                   ]
                 }
@@ -183869,6 +183905,17 @@
                         "type": "string",
                         "description": "ISO 8601 last update timestamp"
                       },
+                      "applied_at": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "ISO 8601 timestamp the case was applied, otherwise null"
+                      },
                       "members": {
                         "type": "array",
                         "items": {
@@ -183959,6 +184006,7 @@
                       "commit_message",
                       "created_at",
                       "updated_at",
+                      "applied_at",
                       "members"
                     ]
                   }
@@ -184101,6 +184149,17 @@
                         "type": "string",
                         "description": "ISO 8601 last update timestamp"
                       },
+                      "applied_at": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "ISO 8601 timestamp the case was applied, otherwise null"
+                      },
                       "members": {
                         "type": "array",
                         "items": {
@@ -184191,6 +184250,7 @@
                       "commit_message",
                       "created_at",
                       "updated_at",
+                      "applied_at",
                       "members"
                     ]
                   }
@@ -184340,6 +184400,17 @@
                       "type": "string",
                       "description": "ISO 8601 last update timestamp"
                     },
+                    "applied_at": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "ISO 8601 timestamp the case was applied, otherwise null"
+                    },
                     "members": {
                       "type": "array",
                       "items": {
@@ -184430,6 +184501,7 @@
                     "commit_message",
                     "created_at",
                     "updated_at",
+                    "applied_at",
                     "members"
                   ]
                 }
@@ -184626,6 +184698,17 @@
                       "type": "string",
                       "description": "ISO 8601 last update timestamp"
                     },
+                    "applied_at": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "ISO 8601 timestamp the case was applied, otherwise null"
+                    },
                     "members": {
                       "type": "array",
                       "items": {
@@ -184716,6 +184799,7 @@
                     "commit_message",
                     "created_at",
                     "updated_at",
+                    "applied_at",
                     "members"
                   ]
                 }
@@ -184952,6 +185036,17 @@
                       "type": "string",
                       "description": "ISO 8601 last update timestamp"
                     },
+                    "applied_at": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "ISO 8601 timestamp the case was applied, otherwise null"
+                    },
                     "members": {
                       "type": "array",
                       "items": {
@@ -185042,6 +185137,7 @@
                     "commit_message",
                     "created_at",
                     "updated_at",
+                    "applied_at",
                     "members"
                   ]
                 }
@@ -185218,6 +185314,17 @@
                       "type": "string",
                       "description": "ISO 8601 last update timestamp"
                     },
+                    "applied_at": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "ISO 8601 timestamp the case was applied, otherwise null"
+                    },
                     "members": {
                       "type": "array",
                       "items": {
@@ -185308,6 +185415,7 @@
                     "commit_message",
                     "created_at",
                     "updated_at",
+                    "applied_at",
                     "members"
                   ]
                 }
@@ -185465,6 +185573,17 @@
                       "type": "string",
                       "description": "ISO 8601 last update timestamp"
                     },
+                    "applied_at": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "ISO 8601 timestamp the case was applied, otherwise null"
+                    },
                     "members": {
                       "type": "array",
                       "items": {
@@ -185555,6 +185674,7 @@
                     "commit_message",
                     "created_at",
                     "updated_at",
+                    "applied_at",
                     "members"
                   ]
                 }
@@ -185733,6 +185853,17 @@
                       "type": "string",
                       "description": "ISO 8601 last update timestamp"
                     },
+                    "applied_at": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "ISO 8601 timestamp the case was applied, otherwise null"
+                    },
                     "members": {
                       "type": "array",
                       "items": {
@@ -185823,6 +185954,7 @@
                     "commit_message",
                     "created_at",
                     "updated_at",
+                    "applied_at",
                     "members"
                   ]
                 }
@@ -186080,6 +186212,17 @@
                       "type": "string",
                       "description": "ISO 8601 last update timestamp"
                     },
+                    "applied_at": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "ISO 8601 timestamp the case was applied, otherwise null"
+                    },
                     "members": {
                       "type": "array",
                       "items": {
@@ -186170,6 +186313,7 @@
                     "commit_message",
                     "created_at",
                     "updated_at",
+                    "applied_at",
                     "members"
                   ]
                 }
@@ -186441,6 +186585,17 @@
                       "type": "string",
                       "description": "ISO 8601 last update timestamp"
                     },
+                    "applied_at": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "ISO 8601 timestamp the case was applied, otherwise null"
+                    },
                     "members": {
                       "type": "array",
                       "items": {
@@ -186531,6 +186686,7 @@
                     "commit_message",
                     "created_at",
                     "updated_at",
+                    "applied_at",
                     "members"
                   ]
                 }
@@ -186679,6 +186835,17 @@
                       "type": "string",
                       "description": "ISO 8601 last update timestamp"
                     },
+                    "applied_at": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "ISO 8601 timestamp the case was applied, otherwise null"
+                    },
                     "members": {
                       "type": "array",
                       "items": {
@@ -186769,6 +186936,7 @@
                     "commit_message",
                     "created_at",
                     "updated_at",
+                    "applied_at",
                     "members"
                   ]
                 }

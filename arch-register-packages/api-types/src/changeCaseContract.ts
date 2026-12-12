@@ -49,7 +49,11 @@ export const changeCaseSummarySchema = z.object({
   milestone_id: z.string().nullable().describe('Associated milestone identifier'),
   commit_message: z.string().nullable().describe('Commit message describing the changes'),
   created_at: z.string().describe('ISO 8601 creation timestamp'),
-  updated_at: z.string().describe('ISO 8601 last update timestamp')
+  updated_at: z.string().describe('ISO 8601 last update timestamp'),
+  applied_at: z
+    .string()
+    .nullable()
+    .describe('ISO 8601 timestamp the case was applied, otherwise null')
 });
 
 export const changeCaseSchema = changeCaseSummarySchema.extend({

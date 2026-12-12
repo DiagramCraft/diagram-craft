@@ -153,6 +153,8 @@ export const toApiChangeCase = async (
     commit_message: revision?.message ?? null,
     created_at: changeCase.created_at.toISOString(),
     updated_at: changeCase.updated_at.toISOString(),
+    applied_at:
+      changeCase.status === 'applied' ? (changeCase.closed_at?.toISOString() ?? null) : null,
     members: apiMembers
   };
 };

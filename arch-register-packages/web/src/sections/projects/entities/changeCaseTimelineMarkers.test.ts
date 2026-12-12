@@ -33,6 +33,19 @@ describe('buildTimelineMarkers', () => {
     ]);
   });
 
+  it('dates applied changes by when they were applied', () => {
+    const appliedAt = '2026-06-12T15:00:00.000Z';
+    const applied = (target_date: string | null) =>
+      ({
+        changeCase: { status: 'applied', target_date, milestone_id: null, applied_at: appliedAt },
+        member: {}
+      }) as unknown as ChangeCaseMemberEntry;
+
+    expect(buildTimelineMarkers([applied('2026-06-10'), applied(null)], milestones)).toEqual([
+      { date: '2026-06-12', type: 'applied', count: 2 }
+    ]);
+  });
+
   it('skips changes with no resolvable date', () => {
     expect(buildTimelineMarkers([entry('planned', null)], milestones)).toEqual([]);
   });

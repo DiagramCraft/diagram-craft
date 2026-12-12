@@ -3,6 +3,7 @@ import {
   buildTimelineRange,
   formatTimelineDate,
   getTodayTimelinePx,
+  groupByDate,
   parseTimelineDate,
   stringDateToTimelinePx,
   timelineDateToPos,
@@ -13,6 +14,17 @@ import {
 const COLUMN_WIDTHS: TimelineColumnWidths = { month: 72, quarter: 100, year: 136 };
 
 describe('timelineUtils', () => {
+  it('groups items by date, earliest first', () => {
+    const saved = { date: '2027-01-07', type: 'saved_version', count: 1 };
+    const planned = { date: '2027-01-05', type: 'future_update', count: 2 };
+    const applied = { date: '2027-01-07', type: 'applied', count: 1 };
+
+    expect(groupByDate([saved, planned, applied])).toEqual([
+      { date: '2027-01-05', markers: [planned] },
+      { date: '2027-01-07', markers: [saved, applied] }
+    ]);
+  });
+
   it('parses both date-only and datetime strings', () => {
     const dateOnly = parseTimelineDate('2026-06-14');
     expect(dateOnly?.getFullYear()).toBe(2026);

@@ -58,6 +58,19 @@ export const timelinePosToDate = (pct: number, startMs: number, rangeMs: number)
   // Rounded as `Date` truncates, so float error just short of midnight would lose a day
   toLocalDate(new Date(Math.round(startMs + (pct / 100) * rangeMs)));
 
+/** Splits items by their date-only (`YYYY-MM-DD`) string, earliest date first. */
+export const groupByDate = <T extends { date: string }>(items: T[]) => {
+  const byDate = new Map<string, T[]>();
+  for (const item of items) {
+    const existing = byDate.get(item.date);
+    if (existing) existing.push(item);
+    else byDate.set(item.date, [item]);
+  }
+  return [...byDate]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, markers]) => ({ date, markers }));
+};
+
 const getTimelineColumnEnd = ({ date }: TimelineColumn, zoom: TimelineZoom): Date => {
   const months = { month: 1, quarter: 3, year: 12 }[zoom];
   return new Date(date.getFullYear(), date.getMonth() + months, 1);

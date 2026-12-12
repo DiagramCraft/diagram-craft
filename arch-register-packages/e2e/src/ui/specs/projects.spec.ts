@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { expect } from '@playwright/test';
+import { randomBadge } from '../../helpers/isolatedWorkspace';
 import { test } from '../fixtures';
 import { HomePage } from '../pages/HomePage';
 import { ProjectsPage } from '../pages/ProjectsPage';
@@ -247,5 +249,59 @@ test.describe('projects section', () => {
 
     await expect(page).toHaveURL(/\/projects\/DW-2\/folders\/docs\/guides$/);
     await expect(page.getByRole('heading', { name: 'docs/guides', exact: true })).toBeVisible();
+  });
+
+  test('finds and adds an entity beyond the first 200 results', async ({ page }) => {
+    const applicationApi = '/api/application/v1';
+    const post = async <T>(url: string, data: object) => {
+      const response = await page.request.post(url, { data });
+      await expect(response).toBeOK();
+      return (await response.json()) as T;
+    };
+
+    // An isolated workspace keeps the bulk data away from the seeded entity counts
+    const { url_slug: workspace } = await post<{ url_slug: string }>(
+      `${applicationApi}/workspaces`,
+      { name: `Entity paging ${randomUUID()}`, badge: randomBadge() }
+    );
+    const workspaceApi = `${applicationApi}/${workspace}`;
+    const schema = await post<{ id: string }>(`${workspaceApi}/schemas`, {
+      name: 'Paged type',
+      fields: []
+    });
+    const names = Array.from(
+      { length: 205 },
+      (_, i) => `Paged entity ${String(i + 1).padStart(3, '0')}`
+    );
+    await post(`${workspaceApi}/data/bulk`, {
+      entities: names.map((name, i) => ({
+        _schemaId: schema.id,
+        _name: name,
+        _slug: `paged-entity-${i + 1}`
+      }))
+    });
+    const project = await post<{ public_id: string }>(`${workspaceApi}/projects`, {
+      name: 'Paging project'
+    });
+
+    const projectsPage = new ProjectsPage(page, workspace);
+    await projectsPage.gotoProject(project.public_id);
+    await projectsPage.expectProjectOpened('Paging project');
+    await projectsPage.openEntitiesSection();
+    await projectsPage.addEntityButton().click();
+
+    const dialog = page.getByRole('alertdialog', { name: 'Add entity to project' });
+    const result = (name: string) => dialog.getByRole('button', { name });
+    await expect(result(names[0]!)).toBeVisible();
+    await dialog.getByRole('button', { name: 'Next', exact: true }).press('Enter');
+    await expect(result(names[50]!)).toBeVisible();
+
+    const search = dialog.getByPlaceholder('Type to search entities…');
+    await search.fill(names.at(-1)!);
+    await expect(result(names.at(-1)!)).toBeVisible();
+    await search.press('Enter');
+
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole('main').getByText(names.at(-1)!)).toBeVisible();
   });
 });

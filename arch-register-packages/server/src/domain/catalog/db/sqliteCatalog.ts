@@ -1255,13 +1255,16 @@ export class SqliteCatalogDatabase extends SqliteDatabaseBase implements Catalog
          WHERE v.workspace = ? AND v.kind = 'saved_version'
            AND v.record_id IN (SELECT id FROM visible_entities)
          UNION ALL
-         SELECT COALESCE(c.effective_date, m.target_date) AS date,
+         SELECT COALESCE(
+                  CASE c.status WHEN 'applied' THEN substr(c.closed_at, 1, 10) END,
+                  c.effective_date,
+                  m.target_date
+                ) AS date,
                 CASE c.status WHEN 'planned' THEN 'future_update' ELSE 'applied' END AS type
          FROM entity_change_case c
          LEFT JOIN project_milestone m ON m.id = c.milestone_id AND m.workspace = c.workspace
          WHERE c.workspace = ? AND c.purpose = 'planned_change'
            AND c.status IN ('planned', 'applied')
-           AND COALESCE(c.effective_date, m.target_date) IS NOT NULL
            AND (c.project_id IS NULL OR c.project_id IN (SELECT value FROM json_each(?)))
            AND EXISTS (
              SELECT 1 FROM entity_change_case_revision r
@@ -1275,6 +1278,7 @@ export class SqliteCatalogDatabase extends SqliteDatabaseBase implements Catalog
                AND member.record_id IN (SELECT id FROM visible_records)
            )
        ) markers
+       WHERE date IS NOT NULL
        GROUP BY date, type
        ORDER BY date, type`,
       [
