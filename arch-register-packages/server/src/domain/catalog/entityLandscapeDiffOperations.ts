@@ -7,6 +7,7 @@ import type {
 import type { DatabaseAdapter } from '../../db/database';
 import { requireProjectAccess, filterVisibleEntities } from '../auth/authorization';
 import { httpAssert } from '../../utils/httpAssert';
+import { parseAsOf } from './asOf';
 import { listAllCatalogEntities } from './entityLoader';
 import { reconstructEntitiesAsOf } from './entitySnapshotReconstruction';
 import { buildDiff, redactKnownDataDiff } from './entityDiff';
@@ -98,7 +99,7 @@ const resolveProjectScope = async (
   return { projectId, projectScope, candidateEntityIds, links };
 };
 
-const parseStateDate = (state: EntityLandscapeDiffState): Date => new Date(state.asOf);
+const parseStateDate = (state: EntityLandscapeDiffState): Date => parseAsOf(state.asOf);
 
 const validateStateConditions = (
   state: EntityLandscapeDiffState,
