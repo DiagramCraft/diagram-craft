@@ -52,12 +52,15 @@ const toSerializableMapping = (mapping: IdMapping): WorkspaceImportPlan['id_mapp
   })
 });
 
+const selectSections = <T extends object>(data: T, include: readonly string[]) =>
+  Object.fromEntries(Object.entries(data).filter(([section]) => include.includes(section))) as T;
+
 export const buildImportPlan = async (
   db: DatabaseAdapter,
   authCtx: WorkspaceAuthorizationContext,
   workspace: string,
   options: ImportExecuteOptions,
-  data: {
+  archiveData: {
     config?: ExportConfig;
     schemas?: ExportSchema[];
     relation_schemas?: ExportRelationSchema[];
@@ -70,6 +73,8 @@ export const buildImportPlan = async (
   },
   contentFiles?: Map<string, Buffer>
 ): Promise<{ plan: WorkspaceImportPlan; mapping: IdMapping; warnings: string[] }> => {
+  // Unselected sections must not raise conflicts or satisfy dependencies
+  const data = selectSections(archiveData, options.include);
   const mapping = createIdMapping();
   const parsed = await parseImport(
     db,
