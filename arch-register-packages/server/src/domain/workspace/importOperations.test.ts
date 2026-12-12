@@ -594,6 +594,106 @@ describe('workspace export/import guards', () => {
     expect(storage.write).toHaveBeenCalledTimes(1);
   });
 
+  const importOverExistingPage = async (action: 'merge' | 'overwrite') => {
+    const db = makeDb();
+    db.project.contentNodes.listAllContentNodes.mockResolvedValue([
+      {
+        id: 'node-existing',
+        project_id: null,
+        entity_id: null,
+        path: 'page.md',
+        size_bytes: 11
+      }
+    ]);
+    const files = new Map<string, Buffer>([['node-existing', Buffer.from('destination')]]);
+    const storage = {
+      write: vi.fn(async (_ws: string, _storageId: string, nodeId: string, content: Buffer) => {
+        files.set(nodeId, content);
+      }),
+      read: vi.fn(),
+      delete: vi.fn(),
+      deleteAll: vi.fn()
+    };
+    const incoming = Buffer.from('incoming page body');
+
+    const result = await executeImport(
+      db,
+      storage as any,
+      makeAuthCtx(),
+      'workspace-1',
+      {
+        import_id: 'import-1',
+        include: ['content_nodes', 'documents'],
+        conflict_resolutions: { 'node-source': { action } },
+        preserve_ids: false,
+        update_references: true
+      },
+      {
+        content_nodes: [
+          {
+            id: 'node-source',
+            project_id: null,
+            entity_id: null,
+            parent_id: null,
+            path: 'page.md',
+            name: 'page',
+            type: 'markdown',
+            size_bytes: incoming.length,
+            is_template: false,
+            is_workspace_template: false,
+            content_file: 'content/markdown/node-source.md'
+          }
+        ],
+        documents: {
+          types: [],
+          templates: [],
+          metadata: [{ node_id: 'node-source', document_type_id: null, values: {}, links: [] }],
+          revisions: [
+            {
+              id: 'revision-source',
+              node_id: 'node-source',
+              revision_number: 1,
+              title: 'page',
+              body: 'incoming page body',
+              created_at: '2026-01-01T00:00:00.000Z',
+              created_by: null,
+              restored_from_revision_id: null,
+              document_type_id: null,
+              metadata: {}
+            }
+          ]
+        }
+      },
+      new Map([['content/markdown/node-source.md', incoming]])
+    );
+
+    expect(result.errors).toEqual([]);
+    return { db, files, incoming };
+  };
+
+  it('keeps destination bytes and metadata together when merging a content node', async () => {
+    const { db, files } = await importOverExistingPage('merge');
+
+    expect(files.get('node-existing')?.toString()).toBe('destination');
+    expect(db.project.contentNodes.upsertContentNode).not.toHaveBeenCalled();
+    expect(db.project.contentNodes.updateWorkspaceContentNodeDerivedData).not.toHaveBeenCalled();
+    expect(db.document.upsertDocumentMetadata).not.toHaveBeenCalled();
+    expect(db.document.replaceDocumentLinks).not.toHaveBeenCalled();
+    expect(db.project.markdownRevisions.createMarkdownRevision).not.toHaveBeenCalled();
+  });
+
+  it('writes incoming bytes and metadata together when overwriting a content node', async () => {
+    const { db, files, incoming } = await importOverExistingPage('overwrite');
+
+    expect(files.get('node-existing')).toEqual(incoming);
+    expect(db.project.contentNodes.upsertContentNode).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'node-existing', size_bytes: incoming.length })
+    );
+    expect(db.document.upsertDocumentMetadata).toHaveBeenCalledWith(
+      expect.objectContaining({ node_id: 'node-existing' })
+    );
+  });
+
   it.each([
     [
       { status: 'complete', pinned: true, start_date: '2026-01-01', target_date: '2026-06-30' },

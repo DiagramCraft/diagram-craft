@@ -78,7 +78,8 @@ import {
   remapGovernanceConfigTeams,
   resolveMappedId,
   resolveMappedIdOrNull,
-  resolveStorageScope
+  resolveStorageScope,
+  writesContentNode
 } from './workspaceRemapping';
 
 type ImportResolution = { action: string; new_name?: string };
@@ -1493,8 +1494,7 @@ export const importContentNodes = async (
     (await db.project.contentNodes.listAllContentNodes(workspace)).map(node => [node.id, node])
   );
   const mappedNodes = contentNodes.flatMap(node => {
-    if (hasSkipResolution(resolutions, node.id) || resolutions[node.id]?.action === 'merge')
-      return [];
+    if (!writesContentNode(resolutions, node.id)) return [];
     const nextId = idMapping.content_nodes.get(node.id) ?? (preserveIds ? node.id : randomUUID());
     idMapping.content_nodes.set(node.id, nextId);
     return [{ node, nextId }];
@@ -1753,6 +1753,7 @@ export const importDocuments = async (
   }
   let metadataCount = 0;
   for (const item of documents.metadata) {
+    if (!writesContentNode(resolutions, item.node_id)) continue;
     const nodeId = resolveMappedIdOrNull(idMapping.content_nodes, item.node_id);
     if (!nodeId) continue;
     const documentTypeId = resolveMappedIdOrNull(typeMapping, item.document_type_id);
@@ -1782,6 +1783,7 @@ export const importDocuments = async (
       left.node_id.localeCompare(right.node_id) || left.revision_number - right.revision_number
   );
   for (const revision of orderedRevisions) {
+    if (!writesContentNode(resolutions, revision.node_id)) continue;
     const nodeId = resolveMappedIdOrNull(idMapping.content_nodes, revision.node_id);
     if (!nodeId) continue;
     const id = preserveIds ? revision.id : randomUUID();
