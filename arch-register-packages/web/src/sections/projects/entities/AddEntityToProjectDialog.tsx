@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Dialog } from '@diagram-craft/app-components/Dialog';
 import { TextInput } from '@diagram-craft/app-components/TextInput';
 import { Select } from '@diagram-craft/app-components/Select';
@@ -36,7 +36,7 @@ export const AddEntityToProjectDialog = ({
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [pageIndex, setPageIndex] = useState(0);
   const searchRef = useRef<HTMLInputElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
+  const submittingRef = useRef(false);
   useAutoFocus(searchRef, { enabled: open, delay: 40 });
 
   const {
@@ -79,10 +79,12 @@ export const AddEntityToProjectDialog = ({
   }, [open]);
 
   const handleSubmit = useCallback(async () => {
+    if (submittingRef.current) return;
     if (!selectedId) {
       setError('Please select an entity');
       return;
     }
+    submittingRef.current = true;
     try {
       await addEntityMutation.mutateAsync({
         entity_id: selectedId,
@@ -91,33 +93,37 @@ export const AddEntityToProjectDialog = ({
       onClose();
     } catch (err) {
       setError(getErrorMessage(err));
+    } finally {
+      submittingRef.current = false;
     }
   }, [selectedId, addEntityMutation, onClose, entityType]);
 
-  // Keyboard navigation
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
-        ev.preventDefault();
-        if (!results.length) return;
-        const idx = results.findIndex(e => e._uid === selectedId);
-        const next =
-          ev.key === 'ArrowDown' ? Math.min(idx + 1, results.length - 1) : Math.max(idx - 1, 0);
-        setSelectedId(results[next]!._uid);
-      }
-      // Only submit from the search box or the results, so that Enter keeps its normal
-      // meaning on the paging controls and other buttons
-      const target = ev.target as Node;
-      const isSubmitTarget = target === searchRef.current || listRef.current?.contains(target);
-      if (ev.key === 'Enter' && selectedId && isSubmitTarget) {
-        ev.preventDefault();
-        void handleSubmit();
-      }
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [open, results, selectedId, handleSubmit]);
+  // Moves the selection on ArrowUp/ArrowDown and returns the newly selected index
+  const moveSelection = (ev: KeyboardEvent) => {
+    if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') return undefined;
+    ev.preventDefault();
+    if (!results.length) return undefined;
+
+    const idx = results.findIndex(e => e._uid === selectedId);
+    const next =
+      ev.key === 'ArrowDown' ? Math.min(idx + 1, results.length - 1) : Math.max(idx - 1, 0);
+    setSelectedId(results[next]!._uid);
+    return next;
+  };
+
+  const handleSearchKeyDown = (ev: KeyboardEvent) => {
+    moveSelection(ev);
+    if (ev.key === 'Enter' && selectedId) {
+      ev.preventDefault();
+      void handleSubmit();
+    }
+  };
+
+  // Focus follows the selection, so that Enter does not reselect the previously focused row
+  const handleListKeyDown = (ev: KeyboardEvent<HTMLDivElement>) => {
+    const next = moveSelection(ev);
+    if (next !== undefined) ev.currentTarget.querySelectorAll('button')[next]?.focus();
+  };
 
   return (
     <Dialog
@@ -148,6 +154,7 @@ export const AddEntityToProjectDialog = ({
             placeholder="Type to search entities…"
             onChange={v => changeQuery(v ?? '')}
             onClear={() => changeQuery('')}
+            onKeyDown={handleSearchKeyDown}
             autoComplete="off"
             style={{ width: '100%' }}
           />
@@ -156,7 +163,7 @@ export const AddEntityToProjectDialog = ({
         {/* ENTITY listbox */}
         <div className={styles.aedSection}>
           <div className={styles.aedLabel}>Entity</div>
-          <div key={pageIndex} ref={listRef} className={styles.aedList}>
+          <div key={pageIndex} className={styles.aedList} onKeyDown={handleListKeyDown}>
             {results.length === 0 ? (
               <div className={styles.aedListEmpty}>
                 {isLoading
