@@ -375,6 +375,13 @@ export class PostgresEntityMergeDatabase
         `;
         return;
       case 'project_entity':
+        // Keep the dropped link's membership interval for historical views
+        await this.sql`
+          INSERT INTO project_entity_history (workspace, project_id, entity_id, created_at, removed_at)
+          SELECT workspace, project_id, entity_id, created_at, ${new Date()} FROM project_entity
+          WHERE workspace = ${parameter(row['workspace'])} AND project_id = ${parameter(row['project_id'])}
+            AND entity_id = ${parameter(row['entity_id'])}
+        `;
         await this.sql`
           DELETE FROM project_entity
           WHERE workspace = ${parameter(row['workspace'])} AND project_id = ${parameter(row['project_id'])}
@@ -466,6 +473,8 @@ export class PostgresEntityMergeDatabase
       .sql`UPDATE user_collection_entity SET entity_id = ${targetId} WHERE entity_id = ${sourceId}`;
     await this
       .sql`UPDATE project_entity SET entity_id = ${targetId} WHERE workspace = ${workspace} AND entity_id = ${sourceId}`;
+    await this
+      .sql`UPDATE project_entity_history SET entity_id = ${targetId} WHERE workspace = ${workspace} AND entity_id = ${sourceId}`;
     await this
       .sql`UPDATE assessment_response SET entity_id = ${targetId} WHERE workspace = ${workspace} AND entity_id = ${sourceId}`;
     await this

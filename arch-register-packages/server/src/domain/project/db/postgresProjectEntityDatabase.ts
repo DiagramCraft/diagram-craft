@@ -23,8 +23,12 @@ export class PostgresProjectEntityDatabase
 
   async listProjectEntityLinks(workspace: string, projectId: string) {
     const rows = await this.sql<DatabaseRow[]>`
-      SELECT entity_id, created_at
+      SELECT entity_id, created_at, NULL::timestamptz AS removed_at
       FROM project_entity
+      WHERE workspace = ${workspace} AND project_id = ${projectId}
+      UNION ALL
+      SELECT entity_id, created_at, removed_at
+      FROM project_entity_history
       WHERE workspace = ${workspace} AND project_id = ${projectId}
     `;
     return mapDatabaseRows(rows, projectEntityLinkMapper);
@@ -96,8 +100,13 @@ export class PostgresProjectEntityDatabase
   async removeProjectEntity(workspace: string, projectId: string, entityId: string) {
     try {
       await this.sql`
-        DELETE FROM project_entity
-        WHERE workspace = ${workspace} AND project_id = ${projectId} AND entity_id = ${entityId}
+        WITH removed AS (
+          DELETE FROM project_entity
+          WHERE workspace = ${workspace} AND project_id = ${projectId} AND entity_id = ${entityId}
+          RETURNING workspace, project_id, entity_id, created_at
+        )
+        INSERT INTO project_entity_history (workspace, project_id, entity_id, created_at, removed_at)
+        SELECT workspace, project_id, entity_id, created_at, ${new Date()} FROM removed
       `;
     } catch (error) {
       return normalizePostgresError(error);

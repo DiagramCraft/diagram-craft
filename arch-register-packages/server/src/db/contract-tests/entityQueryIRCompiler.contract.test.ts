@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { runContractSuiteAgainstBothDrivers } from './harness';
 import { createFixtureWorkspace, createFixtureProject } from '../testSupport/fixtures';
 import { createFixtureEntity } from '../testSupport/fixtures';
@@ -1265,6 +1265,58 @@ runContractSuiteAgainstBothDrivers('entityQueryIRCompiler', (getDb, driver) => {
       root: { kind: 'predicate', path: [], fieldId: '_assessment', op: 'not_empty', value: null }
     });
     expect(temporalMatches.map(e => e.id).sort()).toEqual([bothCycles.id, currentOnly.id].sort());
+  });
+
+  it('applies project membership intervals to asOf project scope', async () => {
+    const db = getDb();
+    const workspace = await createFixtureWorkspace(db);
+    const project = await createFixtureProject(db, workspace);
+    const schema = await createSchema(db, workspace, { name: 'Technology' });
+    const at = (day: number) => new Date(Date.UTC(2025, 0, day));
+
+    let entityId: string;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(at(1));
+      entityId = (await createFixtureEntity(db, workspace, schema.id)).id;
+      vi.setSystemTime(at(3));
+      await db.project.projectEntities.addProjectEntity({
+        workspace,
+        project_id: project.id,
+        entity_id: entityId,
+        entity_type_id: null,
+        created_at: new Date()
+      });
+      vi.setSystemTime(at(5));
+      await db.project.projectEntities.removeProjectEntity(workspace, project.id, entityId);
+      vi.setSystemTime(at(7));
+      await db.project.projectEntities.addProjectEntity({
+        workspace,
+        project_id: project.id,
+        entity_id: entityId,
+        entity_type_id: null,
+        created_at: new Date()
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    const schemas: SchemaCatalog = new Map([[schema.id, schema]]);
+    const idsAt = async (day: number) =>
+      (
+        await runQuery(db, driver, workspace, schemas, {
+          projectId: project.id,
+          projectScope: 'project',
+          schemaId: schema.id,
+          asOf: at(day).toISOString(),
+          root: { kind: 'predicate', path: [], fieldId: '_id', op: 'not_empty', value: null }
+        })
+      ).map(entity => entity.id);
+
+    expect(await idsAt(2)).toEqual([]);
+    expect(await idsAt(4)).toEqual([entityId]);
+    expect(await idsAt(6)).toEqual([]);
+    expect(await idsAt(8)).toEqual([entityId]);
   });
 
   it('applies live project scope inside the compiler CTE', async () => {

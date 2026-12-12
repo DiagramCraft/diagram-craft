@@ -249,7 +249,7 @@ describe('listEntities with asOf', () => {
       created_at: Date;
       base_state: Record<string, unknown>;
     }>,
-    projectLinks: Array<{ entity_id: string; created_at: Date }> = [],
+    projectLinks: Array<{ entity_id: string; created_at: Date; removed_at: Date | null }> = [],
     plannedChanges: PlannedEntityChangeDbResult[] = []
   ) => {
     const listEntityVersionsAsOf = vi.fn(
@@ -329,8 +329,16 @@ describe('listEntities with asOf', () => {
         }
       ],
       [
-        { entity_id: 'entity-1', created_at: new Date('2026-01-05T00:00:00.000Z') },
-        { entity_id: 'entity-2', created_at: new Date('2026-03-01T00:00:00.000Z') }
+        {
+          entity_id: 'entity-1',
+          created_at: new Date('2026-01-05T00:00:00.000Z'),
+          removed_at: null
+        },
+        {
+          entity_id: 'entity-2',
+          created_at: new Date('2026-03-01T00:00:00.000Z'),
+          removed_at: null
+        }
       ]
     );
 
@@ -341,6 +349,37 @@ describe('listEntities with asOf', () => {
     });
 
     expect(result.map(r => r._uid)).toEqual(['entity-1']);
+  });
+
+  it('includes removed links only during their membership interval', async () => {
+    const db = makeAsOfDb(
+      [
+        {
+          entity_id: 'entity-1',
+          status: 'autosave',
+          created_at: new Date('2026-01-01T00:00:00.000Z'),
+          base_state: { id: 'entity-1', name: 'Removed Link', schema_id: 'schema-1', data: {} }
+        }
+      ],
+      [
+        {
+          entity_id: 'entity-1',
+          created_at: new Date('2026-01-05T00:00:00.000Z'),
+          removed_at: new Date('2026-03-01T00:00:00.000Z')
+        }
+      ]
+    );
+    const idsAt = async (asOf: string) =>
+      (
+        await listEntities(db, 'ws-1', null, {
+          projectId: 'proj-1',
+          projectScope: 'project',
+          asOf: new Date(asOf)
+        })
+      ).map(r => r._uid);
+
+    expect(await idsAt('2026-02-01T00:00:00.000Z')).toEqual(['entity-1']);
+    expect(await idsAt('2026-04-01T00:00:00.000Z')).toEqual([]);
   });
 
   it('builds containment edges from the reconstructed state and honors planned changes', async () => {

@@ -22,8 +22,12 @@ export class SqliteProjectEntityDatabase
 
   async listProjectEntityLinks(workspace: string, projectId: string) {
     return this.all(
-      `SELECT entity_id, created_at FROM project_entity WHERE workspace = ? AND project_id = ?`,
-      [workspace, projectId],
+      `SELECT entity_id, created_at, NULL AS removed_at FROM project_entity
+       WHERE workspace = ? AND project_id = ?
+       UNION ALL
+       SELECT entity_id, created_at, removed_at FROM project_entity_history
+       WHERE workspace = ? AND project_id = ?`,
+      [workspace, projectId, workspace, projectId],
       projectEntityLinkMapper
     );
   }
@@ -89,10 +93,18 @@ export class SqliteProjectEntityDatabase
   }
 
   async removeProjectEntity(workspace: string, projectId: string, entityId: string) {
-    this.run(
-      'DELETE FROM project_entity WHERE workspace = ? AND project_id = ? AND entity_id = ?',
-      [workspace, projectId, entityId]
-    );
+    this.db.transaction(() => {
+      this.run(
+        `INSERT INTO project_entity_history (workspace, project_id, entity_id, created_at, removed_at)
+         SELECT workspace, project_id, entity_id, created_at, ? FROM project_entity
+         WHERE workspace = ? AND project_id = ? AND entity_id = ?`,
+        [new Date().toISOString(), workspace, projectId, entityId]
+      );
+      this.run(
+        'DELETE FROM project_entity WHERE workspace = ? AND project_id = ? AND entity_id = ?',
+        [workspace, projectId, entityId]
+      );
+    })();
   }
 
   async isEntityLinkedToProject(workspace: string, projectId: string, entityId: string) {

@@ -27,6 +27,7 @@ import { EntityFacets, EntityRecord, TreeResponse } from '@arch-register/api-typ
 import type { FilterCondition } from '@arch-register/api-types/viewContract';
 import type { EntityQuery } from '@arch-register/api-types/entityQueryIR';
 import { listAllCatalogEntities } from './entityLoader';
+import { linkedEntityIdsAt } from '../project/db/projectEntityDatabase';
 import { reconstructEntitiesAsOf } from './entitySnapshotReconstruction';
 import type { EntityDbResult, EntityQueryDbResult, SchemaDbResult } from './db/catalogDatabase';
 import type { RelationSchemaDbResult } from './db/relationDatabase';
@@ -827,9 +828,7 @@ const collectEntities = async (
     let candidateEntityIds: string[] | undefined;
     if (projectId && projectScope === 'project') {
       const links = await db.project.projectEntities.listProjectEntityLinks(workspace, projectId);
-      projectLinkIds = new Set(
-        links.filter(link => link.created_at <= asOf).map(link => link.entity_id)
-      );
+      projectLinkIds = linkedEntityIdsAt(links, asOf);
       const scopedCandidates = await listAllCatalogEntities(db, workspace, {
         projectId,
         projectScope
@@ -917,9 +916,7 @@ const collectHistoricalTreeEntities = async (
 
   if (projectId && projectScope === 'project') {
     const links = await db.project.projectEntities.listProjectEntityLinks(workspace, projectId);
-    projectLinkIds = new Set(
-      links.filter(link => link.created_at <= asOf).map(link => link.entity_id)
-    );
+    projectLinkIds = linkedEntityIdsAt(links, asOf);
     const scopedCandidates = await listAllCatalogEntities(db, workspace, {
       projectId,
       projectScope

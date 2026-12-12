@@ -298,14 +298,26 @@ const projectScopeClause = (
 
   const ownedProjectParam = addParam(state, state.projectId);
   if (state.projectScope === 'project') {
-    const linkedProjectParam = addParam(state, state.projectId);
-    return (
-      `(${projectColumn} = ${ownedProjectParam} OR EXISTS (` +
-      `SELECT 1 FROM project_entity pe ` +
-      `WHERE pe.workspace = ${workspaceColumn} ` +
-      `AND pe.project_id = ${linkedProjectParam} ` +
-      `AND pe.entity_id = ${entityIdColumn}))`
+    const linkExists = (table: string, condition: () => string) => {
+      const linkedProjectParam = addParam(state, state.projectId);
+      return (
+        `EXISTS (SELECT 1 FROM ${table} pe ` +
+        `WHERE pe.workspace = ${workspaceColumn} ` +
+        `AND pe.project_id = ${linkedProjectParam} ` +
+        `AND pe.entity_id = ${entityIdColumn}${condition()})`
+      );
+    };
+    const { asOf } = state;
+    if (!asOf) {
+      return `(${projectColumn} = ${ownedProjectParam} OR ${linkExists('project_entity', () => '')})`;
+    }
+    const asOfParam = () => addParam(state, asOf.toISOString());
+    const current = linkExists('project_entity', () => ` AND pe.created_at <= ${asOfParam()}`);
+    const removed = linkExists(
+      'project_entity_history',
+      () => ` AND pe.created_at <= ${asOfParam()} AND pe.removed_at > ${asOfParam()}`
     );
+    return `(${projectColumn} = ${ownedProjectParam} OR ${current} OR ${removed})`;
   }
 
   return `(${projectColumn} IS NULL OR ${projectColumn} = ${ownedProjectParam})`;

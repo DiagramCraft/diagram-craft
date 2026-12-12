@@ -9,6 +9,7 @@ import {
   saveMarkdownContent
 } from '../../domain/project/markdownDocumentOperations';
 import { DatabaseError } from '../database';
+import { linkedEntityIdsAt } from '../../domain/project/db/projectEntityDatabase';
 import { toAssessmentUpdateInput } from '../../domain/project/assessmentHelpers';
 import {
   createFixtureEntity,
@@ -558,6 +559,53 @@ runContractSuiteAgainstBothDrivers('ProjectDatabase', getDb => {
       await expect(
         db.project.projectEntities.removeProjectEntity(workspace, project, entity)
       ).resolves.not.toThrow();
+      expect(await db.project.projectEntities.listProjectEntityLinks(workspace, project)).toEqual(
+        []
+      );
+    });
+
+    it('keeps each membership interval across removal and re-addition', async () => {
+      const db = getDb();
+      const { workspace, project, entity } = await createFullFixtureSet(db);
+      const at = (day: number) => new Date(Date.UTC(2025, 0, day));
+      const link = () =>
+        db.project.projectEntities.addProjectEntity({
+          workspace,
+          project_id: project,
+          entity_id: entity,
+          entity_type_id: null,
+          created_at: new Date()
+        });
+      const unlink = () =>
+        db.project.projectEntities.removeProjectEntity(workspace, project, entity);
+
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        vi.setSystemTime(at(2));
+        await link();
+        vi.setSystemTime(at(4));
+        await unlink();
+        vi.setSystemTime(at(6));
+        await link();
+      } finally {
+        vi.useRealTimers();
+      }
+
+      const links = await db.project.projectEntities.listProjectEntityLinks(workspace, project);
+      expect(links).toHaveLength(2);
+      const isMember = (day: number) => linkedEntityIdsAt(links, at(day)).has(entity);
+      expect([1, 2, 3, 4, 5, 6, 7].map(isMember)).toEqual([
+        false,
+        true,
+        true,
+        false,
+        false,
+        true,
+        true
+      ]);
+      expect(await db.project.projectEntities.listProjectEntities(workspace, project)).toHaveLength(
+        1
+      );
     });
   });
 
