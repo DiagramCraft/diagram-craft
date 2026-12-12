@@ -2,7 +2,13 @@ import { useCallback, useMemo, useRef, useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { TbX } from 'react-icons/tb';
 import { Checkbox } from '@diagram-craft/app-components/Checkbox';
-import { formatTimelineDate } from './timelineUtils';
+import {
+  formatTimelineDate,
+  parseTimelineDate,
+  timelineDateToPos,
+  timelinePosToDate
+} from './timelineUtils';
+import { toLocalDate } from '../../sections/baselines/baselineEffectiveDate';
 import styles from './TimelineStrip.module.css';
 import { Button } from '@diagram-craft/app-components/Button';
 
@@ -38,10 +44,9 @@ const markerTypeLabel = (type: AsOfMarker['type']) => {
   return 'Version saved';
 };
 
-const toDateOnly = (d: Date) => d.toISOString().slice(0, 10);
 const toTimelineDate = (value: string) => {
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? value : toDateOnly(parsed);
+  const parsed = parseTimelineDate(value);
+  return parsed ? toLocalDate(parsed) : value;
 };
 
 const useTimelineRange = (markers: AsOfMarker[]) => {
@@ -81,22 +86,18 @@ export const TimelineStrip = ({
   disablePlannedTogglesForPast
 }: TimelineStripProps) => {
   const { todayMs, startMs, endMs, rangeMs } = useTimelineRange(markers);
-  const todayIso = useMemo(() => toDateOnly(new Date(todayMs)), [todayMs]);
+  const todayIso = useMemo(() => toLocalDate(new Date(todayMs)), [todayMs]);
   const trackRef = useRef<HTMLDivElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const [dragDate, setDragDate] = useState<string | null>(null);
   const [tooltip, setTooltip] = useState<{ group: MarkerGroup; x: number; y: number } | null>(null);
 
   const dateToPos = useCallback(
-    (dateStr: string) => {
-      const ms = new Date(`${dateStr}T00:00:00`).getTime();
-      if (Number.isNaN(ms) || rangeMs <= 0) return 0;
-      return Math.max(0, Math.min(100, ((ms - startMs) / rangeMs) * 100));
-    },
+    (dateStr: string) => timelineDateToPos(dateStr, startMs, rangeMs),
     [rangeMs, startMs]
   );
   const posToDate = useCallback(
-    (pct: number) => toDateOnly(new Date(startMs + (pct / 100) * rangeMs)),
+    (pct: number) => timelinePosToDate(pct, startMs, rangeMs),
     [rangeMs, startMs]
   );
 
@@ -198,8 +199,8 @@ export const TimelineStrip = ({
             type="date"
             className={styles.dateInput}
             value={displayDate ?? ''}
-            min={toDateOnly(new Date(startMs))}
-            max={toDateOnly(new Date(endMs))}
+            min={toLocalDate(new Date(startMs))}
+            max={toLocalDate(new Date(endMs))}
             title="Jump to date"
             onChange={e => (e.target.value ? onSelect(e.target.value) : onClear())}
           />
