@@ -149,8 +149,18 @@ export const executeImport = async (
             options.conflict_resolutions,
             idMapping
           );
-        if (options.include.includes('entities') && resolvedData.entities)
-          result.imported.entities = await importEntities(
+        // Projects go first: entities reference them
+        if (options.include.includes('projects') && resolvedData.projects)
+          result.imported.projects = await importProjects(
+            transactionDb,
+            workspace,
+            resolvedData.projects,
+            options.preserve_ids ?? false,
+            options.conflict_resolutions,
+            idMapping
+          );
+        if (options.include.includes('entities') && resolvedData.entities) {
+          const { warnings, ...counts } = await importEntities(
             transactionDb,
             authCtx,
             workspace,
@@ -159,21 +169,15 @@ export const executeImport = async (
             options.conflict_resolutions,
             idMapping
           );
+          result.imported.entities = counts;
+          result.warnings.push(...warnings);
+        }
         if (options.include.includes('relations') && resolvedData.relations)
           result.imported.relations = await importRelations(
             transactionDb,
             authCtx,
             workspace,
             resolvedData.relations,
-            options.preserve_ids ?? false,
-            options.conflict_resolutions,
-            idMapping
-          );
-        if (options.include.includes('projects') && resolvedData.projects)
-          result.imported.projects = await importProjects(
-            transactionDb,
-            workspace,
-            resolvedData.projects,
             options.preserve_ids ?? false,
             options.conflict_resolutions,
             idMapping

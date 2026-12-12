@@ -1328,6 +1328,151 @@ describe('workspace entity import field-group authorization', () => {
   });
 });
 
+describe('workspace entity import link remapping', () => {
+  const schema = {
+    id: 'schema-1',
+    workspace: 'workspace-1',
+    name: 'Component',
+    fields: [
+      {
+        id: 'uses',
+        name: 'Uses',
+        type: 'reference',
+        schemaId: 'schema-1',
+        minCount: 0,
+        maxCount: -1,
+        groupId: 'restricted'
+      }
+    ],
+    groups: [{ id: 'restricted', name: 'Restricted', accessControl: { teamIds: ['team-1'] } }],
+    templates: [],
+    color: null,
+    icon: null,
+    default_owner: null,
+    key_prefix: 'CMP',
+    created_at: new Date(),
+    updated_at: new Date()
+  } as any;
+
+  const archiveEntity = (data: Record<string, unknown>, projectId: string | null = null) => ({
+    id: 'source-entity',
+    public_id: null,
+    schema_id: 'schema-1',
+    name: 'Entity',
+    slug: 'entity',
+    namespace: 'default',
+    description: '',
+    owner: null,
+    lifecycle: null,
+    target_lifecycle: null,
+    target_lifecycle_date: null,
+    tags: [],
+    links: [],
+    data,
+    project_id: projectId
+  });
+
+  const setup = (existing: Array<Record<string, unknown>>, mapped: Array<[string, string]>) => {
+    const db = makeDb();
+    (db.governanceCaseConfig as any).getCaseConfig = vi.fn(async () => null);
+    db.catalog.getSchema.mockResolvedValue(schema);
+    db.catalog.listEntities.mockResolvedValue(existing as any);
+    const authCtx = buildAuthorizationContext({
+      userId: 'user-1',
+      globalRoles: [],
+      workspaceRole: 'editor',
+      teamAssignments: [],
+      schemas: [],
+      entities: [],
+      grants: []
+    });
+    const run = (entity: ReturnType<typeof archiveEntity>) =>
+      importEntities(
+        db,
+        authCtx,
+        'workspace-1',
+        [entity],
+        false,
+        {},
+        {
+          schemas: new Map(),
+          shared_field_groups: new Map(),
+          relation_schemas: new Map(),
+          entities: new Map(mapped),
+          relations: new Map(),
+          teams: new Map(),
+          lifecycle_states: new Map(),
+          projects: new Map(),
+          content_nodes: new Map()
+        }
+      );
+    return { db, run };
+  };
+
+  const existingEntity = (id: string, data: Record<string, unknown>) => ({
+    id,
+    public_id: `CMP-${id}`,
+    schema_id: 'schema-1',
+    data,
+    project_id: 'existing-project',
+    created_at: new Date()
+  });
+
+  it('keeps the existing project and reports links that cannot be resolved', async () => {
+    const { db, run } = setup(
+      [existingEntity('target-entity', {})],
+      [['source-entity', 'target-entity']]
+    );
+
+    const result = await run(archiveEntity({}, 'source-project'));
+
+    expect(db.catalog.updateEntity).toHaveBeenCalledWith(
+      'workspace-1',
+      'target-entity',
+      expect.objectContaining({ project_id: 'existing-project' })
+    );
+    expect(result.warnings).toEqual([expect.stringContaining('project was not imported')]);
+  });
+
+  it('overwrites an entity whose restricted links are unchanged once remapped', async () => {
+    const { db, run } = setup(
+      [
+        existingEntity('target-entity', { uses: ['target-used'] }),
+        existingEntity('target-used', {})
+      ],
+      [
+        ['source-entity', 'target-entity'],
+        ['source-used', 'target-used']
+      ]
+    );
+
+    const result = await run(archiveEntity({ uses: ['source-used'] }));
+
+    expect(db.catalog.updateEntity).toHaveBeenCalledWith(
+      'workspace-1',
+      'target-entity',
+      expect.objectContaining({ data: { uses: ['target-used'] } })
+    );
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('removes links to entities that were not imported', async () => {
+    const { db, run } = setup([], []);
+    db.catalog.getSchema.mockResolvedValue({
+      ...schema,
+      fields: [{ ...schema.fields[0], groupId: undefined }],
+      groups: []
+    });
+
+    const dropped = await run(archiveEntity({ uses: ['source-skipped'] }));
+
+    expect(db.catalog.createEntity).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { uses: [] } })
+    );
+    expect(dropped.warnings).toEqual([expect.stringContaining("links in field 'Uses'")]);
+  });
+});
+
 describe('workspace archive import conflict previews', () => {
   it('redacts restricted entity and relation values from conflict items', async () => {
     hasWorkspaceCapability.mockReturnValue(true);

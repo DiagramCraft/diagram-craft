@@ -14,6 +14,7 @@ import type {
   SchemaDbCreate
 } from '../../db/database';
 import type { StorageAdapter } from '../../storage/storage';
+import { decodeRefs } from '../../types';
 
 import type {
   WorkspaceAuthorizationContext,
@@ -822,7 +823,8 @@ export const importEntities = async (
   preserveIds: boolean,
   resolutions: Record<string, ImportResolution>,
   idMapping: IdMapping
-): Promise<{ created: number; updated: number; skipped: number }> => {
+): Promise<{ created: number; updated: number; skipped: number; warnings: string[] }> => {
+  const warnings: string[] = [];
   const now = new Date();
   const currencyConfig = await db.workspace?.getSupportedCurrencies?.(workspace);
   const enumDefinitions = await getWorkspaceEnumDefinitions(db, workspace);
@@ -844,6 +846,14 @@ export const importEntities = async (
     idMapping.entities.set(entity.id, nextId);
     return [{ entity, nextId }];
   });
+  // Archive IDs refer to the source workspace, so every link must resolve to a destination record
+  const entityIds = new Set([
+    ...existingEntities.keys(),
+    ...mappedEntities.map(({ nextId }) => nextId)
+  ]);
+  const projectIds = new Set(
+    (await db.project.projects.listProjects(workspace)).map(project => project.id)
+  );
 
   let created = 0;
   let updated = 0;
@@ -853,6 +863,22 @@ export const importEntities = async (
     NonNullable<Awaited<ReturnType<typeof db.catalog.getSchema>>>
   >();
   const normalizedDataByEntityId = new Map<string, Record<string, unknown>>();
+
+  const remapEntityLinks = (entity: ExportEntity, schema: { fields: SchemaDbCreate['fields'] }) => {
+    const data = { ...entity.data };
+    for (const field of schema.fields.filter(isReferenceOrContainmentField)) {
+      if (!Object.hasOwn(data, field.id)) continue;
+      const targets = decodeRefs(data[field.id]).map(id => resolveMappedId(idMapping.entities, id));
+      const resolved = targets.filter(id => entityIds.has(id));
+      if (resolved.length < targets.length) {
+        warnings.push(
+          `Entity '${entity.name}': links in field '${field.name}' to entities that were not imported were removed`
+        );
+      }
+      data[field.id] = [...new Set(resolved)];
+    }
+    return data;
+  };
 
   for (const { entity, nextId } of mappedEntities) {
     const existing = existingEntities.get(nextId);
@@ -869,7 +895,7 @@ export const importEntities = async (
       existing?.data,
       normalizeEntityScalarFields({
         schemaFields: schema.fields,
-        fields: entity.data,
+        fields: remapEntityLinks(entity, schema),
         supportedCurrencies,
         enumDefinitions,
         previousFields: existing?.data
@@ -913,6 +939,13 @@ export const importEntities = async (
           schema
         )
       : 0;
+    let projectId = resolveMappedId(idMapping.projects, entity.project_id);
+    if (projectId != null && !projectIds.has(projectId)) {
+      projectId = existing?.project_id ?? null;
+      warnings.push(
+        `Entity '${entity.name}': its project was not imported, so the project association was not applied`
+      );
+    }
     const input: EntityDbCreate = {
       id: nextId,
       workspace,
@@ -929,7 +962,7 @@ export const importEntities = async (
       tags: entity.tags,
       links: entity.links,
       data: normalizedData,
-      project_id: entity.project_id,
+      project_id: projectId,
       created_at: existing?.created_at ?? now,
       updated_at: now,
       completeness
@@ -960,7 +993,7 @@ export const importEntities = async (
     }
   }
 
-  return { created, updated, skipped };
+  return { created, updated, skipped, warnings };
 };
 
 const relationIdentity = (schemaId: string, inEntityId: string, outEntityId: string) =>
