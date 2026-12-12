@@ -2,9 +2,10 @@ import { useCallback, useMemo, useRef, useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { TbX } from 'react-icons/tb';
 import { Checkbox } from '@diagram-craft/app-components/Checkbox';
-import { formatTimelineDate } from './timelineUtils';
+import { formatTimelineDate, groupByDate } from './timelineUtils';
 import styles from './TimelineStrip.module.css';
 import { Button } from '@diagram-craft/app-components/Button';
+import { Popover } from '@diagram-craft/app-components/Popover';
 
 export type AsOfMarker = {
   date: string;
@@ -37,6 +38,17 @@ const markerTypeLabel = (type: AsOfMarker['type']) => {
   if (type === 'applied') return 'Change applied';
   return 'Version saved';
 };
+
+const MarkerRows = ({ markers }: { markers: AsOfMarker[] }) =>
+  markers.map((m, i) => (
+    <span key={i} className={styles.tipRow}>
+      <span className={`${styles.tipDot} ${styles[`tipDot-${m.type}`]}`} />
+      <span className={styles.tipLbl}>
+        {markerTypeLabel(m.type)}
+        {m.count > 1 ? ` ×${m.count}` : ''}
+      </span>
+    </span>
+  ));
 
 const toDateOnly = (d: Date) => d.toISOString().slice(0, 10);
 const toTimelineDate = (value: string) => {
@@ -86,6 +98,8 @@ export const TimelineStrip = ({
   const [dragging, setDragging] = useState(false);
   const [dragDate, setDragDate] = useState<string | null>(null);
   const [tooltip, setTooltip] = useState<{ group: MarkerGroup; x: number; y: number } | null>(null);
+  const [openGroup, setOpenGroup] = useState<MarkerGroup | null>(null);
+  const popoverAnchorRef = useRef<Element | null>(null);
 
   const dateToPos = useCallback(
     (dateStr: string) => {
@@ -152,7 +166,7 @@ export const TimelineStrip = ({
 
   const groups = useMemo(() => {
     const gs: MarkerGroup[] = [];
-    for (const marker of markers) {
+    for (const marker of [...markers].sort((a, b) => a.date.localeCompare(b.date))) {
       const pos = dateToPos(marker.date);
       const existing = gs.find(g => Math.abs(g.pos - pos) < 1.2);
       if (existing) existing.markers.push(marker);
@@ -254,7 +268,14 @@ export const TimelineStrip = ({
             onMouseLeave={() => setTooltip(null)}
             onClick={e => {
               e.stopPropagation();
-              onSelect(group.markers[0]!.date);
+              const dates = groupByDate(group.markers);
+              if (dates.length === 1) {
+                onSelect(dates[0]!.date);
+              } else {
+                popoverAnchorRef.current = e.currentTarget;
+                setTooltip(null);
+                setOpenGroup(group);
+              }
             }}
           >
             {group.markers.slice(0, 3).map((m, mi) => (
@@ -283,24 +304,47 @@ export const TimelineStrip = ({
       </div>
 
       {tooltip &&
+        !openGroup &&
         createPortal(
           <div className={styles.tooltip} style={{ left: tooltip.x + 14, top: tooltip.y - 80 }}>
-            <div className={styles.tipDate}>
-              {formatTimelineDate(tooltip.group.markers[0]!.date)}
-            </div>
-            {tooltip.group.markers.map((m, i) => (
-              <div key={i} className={styles.tipRow}>
-                <span className={`${styles.tipDot} ${styles[`tipDot-${m.type}`]}`} />
-                <span className={styles.tipLbl}>
-                  {markerTypeLabel(m.type)}
-                  {m.count > 1 ? ` ×${m.count}` : ''}
-                </span>
+            {groupByDate(tooltip.group.markers).map(({ date, markers }) => (
+              <div key={date} className={styles.tipGroup}>
+                <div className={styles.tipDate}>{formatTimelineDate(date)}</div>
+                <MarkerRows markers={markers} />
               </div>
             ))}
-            <div className={styles.tipHint}>Click to jump to this date</div>
+            <div className={styles.tipHint}>
+              {groupByDate(tooltip.group.markers).length === 1
+                ? 'Click to jump to this date'
+                : 'Click to choose a date'}
+            </div>
           </div>,
           document.body
         )}
+
+      {/* Outside the track, so that presses in the popover don't start a drag */}
+      <Popover.Root open={!!openGroup} onOpenChange={open => !open && setOpenGroup(null)}>
+        {openGroup && (
+          <Popover.Content anchor={popoverAnchorRef} side="bottom">
+            <div className={styles.dateList}>
+              {groupByDate(openGroup.markers).map(({ date, markers }) => (
+                <button
+                  key={date}
+                  type="button"
+                  className={styles.dateOption}
+                  onClick={() => {
+                    setOpenGroup(null);
+                    onSelect(date);
+                  }}
+                >
+                  <span className={styles.tipDate}>{formatTimelineDate(date)}</span>
+                  <MarkerRows markers={markers} />
+                </button>
+              ))}
+            </div>
+          </Popover.Content>
+        )}
+      </Popover.Root>
     </div>
   );
 };
