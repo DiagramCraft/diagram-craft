@@ -143,7 +143,11 @@ export const getTimelineViewData = async (
             milestone_id: change.changeCase.milestone_id,
             commit_message: change.revisionMessage,
             created_at: change.changeCase.created_at.toISOString(),
-            updated_at: change.changeCase.updated_at.toISOString()
+            updated_at: change.changeCase.updated_at.toISOString(),
+            applied_at:
+              change.changeCase.status === 'applied'
+                ? (change.changeCase.closed_at?.toISOString() ?? null)
+                : null
           },
           member: {
             id: change.member.id,

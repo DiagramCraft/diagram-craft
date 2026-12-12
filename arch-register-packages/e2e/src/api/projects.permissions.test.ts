@@ -175,10 +175,14 @@ test.describe('project permission routes', () => {
     await createCase(portalRedesign, sharedDate, [visibleEntity.id, hiddenEntity.id]);
     await createCase(portalRedesign, sharedDate, [hiddenEntity.id]);
     await createCase(authMigration, sharedDate, [visibleEntity.id]);
-    const visibleApplied = await createCase(portalRedesign, sharedDate, [visibleEntity.id]);
-    const hiddenApplied = await createCase(authMigration, hiddenDate, [visibleEntity.id]);
-    await server.db.changeCase.markCaseApplied(workspace, visibleApplied.id, now);
-    await server.db.changeCase.markCaseApplied(workspace, hiddenApplied.id, now);
+    // Applied markers are dated by when the case was applied, not by its planned date.
+    const plannedDate = '2037-01-04';
+    const visibleApplied = await createCase(portalRedesign, plannedDate, [visibleEntity.id]);
+    const hiddenApplied = await createCase(authMigration, plannedDate, [visibleEntity.id]);
+    const markApplied = (caseId: string, date: string) =>
+      server.db.changeCase.markCaseApplied(workspace, caseId, new Date(`${date}T12:00:00.000Z`));
+    await markApplied(visibleApplied.id, sharedDate);
+    await markApplied(hiddenApplied.id, hiddenDate);
 
     const params = { workspace: 'default' };
     const designOnlyOrpc = createTestORPCClient(server.baseUrl, designOnlyAuth);

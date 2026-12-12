@@ -6,6 +6,7 @@ import { generateCsv } from '../../utils/csv';
 import { httpAssert } from '../../utils/httpAssert';
 import { requireSchemaRead, requireWorkspaceCapability } from '../auth/authorization';
 import { isFieldEditRestricted, isFieldViewRestricted } from '../auth/fieldGroupAccessControl';
+import { parseAsOf } from './asOf';
 import { canEditTypedRelation } from './relationAccessControl';
 import { relationRequiresApprovalWithPolicy } from './relationHelpers';
 import { getRelationApprovalPoliciesBySchema } from '../governance/schemaGovernancePolicy';
@@ -118,7 +119,7 @@ export const exportRelationsCsv = async (
         db,
         workspace,
         relationSchemas,
-        new Date(relationQuery.asOf)
+        parseAsOf(relationQuery.asOf)
       )
     : new Map(relationSchemas.map(schema => [schema.id, schema]));
   const schemaIds = [...new Set(relations.map(relation => relation._schema.id))];

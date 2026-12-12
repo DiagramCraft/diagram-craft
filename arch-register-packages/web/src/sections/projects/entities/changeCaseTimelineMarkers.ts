@@ -6,8 +6,9 @@ import {
 } from '../../entities/components/snapshotDisplay';
 
 /**
- * Counts planned and applied change-case members per effective date, for the "browse as of date"
- * strip. Undated changes have no position on the strip and are skipped.
+ * Counts planned and applied change-case members per date, for the "browse as of date" strip.
+ * Applied cases sit on the day they were applied, planned cases on their effective date. Changes
+ * with neither have no position on the strip and are skipped.
  */
 export const buildTimelineMarkers = (
   entries: ChangeCaseMemberEntry[],
@@ -15,7 +16,9 @@ export const buildTimelineMarkers = (
 ): AsOfMarker[] => {
   const markers = new Map<string, AsOfMarker>();
   for (const entry of entries) {
-    const date = getSnapshotEffectiveDate(entry.changeCase, milestonesById);
+    const date =
+      entry.changeCase.applied_at?.slice(0, 10) ??
+      getSnapshotEffectiveDate(entry.changeCase, milestonesById);
     if (!date) continue;
     const type = entry.changeCase.status === 'applied' ? 'applied' : 'future_update';
     const key = `${date}|${type}`;

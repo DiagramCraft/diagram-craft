@@ -1,5 +1,6 @@
 import type { FilterCondition } from '@arch-register/api-types/viewContract';
 import type { EntityQuery, QueryNode } from '@arch-register/api-types/entityQueryIR';
+import { parseAsOf } from './asOf';
 import { filterConditionsToEntityQueryIR } from './entityQueryIRMapping';
 import {
   normalizeEntityQueryOptions,
@@ -27,9 +28,9 @@ export type EntityListQueryParams = {
   includePlannedChanges?: boolean;
 };
 
-const parseAsOf = (value: string | undefined): Date | null => {
+const parseOptionalAsOf = (value: string | undefined): Date | null => {
   if (!value) return null;
-  const parsed = new Date(value);
+  const parsed = parseAsOf(value);
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 };
 
@@ -49,7 +50,7 @@ export const parseEntityQuery = (query: EntityListQueryParams): NormalizedEntity
     view: query.view,
     limit: query.limit,
     offset: query.offset,
-    asOf: parseAsOf(query.entityQuery?.asOf ?? query.asOf),
+    asOf: parseOptionalAsOf(query.entityQuery?.asOf ?? query.asOf),
     includePlannedChanges: query.entityQuery?.includePlannedChanges ?? query.includePlannedChanges
   });
 

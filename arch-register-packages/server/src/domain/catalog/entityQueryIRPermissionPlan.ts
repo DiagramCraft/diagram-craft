@@ -1,5 +1,6 @@
 import type { EntityQuery } from '@arch-register/api-types/entityQueryIR';
 import type { WorkspaceAuthorizationContext } from '@arch-register/permissions';
+import { parseAsOf } from './asOf';
 import type { TypedRelationVisibilityPolicy } from './relationAccessControl';
 import type { EntityViewPermissionScope } from './db/entityPermissionScope';
 
@@ -41,7 +42,7 @@ export const buildEntityQueryPermissionPlan = (
   assessmentId: query.assessmentId,
   projectId: query.projectId,
   projectScope: query.projectScope ?? 'all',
-  asOf: query.asOf ? new Date(query.asOf) : null,
+  asOf: query.asOf ? parseAsOf(query.asOf) : null,
   includePlannedChanges: query.includePlannedChanges ?? true,
   visibleEntityIds: options.visibleEntityIds,
   permissionScope: options.permissionScope,

@@ -41,6 +41,12 @@ describe('parseEntityQuery', () => {
     expect(result.includePlannedChanges).toBe(false);
   });
 
+  it('includes the whole day for a date without a time', () => {
+    const result = parseEntityQuery({ asOf: '2026-07-05' });
+
+    expect(result.asOf?.toISOString()).toBe('2026-07-05T23:59:59.999Z');
+  });
+
   it('parses a collection filter', () => {
     expect(parseEntityQuery({ collectionId: 'collection-1' }).collectionId).toBe('collection-1');
   });

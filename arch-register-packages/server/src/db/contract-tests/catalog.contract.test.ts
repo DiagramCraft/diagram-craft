@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { runContractSuiteAgainstBothDrivers } from './harness';
 import { DatabaseError, type DatabaseAdapter } from '../database';
+import { parseAsOf } from '../../domain/catalog/asOf';
 import {
   createFixtureCategory,
   createFixtureProject,
@@ -1110,6 +1111,72 @@ runContractSuiteAgainstBothDrivers('CatalogDatabase', getDb => {
       ).resolves.toEqual([{ date, type: 'saved_version', count: 1 }]);
       await expect(
         db.catalog.listTimelineMarkers(workspace, { ...scope, entityIds: [] })
+      ).resolves.toEqual([]);
+    });
+
+    it('dates applied timeline markers by when the case was applied', async () => {
+      const db = getDb();
+      const workspace = await createFixtureWorkspace(db);
+      const schema = await createFixtureSchema(db, workspace);
+      const entity = await createFixtureEntity(db, workspace, schema);
+      const project = await createFixtureProject(db, workspace);
+      const user = await createFixtureUser(db);
+      const now = new Date('2030-06-01T12:00:00.000Z');
+      const createCase = (effectiveDate: string | null) =>
+        db.changeCase.createCase({
+          id: randomUUID(),
+          workspace,
+          project_id: project.id,
+          name: null,
+          description: null,
+          effective_date: effectiveDate,
+          milestone_id: null,
+          message: null,
+          created_by: user.id,
+          created_at: now,
+          members: [
+            { entity_id: entity.id, base_version: 1, base_state: {}, proposed_state: {}, diff: {} }
+          ]
+        });
+      const scheduled = await createCase('2030-06-10');
+      const unscheduled = await createCase(null);
+
+      const appliedAt = new Date('2030-06-12T23:30:00.000Z');
+      await db.changeCase.markCaseApplied(workspace, scheduled.id, appliedAt);
+      await db.changeCase.markCaseApplied(workspace, unscheduled.id, appliedAt);
+
+      await expect(
+        db.catalog.listTimelineMarkers(workspace, {
+          entityIds: [entity.id],
+          relationIds: [],
+          projectIds: [project.id]
+        })
+      ).resolves.toEqual([{ date: '2030-06-12', type: 'applied', count: 2 }]);
+    });
+
+    it('includes versions recorded during the day for a date-only asOf', async () => {
+      const db = getDb();
+      const workspace = await createFixtureWorkspace(db);
+      const schema = await createFixtureSchema(db, workspace);
+      const entity = await createFixtureEntity(db, workspace, schema);
+      await db.catalog.createEntityVersion({
+        id: randomUUID(),
+        workspace,
+        record_id: entity.id,
+        version_number: 1,
+        kind: 'autosave',
+        commit_message: null,
+        created_at: new Date('2030-06-12T23:30:00.000Z'),
+        created_by: null,
+        state: { schema_id: schema, data: {} },
+        applied_case_revision_id: null
+      });
+
+      await expect(
+        db.catalog.listEntityVersionsAsOf(workspace, parseAsOf('2030-06-12'))
+      ).resolves.toHaveLength(1);
+      await expect(
+        db.catalog.listEntityVersionsAsOf(workspace, parseAsOf('2030-06-12T00:00:00Z'))
       ).resolves.toEqual([]);
     });
 
