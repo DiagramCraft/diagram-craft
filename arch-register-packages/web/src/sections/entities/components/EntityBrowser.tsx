@@ -351,7 +351,9 @@ export const EntityBrowser = ({
       statusFilter,
       projectId,
       collectionId,
-      projectScope
+      projectScope,
+      asOf,
+      includePlannedChanges: effectiveIncludePlannedChanges
     });
   const {
     activeDateField,

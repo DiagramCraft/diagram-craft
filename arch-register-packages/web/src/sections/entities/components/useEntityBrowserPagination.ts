@@ -13,6 +13,8 @@ type UseEntityBrowserPaginationProps = {
   projectId?: string;
   collectionId?: string | null;
   projectScope: 'project' | 'all';
+  asOf?: string;
+  includePlannedChanges?: boolean;
 };
 
 export const useEntityBrowserPagination = ({
@@ -25,7 +27,9 @@ export const useEntityBrowserPagination = ({
   statusFilter,
   projectId,
   collectionId,
-  projectScope
+  projectScope,
+  asOf,
+  includePlannedChanges
 }: UseEntityBrowserPaginationProps) => {
   const [pageSize, setPageSize] = useState(200);
   const [pageIndex, setPageIndex] = useState(0);
@@ -44,7 +48,9 @@ export const useEntityBrowserPagination = ({
     statusFilter,
     projectId,
     collectionId,
-    projectScope
+    projectScope,
+    asOf,
+    includePlannedChanges
   ]);
 
   const handlePageSizeChange = useCallback((value: string | undefined) => {
