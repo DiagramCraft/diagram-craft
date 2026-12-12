@@ -594,6 +594,106 @@ describe('workspace export/import guards', () => {
     expect(storage.write).toHaveBeenCalledTimes(1);
   });
 
+  const importOverExistingPage = async (action: 'merge' | 'overwrite') => {
+    const db = makeDb();
+    db.project.contentNodes.listAllContentNodes.mockResolvedValue([
+      {
+        id: 'node-existing',
+        project_id: null,
+        entity_id: null,
+        path: 'page.md',
+        size_bytes: 11
+      }
+    ]);
+    const files = new Map<string, Buffer>([['node-existing', Buffer.from('destination')]]);
+    const storage = {
+      write: vi.fn(async (_ws: string, _storageId: string, nodeId: string, content: Buffer) => {
+        files.set(nodeId, content);
+      }),
+      read: vi.fn(),
+      delete: vi.fn(),
+      deleteAll: vi.fn()
+    };
+    const incoming = Buffer.from('incoming page body');
+
+    const result = await executeImport(
+      db,
+      storage as any,
+      makeAuthCtx(),
+      'workspace-1',
+      {
+        import_id: 'import-1',
+        include: ['content_nodes', 'documents'],
+        conflict_resolutions: { 'node-source': { action } },
+        preserve_ids: false,
+        update_references: true
+      },
+      {
+        content_nodes: [
+          {
+            id: 'node-source',
+            project_id: null,
+            entity_id: null,
+            parent_id: null,
+            path: 'page.md',
+            name: 'page',
+            type: 'markdown',
+            size_bytes: incoming.length,
+            is_template: false,
+            is_workspace_template: false,
+            content_file: 'content/markdown/node-source.md'
+          }
+        ],
+        documents: {
+          types: [],
+          templates: [],
+          metadata: [{ node_id: 'node-source', document_type_id: null, values: {}, links: [] }],
+          revisions: [
+            {
+              id: 'revision-source',
+              node_id: 'node-source',
+              revision_number: 1,
+              title: 'page',
+              body: 'incoming page body',
+              created_at: '2026-01-01T00:00:00.000Z',
+              created_by: null,
+              restored_from_revision_id: null,
+              document_type_id: null,
+              metadata: {}
+            }
+          ]
+        }
+      },
+      new Map([['content/markdown/node-source.md', incoming]])
+    );
+
+    expect(result.errors).toEqual([]);
+    return { db, files, incoming };
+  };
+
+  it('keeps destination bytes and metadata together when merging a content node', async () => {
+    const { db, files } = await importOverExistingPage('merge');
+
+    expect(files.get('node-existing')?.toString()).toBe('destination');
+    expect(db.project.contentNodes.upsertContentNode).not.toHaveBeenCalled();
+    expect(db.project.contentNodes.updateWorkspaceContentNodeDerivedData).not.toHaveBeenCalled();
+    expect(db.document.upsertDocumentMetadata).not.toHaveBeenCalled();
+    expect(db.document.replaceDocumentLinks).not.toHaveBeenCalled();
+    expect(db.project.markdownRevisions.createMarkdownRevision).not.toHaveBeenCalled();
+  });
+
+  it('writes incoming bytes and metadata together when overwriting a content node', async () => {
+    const { db, files, incoming } = await importOverExistingPage('overwrite');
+
+    expect(files.get('node-existing')).toEqual(incoming);
+    expect(db.project.contentNodes.upsertContentNode).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'node-existing', size_bytes: incoming.length })
+    );
+    expect(db.document.upsertDocumentMetadata).toHaveBeenCalledWith(
+      expect.objectContaining({ node_id: 'node-existing' })
+    );
+  });
+
   it.each([
     [
       { status: 'complete', pinned: true, start_date: '2026-01-01', target_date: '2026-06-30' },
@@ -1325,6 +1425,151 @@ describe('workspace entity import field-group authorization', () => {
     ).rejects.toMatchObject({ status: 409 });
     expect(db.catalog.createEntity).not.toHaveBeenCalled();
     expect(db.catalog.updateEntity).not.toHaveBeenCalled();
+  });
+});
+
+describe('workspace entity import link remapping', () => {
+  const schema = {
+    id: 'schema-1',
+    workspace: 'workspace-1',
+    name: 'Component',
+    fields: [
+      {
+        id: 'uses',
+        name: 'Uses',
+        type: 'reference',
+        schemaId: 'schema-1',
+        minCount: 0,
+        maxCount: -1,
+        groupId: 'restricted'
+      }
+    ],
+    groups: [{ id: 'restricted', name: 'Restricted', accessControl: { teamIds: ['team-1'] } }],
+    templates: [],
+    color: null,
+    icon: null,
+    default_owner: null,
+    key_prefix: 'CMP',
+    created_at: new Date(),
+    updated_at: new Date()
+  } as any;
+
+  const archiveEntity = (data: Record<string, unknown>, projectId: string | null = null) => ({
+    id: 'source-entity',
+    public_id: null,
+    schema_id: 'schema-1',
+    name: 'Entity',
+    slug: 'entity',
+    namespace: 'default',
+    description: '',
+    owner: null,
+    lifecycle: null,
+    target_lifecycle: null,
+    target_lifecycle_date: null,
+    tags: [],
+    links: [],
+    data,
+    project_id: projectId
+  });
+
+  const setup = (existing: Array<Record<string, unknown>>, mapped: Array<[string, string]>) => {
+    const db = makeDb();
+    (db.governanceCaseConfig as any).getCaseConfig = vi.fn(async () => null);
+    db.catalog.getSchema.mockResolvedValue(schema);
+    db.catalog.listEntities.mockResolvedValue(existing as any);
+    const authCtx = buildAuthorizationContext({
+      userId: 'user-1',
+      globalRoles: [],
+      workspaceRole: 'editor',
+      teamAssignments: [],
+      schemas: [],
+      entities: [],
+      grants: []
+    });
+    const run = (entity: ReturnType<typeof archiveEntity>) =>
+      importEntities(
+        db,
+        authCtx,
+        'workspace-1',
+        [entity],
+        false,
+        {},
+        {
+          schemas: new Map(),
+          shared_field_groups: new Map(),
+          relation_schemas: new Map(),
+          entities: new Map(mapped),
+          relations: new Map(),
+          teams: new Map(),
+          lifecycle_states: new Map(),
+          projects: new Map(),
+          content_nodes: new Map()
+        }
+      );
+    return { db, run };
+  };
+
+  const existingEntity = (id: string, data: Record<string, unknown>) => ({
+    id,
+    public_id: `CMP-${id}`,
+    schema_id: 'schema-1',
+    data,
+    project_id: 'existing-project',
+    created_at: new Date()
+  });
+
+  it('keeps the existing project and reports links that cannot be resolved', async () => {
+    const { db, run } = setup(
+      [existingEntity('target-entity', {})],
+      [['source-entity', 'target-entity']]
+    );
+
+    const result = await run(archiveEntity({}, 'source-project'));
+
+    expect(db.catalog.updateEntity).toHaveBeenCalledWith(
+      'workspace-1',
+      'target-entity',
+      expect.objectContaining({ project_id: 'existing-project' })
+    );
+    expect(result.warnings).toEqual([expect.stringContaining('project was not imported')]);
+  });
+
+  it('overwrites an entity whose restricted links are unchanged once remapped', async () => {
+    const { db, run } = setup(
+      [
+        existingEntity('target-entity', { uses: ['target-used'] }),
+        existingEntity('target-used', {})
+      ],
+      [
+        ['source-entity', 'target-entity'],
+        ['source-used', 'target-used']
+      ]
+    );
+
+    const result = await run(archiveEntity({ uses: ['source-used'] }));
+
+    expect(db.catalog.updateEntity).toHaveBeenCalledWith(
+      'workspace-1',
+      'target-entity',
+      expect.objectContaining({ data: { uses: ['target-used'] } })
+    );
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('removes links to entities that were not imported', async () => {
+    const { db, run } = setup([], []);
+    db.catalog.getSchema.mockResolvedValue({
+      ...schema,
+      fields: [{ ...schema.fields[0], groupId: undefined }],
+      groups: []
+    });
+
+    const dropped = await run(archiveEntity({ uses: ['source-skipped'] }));
+
+    expect(db.catalog.createEntity).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { uses: [] } })
+    );
+    expect(dropped.warnings).toEqual([expect.stringContaining("links in field 'Uses'")]);
   });
 });
 
