@@ -1275,7 +1275,8 @@
           to one or more projects, making the project's milestones, assessments, and planned changes available as
           project context for that entity. Within a project's entity list, users can add entities, mark each as done or
           not done for the project, clone an entity into the project as a project-scoped copy, and remove it from the
-          project.
+          project. Historical project views and baselines reflect membership as of the selected date, including
+          entities that have since been removed.
 
         - @id:ar.projects.dashboard The project home screen shows a composable dashboard of widgets scoped to that
           project, built from the same widget catalog as the workspace dashboard (stat metrics, saved-view embeds,

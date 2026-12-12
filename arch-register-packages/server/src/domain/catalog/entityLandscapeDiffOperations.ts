@@ -8,6 +8,7 @@ import type { DatabaseAdapter } from '../../db/database';
 import { requireProjectAccess, filterVisibleEntities } from '../auth/authorization';
 import { httpAssert } from '../../utils/httpAssert';
 import { listAllCatalogEntities } from './entityLoader';
+import { linkedEntityIdsAt } from '../project/db/projectEntityDatabase';
 import { reconstructEntitiesAsOf } from './entitySnapshotReconstruction';
 import { buildDiff, redactKnownDataDiff } from './entityDiff';
 import { toApiEntity, toApiHistoricalEntity } from './entityHelpers';
@@ -244,11 +245,7 @@ const reconstructState = async (
   );
 
   const linkIds = projectScope
-    ? new Set(
-        projectScope.links
-          .filter(link => link.created_at <= parseStateDate(state))
-          .map(link => link.entity_id)
-      )
+    ? linkedEntityIdsAt(projectScope.links, parseStateDate(state))
     : null;
 
   const scoped = reconstructed.filter(entity => {

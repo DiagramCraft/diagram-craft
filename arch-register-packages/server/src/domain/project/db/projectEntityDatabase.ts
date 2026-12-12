@@ -39,7 +39,18 @@ export type ProjectEntityDbResult = {
 export type ProjectEntityLinkDbResult = {
   entity_id: string;
   created_at: Date;
+  /** null while the link is current */
+  removed_at: Date | null;
 };
+
+export const linkedEntityIdsAt = (links: ProjectEntityLinkDbResult[], asOf: Date): Set<string> =>
+  new Set(
+    links
+      .filter(
+        link => link.created_at <= asOf && (link.removed_at === null || asOf < link.removed_at)
+      )
+      .map(link => link.entity_id)
+  );
 
 export type ProjectEntityDbCreate = {
   workspace: string;
@@ -73,7 +84,8 @@ export const projectEntityMapper = (row: DatabaseRow): ProjectEntityDbResult => 
 
 export const projectEntityLinkMapper = (row: DatabaseRow): ProjectEntityLinkDbResult => ({
   entity_id: String(row['entity_id']),
-  created_at: databaseDate(row['created_at'])
+  created_at: databaseDate(row['created_at']),
+  removed_at: row['removed_at'] == null ? null : databaseDate(row['removed_at'])
 });
 
 export const entityProjectMapper = (row: DatabaseRow): EntityProjectDbResult => ({
@@ -85,6 +97,7 @@ export const entityProjectMapper = (row: DatabaseRow): EntityProjectDbResult => 
 
 export type ProjectEntityDatabase = {
   listProjectEntities(ws: string, projectId: string): Promise<ProjectEntityDbResult[]>;
+  /** Current and removed links; an entity appears once per membership interval */
   listProjectEntityLinks(ws: string, projectId: string): Promise<ProjectEntityLinkDbResult[]>;
   addProjectEntity(input: ProjectEntityDbCreate): Promise<ProjectEntityDbResult>;
   updateProjectEntity(

@@ -233,7 +233,7 @@ describe('diffEntityLandscapes', () => {
     const project = { id: 'project-1', owner: 'team-1' };
     vi.mocked(db.project.projects.getProject).mockResolvedValue(project as never);
     vi.mocked(db.project.projectEntities.listProjectEntityLinks).mockResolvedValue([
-      { entity_id: 'linked-1', created_at: now }
+      { entity_id: 'linked-1', created_at: now, removed_at: null }
     ] as never);
     vi.mocked(db.catalog.listEntitiesPaginated)
       .mockResolvedValueOnce([makeEntity('owned-1')] as never)
@@ -270,6 +270,29 @@ describe('diffEntityLandscapes', () => {
       'project-1',
       expect.any(Date)
     );
+  });
+
+  it('scopes each side to the links that existed at its date', async () => {
+    const project = { id: 'project-1', owner: 'team-1' };
+    vi.mocked(db.project.projects.getProject).mockResolvedValue(project as never);
+    vi.mocked(db.project.projectEntities.listProjectEntityLinks).mockResolvedValue([
+      {
+        entity_id: 'removed',
+        created_at: new Date('2026-01-01T00:00:00.000Z'),
+        removed_at: new Date('2026-03-01T00:00:00.000Z')
+      }
+    ] as never);
+    vi.mocked(reconstructEntitiesAsOf).mockResolvedValue([makeEntity('removed')]);
+
+    const result = await diffEntityLandscapes(
+      db,
+      'ws-1',
+      {} as never,
+      state({ asOf: '2026-02-01T00:00:00.000Z', projectId: 'project-1' }),
+      state({ asOf: '2026-04-01T00:00:00.000Z', projectId: 'project-1' })
+    );
+
+    expect(result.removed.map(entity => entity._uid)).toEqual(['removed']);
   });
 
   it('omits the overdue-changes cutoff when includeOverdueChanges is set', async () => {

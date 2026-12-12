@@ -335,6 +335,13 @@ export class SqliteEntityMergeDatabase extends SqliteDatabaseBase implements Ent
         ]);
         return;
       case 'project_entity':
+        // Keep the dropped link's membership interval for historical views
+        this.run(
+          `INSERT INTO project_entity_history (workspace, project_id, entity_id, created_at, removed_at)
+           SELECT workspace, project_id, entity_id, created_at, ? FROM project_entity
+           WHERE workspace = ? AND project_id = ? AND entity_id = ?`,
+          [new Date().toISOString(), row['workspace'], row['project_id'], row['entity_id']]
+        );
         this.run(
           'DELETE FROM project_entity WHERE workspace = ? AND project_id = ? AND entity_id = ?',
           [row['workspace'], row['project_id'], row['entity_id']]
@@ -453,6 +460,10 @@ export class SqliteEntityMergeDatabase extends SqliteDatabaseBase implements Ent
       workspace,
       sourceId
     ]);
+    this.run(
+      'UPDATE project_entity_history SET entity_id = ? WHERE workspace = ? AND entity_id = ?',
+      [targetId, workspace, sourceId]
+    );
     this.run('UPDATE assessment_response SET entity_id = ? WHERE workspace = ? AND entity_id = ?', [
       targetId,
       workspace,

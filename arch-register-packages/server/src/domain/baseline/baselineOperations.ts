@@ -11,6 +11,7 @@ import type { EntityQuery } from '@arch-register/api-types/entityQueryIR';
 import type { EntityRecord, EntityLandscapeDiff } from '@arch-register/api-types/entityContract';
 import type { RelationRecord } from '@arch-register/api-types/relationContract';
 import type { DatabaseAdapter } from '../../db/database';
+import { linkedEntityIdsAt } from '../project/db/projectEntityDatabase';
 import type {
   BaselineDbResult,
   BaselineLinkDbResult,
@@ -350,7 +351,7 @@ const materialize = async (
     spec.scope.kind === 'project'
       ? await db.project.projectEntities.listProjectEntityLinks(workspace, spec.scope.projectId)
       : [];
-  const linkIds = new Set(links.map(link => link.entity_id));
+  const linkIds = linkedEntityIdsAt(links, spec.effectiveAt);
   const scopedEntities = reconstructed.filter(entity => {
     if (spec.scope.kind !== 'project') return true;
     if (spec.scope.projectScope === 'project') {
