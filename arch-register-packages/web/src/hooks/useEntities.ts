@@ -10,6 +10,7 @@ import type { EntityListOptions } from './entityListQuery';
 import {
   entitiesBySchemaQuery,
   entityBatchRelationsQuery,
+  type RelationsSnapshotOptions,
   entityCountQuery,
   entityCountsBySchemaQuery,
   entityDetailQuery,
@@ -189,11 +190,12 @@ export type EntityRelationData = {
 // Hook for fetching relations for multiple entities at once (single batch request)
 export const useMultipleEntityRelations = (
   workspaceId: string,
-  entityIds: string[]
+  entityIds: string[],
+  snapshot?: RelationsSnapshotOptions
 ): Map<string, EntityRelationData> => {
   const sortedIds = useMemo(() => [...entityIds].sort(), [entityIds]);
 
-  const { data, isLoading } = useQuery(entityBatchRelationsQuery(workspaceId, sortedIds));
+  const { data, isLoading } = useQuery(entityBatchRelationsQuery(workspaceId, sortedIds, snapshot));
 
   return useMemo(() => {
     const map = new Map<string, EntityRelationData>();

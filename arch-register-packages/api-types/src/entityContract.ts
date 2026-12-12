@@ -906,7 +906,28 @@ export const workspaceEntityContract = oc.tag('Entities').router({
       .input(
         z.object({
           params: ws,
-          body: z.object({ ids: z.array(z.string()).describe('Entity identifiers') })
+          body: z.object({
+            ids: z.array(z.string()).describe('Entity identifiers'),
+            asOf: z
+              .string()
+              .refine(value => !Number.isNaN(Date.parse(value)), 'Invalid asOf date')
+              .optional()
+              .describe(
+                'ISO 8601 date/time — if set, return relationships as they existed/will exist at this point in time'
+              ),
+            includePlannedChanges: z
+              .boolean()
+              .optional()
+              .describe(
+                'When asOf is set, whether to apply planned changes under projects. Defaults to true.'
+              ),
+            projectId: z
+              .string()
+              .optional()
+              .describe(
+                'When asOf is set, also include entities owned by or linked to this project'
+              )
+          })
         })
       )
       .output(z.record(z.string(), entityRelationsSchema)),

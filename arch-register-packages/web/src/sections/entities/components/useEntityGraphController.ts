@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { LayoutAlgorithm, LayoutOptions } from '../../../components/DependencyGraph';
 import { useMultipleEntityRelations } from '../../../hooks/useEntities';
+import type { RelationsSnapshotOptions } from '../../../queries/entities';
 import { createDiagramFromGraph } from '../../../lib/diagramFromGraph';
 import type { SerializedDiagramDocument } from '@diagram-craft/model/serialization/serializedTypes';
 import {
@@ -32,6 +33,8 @@ type UseEntityGraphControllerOptions = {
   layout?: LayoutAlgorithm;
   direction?: EntityGraphDirection;
   relationSchemaIds?: readonly string[];
+  /** Reads relationships as of a past or future date instead of the live ones. */
+  snapshot?: RelationsSnapshotOptions;
 };
 
 export const useEntityGraphController = ({
@@ -44,7 +47,8 @@ export const useEntityGraphController = ({
   maxDepth: configuredMaxDepth,
   layout: configuredLayout,
   direction: configuredDirection,
-  relationSchemaIds: configuredRelationSchemaIds
+  relationSchemaIds: configuredRelationSchemaIds,
+  snapshot
 }: UseEntityGraphControllerOptions) => {
   const rootEntities = useMemo(() => {
     if (configuredRoots && configuredRoots.length > 0) {
@@ -100,7 +104,7 @@ export const useEntityGraphController = ({
     }
   }, [configuredRelationSchemaIds]);
 
-  const relationsData = useMultipleEntityRelations(workspaceId, fetchIds);
+  const relationsData = useMultipleEntityRelations(workspaceId, fetchIds, snapshot);
 
   useEffect(() => {
     const next = collectEntityGraphIds({

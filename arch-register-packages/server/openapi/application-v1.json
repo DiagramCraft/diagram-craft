@@ -53237,6 +53237,18 @@
                       "type": "string"
                     },
                     "description": "Entity identifiers"
+                  },
+                  "asOf": {
+                    "type": "string",
+                    "description": "ISO 8601 date/time — if set, return relationships as they existed/will exist at this point in time"
+                  },
+                  "includePlannedChanges": {
+                    "type": "boolean",
+                    "description": "When asOf is set, whether to apply planned changes under projects. Defaults to true."
+                  },
+                  "projectId": {
+                    "type": "string",
+                    "description": "When asOf is set, also include entities owned by or linked to this project"
                   }
                 },
                 "required": [

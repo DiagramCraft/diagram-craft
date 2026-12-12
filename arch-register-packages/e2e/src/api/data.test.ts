@@ -568,6 +568,51 @@ test.describe('data routes', () => {
     );
   });
 
+  test('POST /api/:workspace/data/batch-relations returns the relationships of the asOf date', async ({
+    orpc,
+    seeded: _
+  }) => {
+    const tick = () => new Promise(resolve => setTimeout(resolve, 20));
+    const component = await createEntity(orpc, {
+      _schemaId: componentSchemaId,
+      _name: 'Snapshot Component',
+      system: [systemId]
+    });
+    const api = await createEntity(orpc, {
+      _schemaId: apiSchemaId,
+      _name: 'Snapshot API',
+      system: [systemId],
+      protocols: ['https-rest']
+    });
+    await tick();
+    const beforeRelation = new Date().toISOString();
+    await tick();
+    const relation = await orpc.relations.create({
+      params: { workspace: 'default' },
+      body: {
+        _schemaId: consumesApiRelationSchemaId,
+        _inEntityId: component._uid,
+        _outEntityId: api._uid
+      } as never
+    });
+    await tick();
+    const withRelation = new Date().toISOString();
+    await tick();
+    await orpc.relations.remove({ params: { workspace: 'default', id: relation._uid } });
+
+    const typedIds = async (asOf?: string) => {
+      const body = await orpc.entities.batchRelations({
+        params: { workspace: 'default' },
+        body: { ids: [component._uid], asOf }
+      });
+      return body[component._uid]!.outgoing.filter(r => r.kind === 'typed').map(r => r.entityId);
+    };
+
+    expect(await typedIds(beforeRelation)).toEqual([]);
+    expect(await typedIds(withRelation)).toEqual([api._uid]);
+    expect(await typedIds()).toEqual([]);
+  });
+
   test('POST /api/:workspace/data/batch-relations handles non-existent entity IDs gracefully', async ({
     orpc,
     seeded: _

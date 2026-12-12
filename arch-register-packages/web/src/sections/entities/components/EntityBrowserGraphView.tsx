@@ -26,6 +26,9 @@ type Props = {
   isLoading?: boolean;
   hideToolbar?: boolean;
   allowActions?: boolean;
+  projectId?: string;
+  asOf?: string;
+  includePlannedChanges?: boolean;
 };
 
 export const EntityBrowserGraphView = ({
@@ -37,7 +40,10 @@ export const EntityBrowserGraphView = ({
   onEntityClick,
   isLoading = false,
   hideToolbar = false,
-  allowActions = false
+  allowActions = false,
+  projectId,
+  asOf,
+  includePlannedChanges
 }: Props) => {
   const config = useMemo(() => normalizeEntityGraphConfig(activeViewConfig), [activeViewConfig]);
   const roots = useMemo(
@@ -55,7 +61,8 @@ export const EntityBrowserGraphView = ({
     graphName: 'Entity graph',
     maxDepth: config.maxDepth,
     direction: config.direction,
-    relationSchemaIds: config.relationSchemaIds
+    relationSchemaIds: config.relationSchemaIds,
+    snapshot: { asOf, includePlannedChanges, projectId }
   });
   const { layout, layoutOptions, setContextMenu, nodes, edges, hiddenCountMap, isAnyLoading } =
     controller;
@@ -149,7 +156,8 @@ export const EntityBrowserGraphView = ({
             renderNode={renderNode}
             onNodeClick={onEntityClick}
             onNodeContextMenu={allowActions ? handleNodeContextMenu : undefined}
-            onEdgeClick={handleEdgeClick}
+            // The relation popover only reads live data
+            onEdgeClick={asOf ? undefined : handleEdgeClick}
             highlightedIds={rootHighlight}
           />
         )}
