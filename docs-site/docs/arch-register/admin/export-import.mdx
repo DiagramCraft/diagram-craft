@@ -49,6 +49,17 @@ On import, applications are matched by key. The import preview shows the applica
 conflicts; resolve each conflict by skipping, overwriting, merging, or renaming. Schema references in dashboard
 widgets and teams in access policies follow the remapped schemas and teams of the destination workspace.
 
+### Import limits
+
+The server rejects a workspace archive that is too large before importing any of it. Server administrators can change
+the limits with environment variables.
+
+| Limit                   | Default | Environment variable         |
+|-------------------------|---------|------------------------------|
+| Uploaded archive size   | 100 MB  | `IMPORT_MAX_UPLOAD_MB`       |
+| Files in the archive    | 10,000  | `IMPORT_MAX_ENTRIES`         |
+| Total decompressed size | 256 MB  | `IMPORT_MAX_UNCOMPRESSED_MB` |
+
 ## Entity-Level Operations
 
 Entity CSV import and export are documented with the entity workflows because they are narrower operational tools tied

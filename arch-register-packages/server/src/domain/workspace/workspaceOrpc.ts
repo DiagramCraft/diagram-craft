@@ -15,7 +15,13 @@ import { exportWorkspace, calculateChecksum } from './exportOperations';
 import { parseImport } from './importParseOperations';
 import { executeImport } from './importExecutionOperations';
 import { storeImportCache, getImportCache, deleteImportCache } from './importCache';
-import { ImportArchiveValidationError, ZipBuilder, ZipExtractor } from '../../utils/zipBuilder';
+import { ZipBuilder, ZipExtractor } from '../../utils/zipBuilder';
+import {
+  ImportArchiveLimitError,
+  ImportArchiveValidationError
+} from '../../utils/zipArchiveReader';
+import { IMPORT_LIMITS } from './importLimits';
+import { createImportUploadLimit, importUploadTooLargeError } from './importUploadLimit';
 import {
   getTemplateDefinitionSummaries,
   getTemplateDependencyDescriptors,
@@ -260,10 +266,17 @@ export const workspaceManagementORPCRouter = wsRouter.router({
           });
         }
 
+        if (zipBuffer.byteLength > IMPORT_LIMITS.maxUploadBytes) {
+          throw importUploadTooLargeError(IMPORT_LIMITS.maxUploadBytes);
+        }
+
         let extracted: Awaited<ReturnType<typeof ZipExtractor.parseImportZip>>;
         try {
           extracted = await ZipExtractor.parseImportZip(zipBuffer);
         } catch (error) {
+          if (error instanceof ImportArchiveLimitError) {
+            throw new HTTPError({ status: 413, message: error.message });
+          }
           if (error instanceof ImportArchiveValidationError) {
             throw new HTTPError({ status: 400, message: error.message });
           }
@@ -350,5 +363,6 @@ export const createWorkspaceManagementORPCHandler = (
   storage?: StorageAdapter
 ) =>
   createOrpcHandler(workspaceManagementORPCRouter, {
+    ...createImportUploadLimit(IMPORT_LIMITS.maxUploadBytes),
     context: event => ({ db, storage, event: event as AuthenticatedEvent })
   });
