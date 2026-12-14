@@ -330,7 +330,7 @@ export class PostgresRelationDatabase extends PostgresDatabaseBase implements Re
       // added to the SET clause when the caller actually supplied a value (including explicit
       // null) — mirrors sqliteRelation.ts's updateRelation.
       const setClauses = ['data = $1::jsonb', 'version = $2'];
-      const params: unknown[] = [JSON.stringify(input.data), input.version];
+      const params: unknown[] = [this.json(input.data), input.version];
 
       if (input.owner !== undefined) {
         params.push(input.owner);
