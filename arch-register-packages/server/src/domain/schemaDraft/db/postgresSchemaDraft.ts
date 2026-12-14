@@ -43,7 +43,7 @@ export class PostgresSchemaDraftDatabase
 
   async lockWorkspaceDraft(workspace: string) {
     await this
-      .sql`SELECT pg_advisory_xact_lock(hashtextextended(${'schema_draft:' + workspace}, 0))`;
+      .sql`SELECT pg_advisory_xact_lock(hashtextextended(${`schema_draft:${workspace}`}, 0))`;
   }
 
   async getDraft(workspace: string) {
