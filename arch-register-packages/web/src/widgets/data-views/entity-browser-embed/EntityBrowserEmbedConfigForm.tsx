@@ -8,7 +8,10 @@ import { useMdxContext } from '../../../sections/markdown/MdxContext';
 import { useWorkspaceContext } from '../../../layouts/WorkspaceContext';
 import { EntityBrowserToolbar } from '../../../sections/entities/components/EntityBrowserToolbar';
 import { EntityBrowserView } from '../../../sections/entities/components/EntityBrowserView';
-import { stripEmptyGroups } from '../../../sections/entities/components/entityBrowserState';
+import {
+  stripEmptyGroups,
+  withLiveSearchText
+} from '../../../sections/entities/components/entityBrowserState';
 import { useEntityBrowserLocalState } from '../../../sections/entities/components/useEntityBrowserLocalState';
 import { useEntityBrowserData } from '../../../sections/entities/components/useEntityBrowserData';
 import { useEntityBrowserPagination } from '../../../sections/entities/components/useEntityBrowserPagination';
@@ -140,6 +143,12 @@ export const EntityBrowserEmbedConfigForm = ({ config, onChange }: Props) => {
       )
     );
   }, [entityQuery, schemas, relationSchemas, typeFilter]);
+  // The tree and map send the query as-is (the server ignores `q` once an `entityQuery` is
+  // present), so the search text has to be folded into it, as `useEntityBrowserData` does.
+  const previewExecutionEntityQuery = useMemo(
+    () => (previewEntityQuery ? withLiveSearchText(previewEntityQuery, q) : null),
+    [previewEntityQuery, q]
+  );
 
   // A seeded map names its level schemas; resolve them to live ids (as the rendered embed does)
   // so the Hierarchy section shows the selected types. Edits then save the resolved ids.
@@ -309,7 +318,7 @@ export const EntityBrowserEmbedConfigForm = ({ config, onChange }: Props) => {
           conditions={view === 'nested-map' || view === 'tree' ? conditions : undefined}
           entityQuery={view === 'nested-map' || view === 'tree' ? previewEntityQuery : undefined}
           executionEntityQuery={
-            view === 'nested-map' || view === 'tree' ? previewEntityQuery : undefined
+            view === 'nested-map' || view === 'tree' ? previewExecutionEntityQuery : undefined
           }
           mapOverlays={mapOverlays}
           mapDimOwnerIds={config.dimOwnerIds}
