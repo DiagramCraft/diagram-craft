@@ -19,11 +19,9 @@ import styles from './EntityBrowserEmbed.module.css';
 import { EmptyState } from '../../../components/EmptyState';
 import { buildEntityDisplayFields } from '../../../sections/entities/components/entityDisplayFields';
 import {
+  resolveActiveViewConfig,
   resolveEntityQuery,
-  resolveMapViewConfig,
-  resolveMatrixViewConfig,
-  resolveSort,
-  resolveTableFieldIds
+  resolveSort
 } from './EntityBrowserEmbedFieldResolution';
 
 type Props = {
@@ -87,11 +85,7 @@ export const EntityBrowserEmbed = ({ config }: Props) => {
 
   const resolvedActiveViewConfig = useMemo(
     () =>
-      config.view === 'relation-matrix'
-        ? resolveMatrixViewConfig(config.viewConfigs['relation-matrix'], schemas, rootSchema)
-        : config.view === 'nested-map'
-          ? resolveMapViewConfig(config.viewConfigs['nested-map'], schemas)
-          : resolveTableFieldIds(config.viewConfigs[config.view], rootSchema),
+      resolveActiveViewConfig(config.view, config.viewConfigs[config.view], schemas, rootSchema),
     [config, rootSchema, schemas]
   );
   // `_usageCount` is opt-in server-side (not free per row) — request it only when a shown column
