@@ -314,6 +314,19 @@ export class SqliteRelationDatabase extends SqliteDatabaseBase implements Relati
     );
   }
 
+  async listUnversionedRelationsAsOf(workspace: string, asOf: Date, relationIds?: string[]) {
+    if (relationIds?.length === 0) return [];
+    const filter = relationIds ? 'AND r.id IN (SELECT value FROM json_each(?))' : '';
+    return this.all(
+      `${RELATION_SELECT_SQL} WHERE r.workspace = ? AND r.created_at <= ? ${filter}
+       AND NOT EXISTS (
+         SELECT 1 FROM record_version v WHERE v.workspace = r.workspace AND v.record_id = r.id
+       )`,
+      [workspace, asOf.toISOString(), ...(relationIds ? [JSON.stringify(relationIds)] : [])],
+      relationMappers.relation
+    );
+  }
+
   async createRelation(input: RelationDbCreate) {
     this.run(
       "INSERT INTO catalog_record (id, workspace, kind, schema_id, in_record_id, out_record_id, data, owner, lifecycle, version, approval_policy_override, created_at, updated_at) VALUES (?, ?, 'relation', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",

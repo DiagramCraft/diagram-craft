@@ -97,6 +97,8 @@ const makeDb = () =>
         ...input
       })),
       createEntity: vi.fn(async input => input),
+      createEntityVersion: vi.fn(async input => input),
+      pruneAutosaveVersions: vi.fn(async () => {}),
       updateEntity: vi.fn(async (_ws, _id, input) => ({
         id: _id,
         workspace: _ws,
@@ -1922,6 +1924,20 @@ describe('workspace relation import', () => {
         in_entity_id: 'target-in',
         out_entity_id: 'target-out',
         data: { strength: 'strong' }
+      })
+    );
+    expect(db.catalog.createEntityVersion).toHaveBeenCalledWith(
+      expect.objectContaining({
+        record_id: createRelation.mock.calls[0]![0].id,
+        version_number: 2,
+        created_by: 'user-1',
+        created_at: expect.any(Date),
+        state: expect.objectContaining({
+          schema_id: 'target-relation-schema',
+          in_entity_id: 'target-in',
+          out_entity_id: 'target-out',
+          data: { strength: 'strong' }
+        })
       })
     );
   });
