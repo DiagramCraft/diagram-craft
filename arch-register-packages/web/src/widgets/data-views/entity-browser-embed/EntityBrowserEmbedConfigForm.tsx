@@ -10,7 +10,10 @@ import { useMdxContext } from '../../../sections/markdown/MdxContext';
 import { useWorkspaceContext } from '../../../layouts/WorkspaceContext';
 import { EntityBrowserToolbar } from '../../../sections/entities/components/EntityBrowserToolbar';
 import { EntityBrowserView } from '../../../sections/entities/components/EntityBrowserView';
-import { stripEmptyGroups } from '../../../sections/entities/components/entityBrowserState';
+import {
+  stripEmptyGroups,
+  withLiveSearchText
+} from '../../../sections/entities/components/entityBrowserState';
 import {
   getCompareDatesTargetDate,
   withCompareDatesTargetDate
@@ -144,6 +147,12 @@ export const EntityBrowserEmbedConfigForm = ({ config, onChange }: Props) => {
       )
     );
   }, [entityQuery, rootSchema, typeFilter, schemas, relationSchemas]);
+  // The tree and map send the query as-is (the server ignores `q` once an `entityQuery` is
+  // present), so the search text has to be folded into it, as `useEntityBrowserData` does.
+  const previewExecutionEntityQuery = useMemo(
+    () => (previewEntityQuery ? withLiveSearchText(previewEntityQuery, q) : null),
+    [previewEntityQuery, q]
+  );
 
   // A seeded view config names its fields and schemas; resolve them to live ids (as the rendered
   // embed does) so the field controls, matrix column schema and map Hierarchy show the selected
@@ -359,7 +368,7 @@ export const EntityBrowserEmbedConfigForm = ({ config, onChange }: Props) => {
               view === 'compare-dates' ? compareConditions : fetchesOwnData ? conditions : undefined
             }
             entityQuery={fetchesOwnData ? previewEntityQuery : undefined}
-            executionEntityQuery={fetchesOwnData ? previewEntityQuery : undefined}
+            executionEntityQuery={fetchesOwnData ? previewExecutionEntityQuery : undefined}
             mapOverlays={mapOverlays}
             mapDimOwnerIds={config.dimOwnerIds}
             sort={effectiveSort}

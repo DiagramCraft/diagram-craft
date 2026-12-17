@@ -9,6 +9,7 @@ import {
   getFilterValue,
   isTreeBasedView,
   stripEmptyGroups,
+  withLiveSearchText,
   type BrowserEntityRecord
 } from '../../../sections/entities/components/entityBrowserState';
 import { useEntityBrowserPagination } from '../../../sections/entities/components/useEntityBrowserPagination';
@@ -109,6 +110,12 @@ export const EntityBrowserEmbed = ({ config }: Props) => {
   const [searchText, setSearchText] = useState(config.q);
   const q = interactive ? searchText : config.q;
   const serverPaged = interactive && sort === 'name';
+  // The tree and map send the query as-is (the server ignores `q` once an `entityQuery` is
+  // present), so the search text has to be folded into it, as `useEntityBrowserData` does.
+  const treeExecutionEntityQuery = useMemo(
+    () => (resolvedEntityQuery ? withLiveSearchText(resolvedEntityQuery, q) : null),
+    [resolvedEntityQuery, q]
+  );
   const {
     pageIndex,
     pageSize,
@@ -237,7 +244,7 @@ export const EntityBrowserEmbed = ({ config }: Props) => {
               : undefined
         }
         entityQuery={fetchesOwnTree ? resolvedEntityQuery : undefined}
-        executionEntityQuery={fetchesOwnTree ? resolvedEntityQuery : undefined}
+        executionEntityQuery={fetchesOwnTree ? treeExecutionEntityQuery : undefined}
         mapOverlays={mapOverlays}
         mapDimOwnerIds={config.dimOwnerIds}
         sort={sort}
