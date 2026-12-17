@@ -78,7 +78,8 @@
           (arbitrary filter conditions, sort, and table/cards/tree/map views) for users who need finer-grained control.
           Table column headers are clickable to sort by any column, ascending or descending, and an entity browser
           widget can have its own title and a maximum number of rows, or be switched to an interactive mode with a
-          search box and pagination (table and cards views).
+          search box and pagination (table and cards views). If a configured entity type is unavailable, the widget
+          and its configuration preview display a message. The entity type can be selected again in the widget configuration.
           The Add widget dialog groups the catalog into Metrics, Data views, Visualizations, and Content & layout,
           gives each widget a one-line description of what it shows, and has a search box; the wiki editor's `/`
           insert menu groups the wiki-supported blocks and inline items the same way, with the same names and
