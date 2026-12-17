@@ -4,6 +4,7 @@ import { useEffect, useMemo } from 'react';
 import { TbChevronLeft, TbChevronRight } from 'react-icons/tb';
 import { Button } from '@diagram-craft/app-components/Button';
 import { NumberInput } from '@diagram-craft/app-components/NumberInput';
+import { Select } from '@diagram-craft/app-components/Select';
 import { useMdxContext } from '../../../sections/markdown/MdxContext';
 import { useWorkspaceContext } from '../../../layouts/WorkspaceContext';
 import { EntityBrowserToolbar } from '../../../sections/entities/components/EntityBrowserToolbar';
@@ -28,12 +29,14 @@ import { resolveConfigVariables } from '../../../sections/dashboard/resolveSideb
 import { EntityBrowserEmbedAdvancedConfig } from './EntityBrowserEmbedAdvancedConfig';
 import { resolveMapOverlays } from '../../../sections/entities/components/mapOverlays';
 import {
+  resolveEmbedSchema,
   resolveEntityQuery,
   resolveMapViewConfig,
   resolveSort
 } from './EntityBrowserEmbedFieldResolution';
 import { FormGroup } from '../../../components/FormGroup';
 import { FormGrid } from '../../../components/FormGrid';
+import { EmptyState } from '../../../components/EmptyState';
 import styles from './EntityBrowserEmbedConfigForm.module.css';
 
 type Props = ConfigFormProps<EntityBrowserEmbedConfig>;
@@ -106,16 +109,13 @@ export const EntityBrowserEmbedConfigForm = ({ config, onChange }: Props) => {
     onChange
   ]);
 
-  // Same schemaName -> id resolution the rendered embed does, so the preview matches it.
-  const schemaNameId = config.schemaName
-    ? schemas.find(schema => schema.name === config.schemaName)?.id
-    : undefined;
-  const typeFilter = conditionTypeFilter ?? schemaNameId ?? null;
-  // A seeded sort may name its field; resolve it to the live id so the preview sorts too.
-  const effectiveSort = resolveSort(
-    sort,
-    typeFilter ? schemas.find(schema => schema.id === typeFilter) : undefined
+  const { rootSchema, typeFilter, missingSchema } = resolveEmbedSchema(
+    schemas,
+    config.schemaName,
+    conditionTypeFilter
   );
+  // A seeded sort may name its field; resolve it to the live id so the preview sorts too.
+  const effectiveSort = resolveSort(sort, rootSchema);
 
   // The stored query may carry field NAMES and `$variable` references that only make sense at
   // render time (see EntityBrowserEmbedFieldResolution.ts / resolveSidebarVariableReferences.ts).
@@ -127,7 +127,6 @@ export const EntityBrowserEmbedConfigForm = ({ config, onChange }: Props) => {
     const variables = Object.fromEntries(
       [...JSON.stringify(entityQuery).matchAll(/\$(\w+)/g)].map(([, name]) => [name!, ''])
     );
-    const rootSchema = typeFilter ? schemas.find(schema => schema.id === typeFilter) : undefined;
     return stripEmptyGroups(
       resolveEntityQuery(
         resolveConfigVariables(
@@ -138,7 +137,7 @@ export const EntityBrowserEmbedConfigForm = ({ config, onChange }: Props) => {
         typeFilter
       )
     );
-  }, [entityQuery, schemas, typeFilter]);
+  }, [entityQuery, rootSchema, typeFilter]);
 
   // A seeded map names its level schemas; resolve them to live ids (as the rendered embed does)
   // so the Hierarchy section shows the selected types. Edits then save the resolved ids.
@@ -148,14 +147,8 @@ export const EntityBrowserEmbedConfigForm = ({ config, onChange }: Props) => {
     [view, activeViewConfig, schemas]
   );
   const mapOverlays = useMemo(
-    () =>
-      view === 'nested-map'
-        ? resolveMapOverlays(
-            config.overlays,
-            typeFilter ? schemas.find(schema => schema.id === typeFilter) : undefined
-          )
-        : undefined,
-    [view, config.overlays, typeFilter, schemas]
+    () => (view === 'nested-map' ? resolveMapOverlays(config.overlays, rootSchema) : undefined),
+    [view, config.overlays, rootSchema]
   );
 
   const displayFields = useMemo(
@@ -202,13 +195,36 @@ export const EntityBrowserEmbedConfigForm = ({ config, onChange }: Props) => {
       pageIndex,
       pageSize,
       activeViewConfig,
-      entityQuery: previewEntityQuery
+      entityQuery: previewEntityQuery,
+      enabled: !missingSchema
     });
 
   return (
     <div className={styles.body}>
       <FormGroup label="Options" supplementaryLabel="(optional)" variant="simple">
         <FormGrid>
+          {(config.schemaName || missingSchema) && (
+            <FormGrid.Row label="Entity type">
+              <Select.Root
+                aria-label="Entity type"
+                value={rootSchema?.id ?? ''}
+                placeholder="Select an entity type…"
+                onChange={value => {
+                  if (!value) return;
+                  setConditions([
+                    ...conditions.filter(c => c.fieldId !== '_schemaId' || c.op !== 'equals'),
+                    { fieldId: '_schemaId', op: 'equals', value }
+                  ]);
+                }}
+              >
+                {schemas.map(schema => (
+                  <Select.Item key={schema.id} value={schema.id}>
+                    {schema.name}
+                  </Select.Item>
+                ))}
+              </Select.Root>
+            </FormGrid.Row>
+          )}
           <FormGrid.Row label="Max rows">
             <NumberInput
               value={config.limit ?? ''}
@@ -288,38 +304,42 @@ export const EntityBrowserEmbedConfigForm = ({ config, onChange }: Props) => {
         }
       />
       <div className={styles.viewArea}>
-        <EntityBrowserView
-          view={view}
-          rows={filtered}
-          schemaMap={schemaMap}
-          schemas={schemas}
-          relationSchemas={relationSchemas}
-          lifecycleStates={lifecycleStates}
-          projects={projects}
-          workspaceId={workspaceSlug}
-          projectId={projectId}
-          projectScope={projectScope}
-          q={q}
-          typeFilter={typeFilter}
-          ownerFilter={ownerFilter}
-          statusFilter={statusFilter}
-          activeViewConfig={resolvedActiveViewConfig}
-          // The map and tree fetch their own data, so they need the resolved query and conditions.
-          conditions={view === 'nested-map' || view === 'tree' ? conditions : undefined}
-          entityQuery={view === 'nested-map' || view === 'tree' ? previewEntityQuery : undefined}
-          executionEntityQuery={
-            view === 'nested-map' || view === 'tree' ? previewEntityQuery : undefined
-          }
-          mapOverlays={mapOverlays}
-          mapDimOwnerIds={config.dimOwnerIds}
-          sort={effectiveSort}
-          onSortChange={setSort}
-          displayFields={displayFields}
-          isLoading={isLoading}
-          mode={{ kind: 'configure', onConfigChange: setActiveViewConfig }}
-        />
+        {missingSchema ? (
+          <EmptyState compact title={`Schema '${missingSchema}' not found`} />
+        ) : (
+          <EntityBrowserView
+            view={view}
+            rows={filtered}
+            schemaMap={schemaMap}
+            schemas={schemas}
+            relationSchemas={relationSchemas}
+            lifecycleStates={lifecycleStates}
+            projects={projects}
+            workspaceId={workspaceSlug}
+            projectId={projectId}
+            projectScope={projectScope}
+            q={q}
+            typeFilter={typeFilter}
+            ownerFilter={ownerFilter}
+            statusFilter={statusFilter}
+            activeViewConfig={resolvedActiveViewConfig}
+            // The map and tree fetch their own data, so they need the resolved query and conditions.
+            conditions={view === 'nested-map' || view === 'tree' ? conditions : undefined}
+            entityQuery={view === 'nested-map' || view === 'tree' ? previewEntityQuery : undefined}
+            executionEntityQuery={
+              view === 'nested-map' || view === 'tree' ? previewEntityQuery : undefined
+            }
+            mapOverlays={mapOverlays}
+            mapDimOwnerIds={config.dimOwnerIds}
+            sort={effectiveSort}
+            onSortChange={setSort}
+            displayFields={displayFields}
+            isLoading={isLoading}
+            mode={{ kind: 'configure', onConfigChange: setActiveViewConfig }}
+          />
+        )}
       </div>
-      {isPagedBrowse && (
+      {isPagedBrowse && !missingSchema && (
         <div className={styles.pagination}>
           <LabeledSelect
             label="Page Size"

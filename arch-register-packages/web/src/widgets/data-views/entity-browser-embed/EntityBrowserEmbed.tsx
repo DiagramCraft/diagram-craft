@@ -19,6 +19,7 @@ import styles from './EntityBrowserEmbed.module.css';
 import { EmptyState } from '../../../components/EmptyState';
 import { buildEntityDisplayFields } from '../../../sections/entities/components/entityDisplayFields';
 import {
+  resolveEmbedSchema,
   resolveEntityQuery,
   resolveMapViewConfig,
   resolveMatrixViewConfig,
@@ -38,14 +39,11 @@ export const EntityBrowserEmbed = ({ config }: Props) => {
 
   const isTreeBased = isTreeBasedView(config.view);
 
-  // `schemaName` (a seeded, cross-workspace config's only safe way to reference a schema — its
-  // actual id is workspace-specific) resolves to an id here at render time, same as
-  // `dashboardSidebarConfigSchema.schemaName` does; an explicit `_schemaId` condition still wins if
-  // both are present.
-  const schemaNameId = config.schemaName
-    ? schemas.find(schema => schema.name === config.schemaName)?.id
-    : undefined;
-  const typeFilter = getFilterValue(config.conditions, '_schemaId') ?? schemaNameId ?? null;
+  const { rootSchema, typeFilter, missingSchema } = resolveEmbedSchema(
+    schemas,
+    config.schemaName,
+    getFilterValue(config.conditions, '_schemaId')
+  );
   const ownerFilter = getFilterValue(config.conditions, '_owner');
   const statusFilter = getFilterValue(config.conditions, '_lifecycle');
 
@@ -62,7 +60,6 @@ export const EntityBrowserEmbed = ({ config }: Props) => {
   // The root schema an `entityQuery`'s field NAMEs (see `EntityBrowserEmbedConfig`'s doc comment)
   // and `viewConfigs.table.fieldIds` resolve against — the same reason `schemaName` above isn't
   // used as a raw id directly.
-  const rootSchema = typeFilter ? schemas.find(schema => schema.id === typeFilter) : undefined;
   const resolvedEntityQuery = useMemo(() => {
     if (!config.entityQuery) return null;
     // An unselected sidebar facet leaves an empty `in` (see `dashboardSidebarVariables.ts`), which
@@ -159,10 +156,14 @@ export const EntityBrowserEmbed = ({ config }: Props) => {
     pageIndex: interactive ? pageIndex : 0,
     pageSize: interactive ? pageSize : 0,
     disablePaging: !interactive,
-    enabled: !!workspaceSlug && !isTreeBased,
+    enabled: !!workspaceSlug && !isTreeBased && !missingSchema,
     activeViewConfig: resolvedActiveViewConfig,
     includeUsageCount
   });
+
+  if (missingSchema) {
+    return <EmptyState compact title={`Schema '${missingSchema}' not found`} />;
+  }
 
   if (!isLoading) hasLoaded.current = true;
 

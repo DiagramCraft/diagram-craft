@@ -34,7 +34,8 @@ export const entityBrowserEmbedConfigSchema = z.object({
    * Schema display NAME to scope the browser to, resolved to a schema id at render time (mirrors
    * `dashboardSidebarConfigSchema.schemaName`) — for a seeded, cross-workspace config, where the
    * actual schema id isn't stable. Takes effect alongside (not instead of) any `_schemaId`
-   * condition already in `conditions`. Not authorable via the embed's own config form yet.
+   * condition already in `conditions`, which takes precedence. An unavailable schema is shown
+   * in the widget and can be rebound to a schema id via the config form.
    */
   schemaName: z.string().optional(),
   /** Shows at most this many rows (after sorting). Unset shows all matching rows. */
