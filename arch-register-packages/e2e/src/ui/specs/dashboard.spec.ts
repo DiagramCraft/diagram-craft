@@ -91,6 +91,44 @@ test.describe('dashboard section', () => {
     await expect(page.getByRole('heading', { name: 'Filtered entities' })).toBeVisible();
   });
 
+  test('seeded retention assignments load in the entity browser settings', async ({ page }) => {
+    await page.goto(`/${defaultWorkspace.slug}/apps/risk-compliance/retention`);
+
+    const publishedRow = page.getByRole('row').filter({ hasText: 'Customer Credentials' });
+    await expect(publishedRow).toContainText('Three-Year Operational');
+    const publishedCells = await publishedRow.getByRole('cell').allTextContents();
+
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.getByRole('button', { name: 'Edit widget' }).click();
+
+    const dialog = page.getByRole('alertdialog', { name: 'Entity browser' });
+    const previewRow = dialog.getByRole('row').filter({ hasText: 'Customer Credentials' });
+    await expect(previewRow.getByRole('cell')).toHaveText(publishedCells);
+  });
+
+  test('seeded asset coverage loads in the entity browser settings', async ({ page }) => {
+    await page.goto(`/${defaultWorkspace.slug}/apps/risk-compliance/controls`);
+    await page.getByRole('tab', { name: 'Coverage' }).click();
+
+    const title = 'Coverage by information asset (fewest controls first)';
+    const publishedRow = page.getByRole('row').filter({ hasText: 'Customer Credentials' });
+    await expect(publishedRow.getByRole('cell')).toHaveText(['Customer Credentials', '1', '0']);
+
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.getByRole('button', { name: 'Edit widget' }).click();
+    const tabsDialog = page.getByRole('alertdialog', { name: 'Tabs' });
+    await tabsDialog.locator('input[aria-label="Tab label"][value="Coverage"]').click();
+    await tabsDialog
+      .locator('.react-grid-item')
+      .filter({ hasText: title })
+      .getByRole('button', { name: 'Edit widget' })
+      .click();
+
+    const dialog = page.getByRole('alertdialog', { name: 'Entity browser' });
+    const previewRow = dialog.getByRole('row').filter({ hasText: 'Customer Credentials' });
+    await expect(previewRow.getByRole('cell')).toHaveText(['Customer Credentials', '1', '0']);
+  });
+
   test('admin can add and retitle widgets on a workspace dashboard', async ({ page }) => {
     const homePage = new HomePage(page, defaultWorkspace.slug);
     const dashboardName = `Widget titles ${Date.now()}`;

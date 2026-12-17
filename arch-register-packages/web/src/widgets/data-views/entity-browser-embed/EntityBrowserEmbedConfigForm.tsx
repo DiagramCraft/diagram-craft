@@ -135,10 +135,11 @@ export const EntityBrowserEmbedConfigForm = ({ config, onChange }: Props) => {
           variables
         ) as typeof entityQuery,
         rootSchema,
-        typeFilter
+        typeFilter,
+        { schemas, relationSchemas }
       )
     );
-  }, [entityQuery, schemas, typeFilter]);
+  }, [entityQuery, schemas, relationSchemas, typeFilter]);
 
   // A seeded map names its level schemas; resolve them to live ids (as the rendered embed does)
   // so the Hierarchy section shows the selected types. Edits then save the resolved ids.
