@@ -1,10 +1,104 @@
 import { expect } from '@playwright/test';
+import { randomBadge } from '../../helpers/isolatedWorkspace';
 import { test } from '../fixtures';
 import { HomePage } from '../pages/HomePage';
 import { workspaceEntitiesRoute } from '../support/routes';
 import { defaultWorkspace } from '../support/workspaces';
 
 test.describe('dashboard section', () => {
+  test('seeded risk coverage widget stays scoped after a schema rename and can be rebound', async ({
+    page
+  }) => {
+    const applicationApi = '/api/application/v1';
+    const created = await page.request.post(`${applicationApi}/workspaces`, {
+      data: { name: `Risk coverage ${Date.now()}`, badge: randomBadge() }
+    });
+    await expect(created).toBeOK();
+    const { id: workspaceId, url_slug: workspace } = (await created.json()) as {
+      id: string;
+      url_slug: string;
+    };
+    const workspaceApi = `${applicationApi}/${workspace}`;
+
+    try {
+      const createSchema = async (name: string) => {
+        const response = await page.request.post(`${workspaceApi}/schemas`, {
+          data: { name, key_prefix: randomBadge() }
+        });
+        await expect(response).toBeOK();
+        return (await response.json()) as { id: string };
+      };
+      const risk = await createSchema('Risk');
+      const control = await createSchema('Control');
+      const riskName = 'Sample risk';
+      const controlName = 'Unrelated control';
+      for (const [schema, name] of [
+        [risk, riskName],
+        [control, controlName]
+      ] as const) {
+        await expect(
+          await page.request.post(`${workspaceApi}/data`, {
+            data: { _schemaId: schema.id, _name: name }
+          })
+        ).toBeOK();
+      }
+
+      const dashboardUrl = `/${workspace}/apps/risk-compliance/controls?tab=coverage`;
+      const widgetTitle = 'Coverage by risk (weakest first)';
+      const riskWidget = page.getByText(widgetTitle, { exact: true }).locator('../../..');
+      await page.goto(dashboardUrl);
+      await expect(riskWidget.getByText(riskName, { exact: true })).toBeVisible();
+      await expect(riskWidget.getByText(controlName, { exact: true })).toHaveCount(0);
+
+      await expect(
+        await page.request.put(`${workspaceApi}/schemas/${risk.id}`, {
+          data: { name: 'Renamed Risk' }
+        })
+      ).toBeOK();
+      await page.reload();
+      await expect(riskWidget.getByText("Schema 'Risk' not found")).toBeVisible();
+      await expect(riskWidget.getByRole('row')).toHaveCount(0);
+
+      const homePage = new HomePage(page, workspace);
+      await homePage.enterEditMode();
+      await page.getByRole('button', { name: 'Edit widget' }).click();
+      const tabsDialog = page.getByRole('alertdialog', { name: 'Tabs' });
+      await tabsDialog.getByRole('textbox', { name: 'Tab label' }).nth(1).click();
+      await tabsDialog
+        .getByText(widgetTitle, { exact: true })
+        .locator('../../..')
+        .getByRole('button', { name: 'Edit widget' })
+        .click();
+
+      const configDialog = page.getByRole('alertdialog', { name: 'Entity browser' });
+      await expect(configDialog.getByText("Schema 'Risk' not found")).toBeVisible();
+      await expect(configDialog.getByRole('row')).toHaveCount(0);
+      await configDialog.getByRole('combobox', { name: 'Entity type' }).click();
+      await page.getByRole('option', { name: 'Renamed Risk', exact: true }).click();
+      await expect(configDialog.getByText(riskName, { exact: true })).toBeVisible();
+      await expect(configDialog.getByText(controlName, { exact: true })).toHaveCount(0);
+      await configDialog.getByRole('button', { name: 'Save', exact: true }).click();
+      await tabsDialog.getByRole('button', { name: 'Save', exact: true }).click();
+      const savedDashboard = page.waitForResponse(
+        response =>
+          response.url().includes(`${workspaceApi}/dashboards/`) &&
+          response.request().method() === 'PATCH'
+      );
+      await homePage.saveDashboard();
+      const saved = await savedDashboard;
+      expect(saved.ok(), await saved.text()).toBe(true);
+      await homePage.expectEditModeAvailable();
+
+      await page.reload();
+      await expect(riskWidget.getByText(riskName, { exact: true })).toBeVisible();
+      await expect(riskWidget.getByText(controlName, { exact: true })).toHaveCount(0);
+    } finally {
+      await expect(
+        await page.request.delete(`${applicationApi}/workspaces/${workspaceId}`)
+      ).toBeOK();
+    }
+  });
+
   test('admin can enter edit mode, add a widget, and see it persist on reload @quick', async ({
     page
   }) => {
