@@ -578,6 +578,16 @@ export const relationToBaseState = (row: RelationDbResult): Record<string, unkno
   updated_at: row.updated_at
 });
 
+/** Returns the only mutable part of a relation proposal, if it is a field-value object. */
+export const getRelationProposalData = (
+  state: Record<string, unknown> | null
+): Record<string, unknown> | undefined => {
+  const data = state?.['data'];
+  return data != null && typeof data === 'object' && !Array.isArray(data)
+    ? (data as Record<string, unknown>)
+    : undefined;
+};
+
 /** Flattens relation field data to top level for audit logging, mirroring `flattenEntityAuditFields`. */
 export const flattenRelationAuditFields = (row: RelationDbResult): Record<string, unknown> => ({
   _schemaId: row.schema_id,

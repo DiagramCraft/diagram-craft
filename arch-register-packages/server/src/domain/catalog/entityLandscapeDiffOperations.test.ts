@@ -3,14 +3,16 @@ import { buildAuthorizationContext, type TeamRole } from '@arch-register/permiss
 import type { DatabaseAdapter } from '../../db/database';
 import type { EntityLandscapeDiffState } from '@arch-register/api-types/entityContract';
 import type { EntityDbResult, SchemaDbResult } from './db/catalogDatabase';
-import type { RelationDbResult } from './db/relationDatabase';
+import type { RelationDbResult, RelationSchemaDbResult } from './db/relationDatabase';
 
 vi.mock('../auth/authorization', () => ({
   filterVisibleEntities: (_authCtx: unknown, entities: EntityDbResult[]) => entities,
+  canAccessProject: () => true,
   requireProjectAccess: vi.fn()
 }));
 
-vi.mock('./entitySnapshotReconstruction', () => ({
+vi.mock('./entitySnapshotReconstruction', async importOriginal => ({
+  ...(await importOriginal<typeof import('./entitySnapshotReconstruction')>()),
   reconstructEntitiesAsOf: vi.fn()
 }));
 
@@ -166,7 +168,8 @@ const unrestrictedSecretSchema = {
 const db = {
   project: {
     projects: {
-      getProject: vi.fn(async () => null)
+      getProject: vi.fn(async () => null),
+      listProjects: vi.fn(async () => [])
     },
     projectEntities: {
       listProjectEntityLinks: vi.fn(async () => [])
@@ -175,6 +178,8 @@ const db = {
   catalog: {
     listEntitiesPaginated: vi.fn(async () => []),
     listSchemas: vi.fn(async () => []),
+    listRelationVersionsAsOf: vi.fn(async () => []),
+    listPlannedRelationChangesAsOf: vi.fn(async () => []),
     getSchema: vi.fn(
       async (workspace: string, id: string) =>
         (await db.catalog.listSchemas(workspace)).find(schema => schema.id === id) ?? null
@@ -873,7 +878,7 @@ describe('diffEntityLandscapes', () => {
       relation_approval_policy: 'disabled',
       created_at: new Date('2020-01-01T00:00:00.000Z'),
       updated_at: now
-    } as never;
+    } as unknown as RelationSchemaDbResult;
 
     const makeOwnerSchema = (createdAt: Date, groupId?: string) => {
       const inField = {
@@ -1039,6 +1044,114 @@ describe('diffEntityLandscapes', () => {
       ]);
       expect(result.relations.changed[0]!.relation['secretNote']).toBeUndefined();
     });
+
+    it.each([false, true])(
+      'preserves schema and redacts legacy planned snapshots in project comparisons (authorized: %s)',
+      async authorized => {
+        const { reconstructRelationsAsOf: reconstruct } = await vi.importActual<
+          typeof import('./relationSnapshotReconstruction')
+        >('./relationSnapshotReconstruction');
+        const relation = makeRelation('r1', {
+          data: { note: 'live', secretNote: 'live secret' }
+        });
+        const { relationToBaseState } = await import('./relationHelpers');
+        const unrestrictedSchema = {
+          ...relationSchema,
+          id: 'open-schema',
+          fields: relationSchema.fields.map(field => ({ ...field, groupId: undefined })),
+          groups: []
+        };
+        vi.mocked(db.relation.listRelationSchemas).mockResolvedValue([
+          relationSchema,
+          unrestrictedSchema
+        ] as never);
+        vi.mocked(db.catalog.listSchemas).mockResolvedValue([
+          makeOwnerSchema(new Date('2020-01-01T00:00:00.000Z'))
+        ] as never);
+        vi.mocked(db.catalog.getEntity).mockImplementation(
+          async (_ws, id) => ({ id, name: id, schema_id: 'owner-schema' }) as never
+        );
+        vi.mocked(db.project.projects.getProject).mockImplementation(
+          async (_ws, id) => ({ id, owner: null }) as never
+        );
+        vi.mocked(db.project.projects.listProjects).mockResolvedValue([
+          { id: 'project-a', owner: null },
+          { id: 'project-b', owner: null }
+        ] as never);
+        vi.mocked(db.catalog.listRelationVersionsAsOf).mockResolvedValue([
+          {
+            record_id: relation.id,
+            kind: 'autosave',
+            created_at: now,
+            state: relationToBaseState(relation)
+          }
+        ] as never);
+        vi.mocked(db.catalog.listPlannedRelationChangesAsOf).mockResolvedValue(
+          ['project-a', 'project-b'].map(projectId => ({
+            id: projectId,
+            entity_id: relation.id,
+            case_revision_id: projectId,
+            revision_number: 1,
+            project_id: projectId,
+            target_date: '2099-01-01',
+            milestone_id: null,
+            created_at: now,
+            proposed_state: {
+              schema_id: 'open-schema',
+              in_entity_id: 'fake-in',
+              out_entity_id: 'fake-out',
+              owner: 'fake-owner',
+              version: 99,
+              data: { note: projectId, secretNote: `${projectId} secret` }
+            }
+          })) as never
+        );
+        vi.mocked(reconstructEntitiesAsOf).mockResolvedValue([]);
+        vi.mocked(reconstructRelationsAsOf).mockImplementation(reconstruct);
+
+        const scenario = (projectId: string) =>
+          state({
+            asOf: '2099-02-01T00:00:00.000Z',
+            projectId,
+            projectScope: 'all',
+            includePlannedChanges: true,
+            includeOverdueChanges: true
+          });
+        const result = await diffEntityLandscapes(
+          db,
+          'ws-1',
+          authCtxWithTeamRoles(authorized ? { 'team-restricted': ['team_reviewer'] } : {}),
+          scenario('project-a'),
+          scenario('project-b')
+        );
+
+        const data = (note: string) =>
+          authorized ? { note, secretNote: `${note} secret` } : { note };
+        expect(result.relations.changed).toEqual([
+          {
+            relation: expect.objectContaining({
+              _uid: relation.id,
+              _schema: { id: relation.schema_id, name: relation.schema_name },
+              _in: { id: relation.in_entity_id, name: relation.in_entity_id },
+              _out: { id: relation.out_entity_id, name: relation.out_entity_id },
+              _owner: null,
+              _version: 1,
+              ...data('project-b')
+            }),
+            diff: {
+              data: {
+                before: data('project-a'),
+                after: data('project-b'),
+                current: data('live')
+              }
+            }
+          }
+        ]);
+        if (!authorized) {
+          expect(result.relations.changed[0]!.relation).not.toHaveProperty('secretNote');
+        }
+      }
+    );
 
     it('excludes a relation the caller cannot view through either endpoint', async () => {
       vi.mocked(db.relation.listRelationSchemas).mockResolvedValue([relationSchema] as never);

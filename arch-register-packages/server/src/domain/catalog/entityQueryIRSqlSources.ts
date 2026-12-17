@@ -837,7 +837,7 @@ const buildTemporalRelationSource = (state: EntityQuerySqlRenderState): string =
       UNION ALL
       SELECT future_relation_state.record_id,
              future_relation_state.workspace,
-             ${state.dialectAdapter.mergeJson(
+             ${state.dialectAdapter.applyRelationProposal(
                'future_relation_state.state',
                'event.proposed_state'
              )},

@@ -14,6 +14,7 @@ import type { ChangeCase, ChangeCaseMember } from '@arch-register/api-types/chan
 import { asRecord, getCaseOrThrow, getProjectOrThrow } from './changeCaseContext';
 import { canViewTypedRelation } from './relationAccessControl';
 import type { SchemaDbResult } from './db/catalogDatabase';
+import { getRelationProposalData } from './relationHelpers';
 
 type MemberVisibility = { kind: 'entity' } | { kind: 'relation'; dataVisible: boolean };
 
@@ -133,7 +134,10 @@ export const toApiChangeCase = async (
 
       const getSchema = visibility.kind === 'relation' ? getRelationSchema : getEntitySchema;
       const baseSchemaId = member.base_state['schema_id'];
-      const proposedSchemaId = member.proposed_state['schema_id'] ?? baseSchemaId;
+      const proposedSchemaId =
+        visibility.kind === 'relation'
+          ? baseSchemaId
+          : (member.proposed_state['schema_id'] ?? baseSchemaId);
       const [baseSchema, proposedSchema] = await Promise.all([
         typeof baseSchemaId === 'string' ? getSchema(baseSchemaId) : null,
         typeof proposedSchemaId === 'string' ? getSchema(proposedSchemaId) : null
@@ -172,7 +176,22 @@ export const toApiMember = (
   relation_id: visibility.kind === 'relation' ? member.entity_id : null,
   base_version: member.base_version,
   base_state: redactMemberStateData(member.base_state, authCtx, baseSchema, visibility),
-  proposed_state: redactMemberStateData(member.proposed_state, authCtx, proposedSchema, visibility),
+  proposed_state: redactMemberStateData(
+    visibility.kind === 'relation'
+      ? {
+          ...Object.fromEntries(
+            Object.entries(member.base_state).filter(([key]) =>
+              Object.hasOwn(member.proposed_state, key)
+            )
+          ),
+          data:
+            getRelationProposalData(member.proposed_state) ?? asRecord(member.base_state['data'])
+        }
+      : member.proposed_state,
+    authCtx,
+    visibility.kind === 'relation' ? baseSchema : proposedSchema,
+    visibility
+  ),
   applied_version_id: member.applied_version_id
 });
 

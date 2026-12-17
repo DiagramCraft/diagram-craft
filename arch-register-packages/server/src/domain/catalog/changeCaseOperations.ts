@@ -21,13 +21,10 @@ import {
 } from './changeCaseContext';
 import {
   requireNoRestrictedCaseMemberWrites,
-  requireNoRestrictedRelationCaseMemberWrites
+  prepareRelationCaseMemberState
 } from './changeCaseMutationAuthorization';
 import { toApiChangeCase } from './changeCaseReadOperations';
-import {
-  assertRelationProposalEndpointsUnchanged,
-  requireRelationCaseMemberEditAccess
-} from './relationHelpers';
+import { requireRelationCaseMemberEditAccess } from './relationHelpers';
 
 export const addEntityToChangeCase = async (
   db: DatabaseAdapter,
@@ -113,9 +110,7 @@ export const addRelationToChangeCase = async (
         message: `Relation '${body.relationId}' not found`
       });
       await requireRelationCaseMemberEditAccess(db, ws, authCtx, relation);
-      assertRelationProposalEndpointsUnchanged(relation, body.proposedState);
-
-      await requireNoRestrictedRelationCaseMemberWrites(
+      const proposedState = await prepareRelationCaseMemberState(
         db,
         ws,
         authCtx,
@@ -132,7 +127,7 @@ export const addRelationToChangeCase = async (
       await db.changeCase.addMember(
         ws,
         revision.id,
-        buildRelationMemberInput(relation, body.proposedState)
+        buildRelationMemberInput(relation, proposedState)
       );
 
       return toApiChangeCase(db, ws, changeCase, authCtx);
@@ -206,6 +201,7 @@ export const updateChangeCaseMemberProposedState = async (
 
       const subject = await getCaseMemberSubject(db, ws, member.entity_id);
       httpAssert.present(subject, { status: 404, message: 'Record not found' });
+      let proposedState = body.proposedState;
       if (subject.kind === 'entity') {
         requireEntityAction(
           authCtx,
@@ -222,8 +218,7 @@ export const updateChangeCaseMemberProposedState = async (
         );
       } else {
         await requireRelationCaseMemberEditAccess(db, ws, authCtx, subject.relation);
-        assertRelationProposalEndpointsUnchanged(subject.relation, body.proposedState);
-        await requireNoRestrictedRelationCaseMemberWrites(
+        proposedState = await prepareRelationCaseMemberState(
           db,
           ws,
           authCtx,
@@ -235,7 +230,7 @@ export const updateChangeCaseMemberProposedState = async (
       const updated = await db.changeCase.updateMemberProposedState(
         ws,
         memberId,
-        body.proposedState,
+        proposedState,
         {}
       );
       httpAssert.present(updated, { status: 404, message: 'Change case member not found' });

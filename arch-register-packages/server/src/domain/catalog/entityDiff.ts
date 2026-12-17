@@ -2,6 +2,7 @@ import type { WorkspaceAuthorizationContext } from '@arch-register/permissions';
 import {
   filterKnownRestrictedFieldGroups,
   filterRestrictedFieldGroups,
+  type FieldGroupSchemaRoot,
   type FieldGroupSchemaShape
 } from '../auth/fieldGroupAccessControl';
 
@@ -88,7 +89,8 @@ export const redactKnownDataDiff = (
   diff: Record<string, EntityFieldDiff>,
   authCtx: WorkspaceAuthorizationContext | null,
   fromSchema: FieldGroupSchemaShape | null,
-  toSchema: FieldGroupSchemaShape | null
+  toSchema: FieldGroupSchemaShape | null,
+  schemaRoot: FieldGroupSchemaRoot = 'entity'
 ): Record<string, EntityFieldDiff> => {
   const dataDiff = diff.data;
   if (!dataDiff) return diff;
@@ -96,12 +98,14 @@ export const redactKnownDataDiff = (
   const before = filterKnownRestrictedFieldGroups(
     authCtx,
     fromSchema,
-    (dataDiff.before ?? {}) as Record<string, unknown>
+    (dataDiff.before ?? {}) as Record<string, unknown>,
+    schemaRoot
   );
   const after = filterKnownRestrictedFieldGroups(
     authCtx,
     toSchema,
-    (dataDiff.after ?? {}) as Record<string, unknown>
+    (dataDiff.after ?? {}) as Record<string, unknown>,
+    schemaRoot
   );
 
   const { data: _data, ...rest } = diff;
