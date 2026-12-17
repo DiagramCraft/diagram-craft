@@ -33,6 +33,25 @@ export type FieldResolutionContext = {
   relationSchemas: readonly RelationSchema[];
 };
 
+/** An explicit schema id takes precedence over a seed-authored schema name. */
+export const resolveEmbedSchema = (
+  schemas: readonly EntitySchema[],
+  schemaName: string | undefined,
+  conditionSchemaId: string | null
+) => {
+  const rootSchema =
+    conditionSchemaId != null
+      ? schemas.find(schema => schema.id === conditionSchemaId)
+      : schemaName
+        ? schemas.find(schema => schema.name === schemaName)
+        : undefined;
+  return {
+    rootSchema,
+    typeFilter: conditionSchemaId ?? rootSchema?.id ?? null,
+    missingSchema: rootSchema ? undefined : (conditionSchemaId ?? schemaName)
+  };
+};
+
 /** Resolves a `field:<name>:asc|desc` sort's field NAME to the live schema's field id; other
  *  sorts, standard/projection ids and unknown names pass through unchanged. */
 export const resolveSort = (sort: string, rootSchema: EntitySchema | undefined): string => {
