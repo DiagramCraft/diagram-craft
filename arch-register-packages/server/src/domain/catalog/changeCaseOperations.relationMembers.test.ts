@@ -367,6 +367,139 @@ const configureEndpoints = (db: DatabaseAdapter, restricted = false) => {
   (db.catalog.listSchemas as ReturnType<typeof vi.fn>).mockResolvedValue([endpointSchema]);
 };
 
+const restrictedRelationSchema: RelationSchemaDbResult = {
+  ...relationSchema,
+  fields: [
+    ...relationSchema.fields,
+    {
+      id: 'secret',
+      name: 'Secret',
+      type: 'text',
+      requirementLevel: 'optional',
+      groupId: 'restricted'
+    }
+  ],
+  groups: [{ id: 'restricted', name: 'Restricted', accessControl: { teamIds: ['secret-team'] } }]
+};
+
+it('preserves hidden relation field values when applying a change case', async () => {
+  const member = makeRelationMember();
+  const { db, updateRelation } = makeDb({
+    members: [member],
+    relation: makeRelation({ data: { note: 'before', secret: 'hidden' } }),
+    memberSchema: restrictedRelationSchema
+  });
+  configureEndpoints(db);
+  await applyChangeCase(
+    db,
+    'ws-1',
+    project.id,
+    changeCase.id,
+    eventForAuthCtx(makeAuthCtx({ workspaceRole: 'editor' })),
+    { resolutions: [{ memberId: member.id, resolvedEntityData: { data: { note: 'after' } } }] }
+  );
+  expect(updateRelation).toHaveBeenCalledWith(
+    'ws-1',
+    'relation-1',
+    expect.objectContaining({ data: { note: 'after', secret: 'hidden' } })
+  );
+});
+
+describe.each(['add', 'update'] as const)('relation proposal validation (%s)', operation => {
+  const setup = () => {
+    const fixtures = makeDb({
+      members: operation === 'update' ? [makeRelationMember()] : [],
+      relation: makeRelation({ data: { note: 'before', secret: 'hidden' } }),
+      memberSchema: restrictedRelationSchema
+    });
+    configureEndpoints(fixtures.db);
+    const submit = (proposedState: Record<string, unknown>, context = authCtx) =>
+      operation === 'add'
+        ? addRelationToChangeCase(
+            fixtures.db,
+            'ws-1',
+            project.id,
+            changeCase.id,
+            eventForAuthCtx(context),
+            { relationId: fixtures.relation.id, proposedState }
+          )
+        : updateChangeCaseMemberProposedState(
+            fixtures.db,
+            'ws-1',
+            project.id,
+            changeCase.id,
+            'member-1',
+            eventForAuthCtx(context),
+            { proposedState }
+          );
+    return { ...fixtures, submit };
+  };
+
+  it.each([
+    { schema_id: 'other-schema' },
+    { id: 'other-relation' },
+    { workspace: 'other-workspace' },
+    { in_entity_id: 'other-entity' },
+    { out_entity_id: null },
+    { owner: 'other-team' },
+    { lifecycle: 'other-lifecycle' },
+    { version: 99 },
+    { approval_policy_override: 'disabled' },
+    { created_at: '2030-01-01' },
+    { updated_at: '2030-01-01' },
+    { arbitrary: 'value' }
+  ])('rejects unsupported metadata %o', async metadata => {
+    const { submit, addMember, updateMemberProposedState } = setup();
+    await expect(submit({ data: { note: 'after' }, ...metadata })).rejects.toMatchObject({
+      status: 400
+    });
+    expect(addMember).not.toHaveBeenCalled();
+    expect(updateMemberProposedState).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, null, [], 'invalid', 42])('rejects invalid data %o', async data => {
+    const { submit, addMember, updateMemberProposedState } = setup();
+    await expect(submit({ data })).rejects.toMatchObject({ status: 400 });
+    expect(addMember).not.toHaveBeenCalled();
+    expect(updateMemberProposedState).not.toHaveBeenCalled();
+  });
+
+  it('uses the real schema for restricted writes and rejects schema substitution', async () => {
+    const { submit, db, addMember, updateMemberProposedState } = setup();
+    const editor = makeAuthCtx({ workspaceRole: 'editor' });
+    await expect(
+      submit({ data: { note: 'after', secret: 'changed' } }, editor)
+    ).rejects.toMatchObject({
+      status: 403
+    });
+    await expect(
+      submit({ schema_id: 'open-schema', data: { secret: 'changed' } }, editor)
+    ).rejects.toMatchObject({ status: 400 });
+    expect(db.relation.getRelationSchema).toHaveBeenCalledWith('ws-1', relationSchema.id);
+    expect(db.relation.getRelationSchema).not.toHaveBeenCalledWith('ws-1', 'open-schema');
+    expect(addMember).not.toHaveBeenCalled();
+    expect(updateMemberProposedState).not.toHaveBeenCalled();
+  });
+
+  it('allows unchanged identity metadata and preserves hidden field values', async () => {
+    const { submit, addMember, updateMemberProposedState, relation } = setup();
+    await submit(
+      { id: relation.id, schema_id: relation.schema_id, data: { note: 'after' } },
+      makeAuthCtx({ workspaceRole: 'editor' })
+    );
+    const proposedState = { data: { note: 'after', secret: 'hidden' } };
+    if (operation === 'add') {
+      expect(addMember).toHaveBeenCalledWith(
+        'ws-1',
+        revision.id,
+        expect.objectContaining({ proposed_state: proposedState })
+      );
+    } else {
+      expect(updateMemberProposedState).toHaveBeenCalledWith('ws-1', 'member-1', proposedState, {});
+    }
+  });
+});
+
 describe('project-scoped change case reads', () => {
   it('returns a case scoped to its project', async () => {
     const member = makeMember({
@@ -427,6 +560,49 @@ describe('project-scoped change case reads', () => {
 });
 
 describe('relation snapshots on project change cases', () => {
+  it('redacts legacy proposals against the original relation schema', async () => {
+    const member = makeRelationMember({
+      proposed_state: {
+        schema_id: 'open-schema',
+        owner: 'other-team',
+        data: { note: 'after', secret: 'hidden' },
+        arbitrary: 'hidden'
+      }
+    });
+    const { db } = makeDb({ members: [member], memberSchema: restrictedRelationSchema });
+    vi.mocked(db.relation.getRelationSchema).mockImplementation(async (_ws, id) =>
+      id === relationSchema.id
+        ? restrictedRelationSchema
+        : {
+            ...restrictedRelationSchema,
+            id,
+            groups: [],
+            fields: restrictedRelationSchema.fields.map(field => ({ ...field, groupId: undefined }))
+          }
+    );
+    configureEndpoints(db);
+    const result = await getChangeCase(
+      db,
+      'ws-1',
+      project.id,
+      changeCase.id,
+      eventForAuthCtx(makeAuthCtx({ workspaceRole: 'editor' }))
+    );
+    expect(result.members[0]?.proposed_state).toEqual({
+      schema_id: relationSchema.id,
+      data: { note: 'after' }
+    });
+    expect(db.relation.getRelationSchema).not.toHaveBeenCalledWith('ws-1', 'open-schema');
+  });
+
+  it('uses the base data when a legacy proposal contains malformed data', async () => {
+    const member = makeRelationMember({ proposed_state: { data: ['invalid'] } });
+    const { db } = makeDb({ members: [member] });
+    configureEndpoints(db);
+    const result = await getChangeCase(db, 'ws-1', project.id, changeCase.id, eventForAuthCtx());
+    expect(result.members[0]?.proposed_state).toEqual({ data: { note: 'before' } });
+  });
+
   it.each([
     { name: 'live owner team can view', live: true, ownerAccess: true, visible: true },
     { name: 'other callers see redacted data', live: true, ownerAccess: false, visible: false },

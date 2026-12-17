@@ -24,6 +24,7 @@ import {
   loadChangeCaseApplyMembers
 } from './changeCaseConflictOperations';
 import { toApiChangeCase } from './changeCaseReadOperations';
+import { prepareRelationCaseMemberState } from './changeCaseMutationAuthorization';
 import {
   flattenRelationAuditFields,
   relationAuditContext,
@@ -134,7 +135,13 @@ const applyChangeCaseInTransaction = async (
       });
       await tx.changeCase.markMemberApplied(workspace, member.id, appliedVersion.id);
     } else {
-      const resolvedData = toRelationMutationData(resolution.resolvedEntityData);
+      const { data: resolvedData } = await prepareRelationCaseMemberState(
+        tx,
+        workspace,
+        authCtx,
+        subject.relation,
+        { data: toRelationMutationData(resolution.resolvedEntityData) }
+      );
       const timestamp = new Date();
       const nextRelation = await tx.relation.updateRelation(workspace, member.entity_id, {
         data: resolvedData,

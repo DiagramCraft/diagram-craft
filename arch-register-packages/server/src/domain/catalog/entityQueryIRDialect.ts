@@ -38,6 +38,7 @@ export type EntityQueryDialectAdapter = {
   ) => string;
   jsonAggregate: (expression: string) => string;
   mergeJson: (left: string, right: string) => string;
+  applyRelationProposal: (baseline: string, proposal: string) => string;
   emptyObject: string;
   emptyArray: string;
   nullJson: string;
@@ -290,6 +291,14 @@ export const createEntityQueryDialectAdapter = (
         : `COALESCE(json_group_array(json(json_quote(${expression}))), json('[]'))`,
     mergeJson: (left, right) =>
       dialect === 'postgres' ? `${left} || ${right}` : `json_patch(${left}, ${right})`,
+    applyRelationProposal: (baseline, proposal) =>
+      dialect === 'postgres'
+        ? `CASE WHEN jsonb_typeof(${proposal}->'data') = 'object'
+               THEN jsonb_set(${baseline}, '{data}', ${proposal}->'data')
+               ELSE ${baseline} END`
+        : `CASE WHEN json_type(${proposal}, '$.data') = 'object'
+               THEN json_set(${baseline}, '$.data', json_extract(${proposal}, '$.data'))
+               ELSE ${baseline} END`,
     emptyObject: dialect === 'postgres' ? "'{}'::jsonb" : "'{}'",
     emptyArray: dialect === 'postgres' ? "'[]'::jsonb" : "'[]'",
     nullJson: dialect === 'postgres' ? 'NULL::jsonb' : 'NULL',

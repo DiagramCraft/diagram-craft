@@ -2,12 +2,8 @@ import type { DatabaseAdapter } from '../../db/database';
 import type { EntityVersionDbResult } from './db/catalogDatabase';
 import type { RelationDbResult } from './db/relationDatabase';
 import type { WorkspaceAuthorizationContext } from '@arch-register/permissions';
-import {
-  mergeState,
-  parseDate,
-  resolveFutureUpdatesByRecord
-} from './entitySnapshotReconstruction';
-import { relationToBaseState } from './relationHelpers';
+import { parseDate, resolveFutureUpdatesByRecord } from './entitySnapshotReconstruction';
+import { getRelationProposalData, relationToBaseState } from './relationHelpers';
 
 // Reconstructs relation state from recorded versions and planned changes. Legacy relations with
 // no version history use the same live-state fallback as temporal SQL queries.
@@ -77,7 +73,12 @@ export const reconstructRelationsAsOf = async (
   }
   for (const [relationId, resolved] of resolvedStateByRelation) {
     for (const update of futureUpdatesByRelation.get(relationId) ?? []) {
-      resolved.state = mergeState(resolved.state, update.proposed_state);
+      // Planned relation members can only replace field data. Historical identity
+      // and metadata must come from the resolved baseline, including legacy live state.
+      const data = getRelationProposalData(update.proposed_state);
+      if (data !== undefined) {
+        resolved.state = { ...resolved.state, data };
+      }
     }
   }
 

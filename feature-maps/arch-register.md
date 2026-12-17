@@ -924,7 +924,8 @@
           entities), a single-relation proposal can be submitted, resubmitted, withdrawn, or bypassed (audited, with a reason)
           from the relation edit dialog and relation drawer, which shows the current proposal including its stale
           and changes-requested states, and a project's planned-change case can include relation instances
-          alongside entities as members (endpoints are immutable and a proposal that changes one is rejected).
+          alongside entities as members (proposals edit field data while preserving the relation's schema, endpoints,
+          and other record metadata).
           Approved and applied relation changes are wired into the same governance engine, timeline markers, and
           workspace landscape-diff as entities. In the web UI, relations are added and edited as members in the Plan
           change dialog (alongside at least one entity), listed with entity members on the project's future-changes
