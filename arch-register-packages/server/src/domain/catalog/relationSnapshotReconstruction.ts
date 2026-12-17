@@ -2,11 +2,8 @@ import type { DatabaseAdapter } from '../../db/database';
 import type { EntityVersionDbResult } from './db/catalogDatabase';
 import type { RelationDbResult } from './db/relationDatabase';
 import type { WorkspaceAuthorizationContext } from '@arch-register/permissions';
-import {
-  mergeState,
-  parseDate,
-  resolveFutureUpdatesByRecord
-} from './entitySnapshotReconstruction';
+import { parseDate, resolveFutureUpdatesByRecord } from './entitySnapshotReconstruction';
+import { getRelationProposalData } from './relationHelpers';
 
 // Reconstructs relation instance state as it existed (or, for future dates, will exist) as of
 // `asOf`, mirroring `reconstructEntitiesAsOf` (entitySnapshotReconstruction.ts) but simpler in two
@@ -70,7 +67,12 @@ export const reconstructRelationsAsOf = async (
     if (baseline.kind === 'deleted') continue;
     let state = baseline.state;
     for (const update of futureUpdatesByRelation.get(relationId) ?? []) {
-      state = mergeState(state, update.proposed_state);
+      // Planned relation members can only replace field data. Historical identity
+      // and metadata must come from the version baseline, even for legacy proposals.
+      const data = getRelationProposalData(update.proposed_state);
+      if (data !== undefined) {
+        state = { ...state, data };
+      }
     }
     resolvedStateByRelation.set(relationId, { state, createdAt: baseline.created_at });
   }

@@ -57,9 +57,8 @@ const entityState = (entity: EntityDbResult): Record<string, unknown> => ({
   project_id: entity.project_id
 });
 
-// Only the two mutable fields matter for a relation (see assertRelationProposalEndpointsUnchanged
-// — endpoints are immutable) — buildDiff's fixed mutableStateKeys list still works unmodified
-// here since every other key is simply absent from both sides and compares equal.
+// Planned relation proposals only change data. Keep schema_id in the comparison
+// for historical snapshots as well.
 const relationState = (relation: RelationDbResult): Record<string, unknown> => ({
   schema_id: relation.schema_id,
   data: relation.data
@@ -517,7 +516,8 @@ export const diffEntityLandscapes = async (
         entry.diff,
         authCtx,
         relationSchemaFor(fromRelation, fromRelationSchemas),
-        relationSchemaFor(entry.relation, toRelationSchemas)
+        relationSchemaFor(entry.relation, toRelationSchemas),
+        'relation'
       );
       const currentRelation = currentRelationById.get(entry.relation.id) ?? entry.relation;
       const diff = isScenarioComparison
@@ -532,7 +532,8 @@ export const diffEntityLandscapes = async (
               const current = filterKnownRestrictedFieldGroups(
                 authCtx,
                 relationSchemaFor(currentRelation, currentRelationSchemas ?? new Map()),
-                (relationState(currentRelation)[key] ?? {}) as Record<string, unknown>
+                (relationState(currentRelation)[key] ?? {}) as Record<string, unknown>,
+                'relation'
               );
               return [key, { ...fieldDiff, current }];
             })

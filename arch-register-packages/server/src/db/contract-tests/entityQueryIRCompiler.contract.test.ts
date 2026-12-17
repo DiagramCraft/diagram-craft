@@ -2883,7 +2883,7 @@ runContractSuiteAgainstBothDrivers('entityQueryIRCompiler', (getDb, driver) => {
     expect(await runFor(asOfHistorical, 'final')).toEqual([]);
   });
 
-  it('applies active future changes to relation-rooted asOf queries (#2702)', async () => {
+  it('applies only field data from active future changes to relation-rooted asOf queries (#2702, #4145)', async () => {
     const db = getDb();
     const workspace = await createFixtureWorkspace(db);
     const project = await createFixtureProject(db, workspace);
@@ -2912,7 +2912,7 @@ runContractSuiteAgainstBothDrivers('entityQueryIRCompiler', (getDb, driver) => {
       schema_id: relationSchema.id,
       in_entity_id: entityA.id,
       out_entity_id: entityB.id,
-      data: { status: 'current' },
+      data: { status: 'current', removed: 'old value' },
       created_at: new Date('2026-01-01T00:00:00.000Z'),
       updated_at: new Date('2026-01-01T00:00:00.000Z')
     });
@@ -2931,7 +2931,7 @@ runContractSuiteAgainstBothDrivers('entityQueryIRCompiler', (getDb, driver) => {
         schema_id: relationSchema.id,
         in_entity_id: entityA.id,
         out_entity_id: entityB.id,
-        data: { status: 'current' },
+        data: { status: 'current', removed: 'old value' },
         version: 1,
         approval_policy_override: null,
         created_at: relation.created_at.toISOString(),
@@ -2939,27 +2939,37 @@ runContractSuiteAgainstBothDrivers('entityQueryIRCompiler', (getDb, driver) => {
       },
       applied_case_revision_id: null
     });
-    await db.changeCase.createCase({
-      id: randomUUID(),
-      workspace,
-      project_id: project.id,
-      name: 'planned relation status change',
-      description: null,
-      effective_date: '2030-01-01',
-      milestone_id: null,
-      message: 'planned relation status change',
-      created_by: user.id,
-      created_at: new Date('2026-01-02T00:00:00.000Z'),
-      members: [
-        {
-          entity_id: relation.id,
-          base_version: 1,
-          base_state: { data: { status: 'current' } },
-          proposed_state: { data: { status: 'proposed' } },
-          diff: {}
-        }
-      ]
+    const createCase = (effectiveDate: string, proposedState: Record<string, unknown>) =>
+      db.changeCase.createCase({
+        id: randomUUID(),
+        workspace,
+        project_id: project.id,
+        name: 'planned relation status change',
+        description: null,
+        effective_date: effectiveDate,
+        milestone_id: null,
+        message: 'planned relation status change',
+        created_by: user.id,
+        created_at: new Date('2026-01-02T00:00:00.000Z'),
+        members: [
+          {
+            entity_id: relation.id,
+            base_version: 1,
+            base_state: { data: { status: 'current' } },
+            proposed_state: proposedState,
+            diff: {}
+          }
+        ]
+      });
+    await createCase('2030-01-01', {
+      schema_id: randomUUID(),
+      in_entity_id: randomUUID(),
+      out_entity_id: randomUUID(),
+      owner: randomUUID(),
+      version: 99,
+      data: { status: 'proposed' }
     });
+    await createCase('2030-01-02', { data: ['invalid'], schema_id: randomUUID() });
 
     const schemas: SchemaCatalog = new Map([[schema.id, schema]]);
     const relationSchemas = new Map([[relationSchema.id, relationSchema]]);
@@ -2983,7 +2993,7 @@ runContractSuiteAgainstBothDrivers('entityQueryIRCompiler', (getDb, driver) => {
         relationSchemas
       );
       const rows = await db.relation.runCompiledRelationQuery(compiled.sql, compiled.params);
-      return rows.map(row => row.id);
+      return rows;
     };
 
     // Live state has status 'current' — the proposed change hasn't been applied yet.
@@ -2994,7 +3004,17 @@ runContractSuiteAgainstBothDrivers('entityQueryIRCompiler', (getDb, driver) => {
 
     // asOf past the effective_date: the planned change is folded into the reconstructed state,
     // matching how the entity-rooted path already applies active_future_events (#2702).
-    expect(await runFor('2030-02-01T00:00:00.000Z')).toEqual([relation.id]);
+    expect(await runFor('2030-02-01T00:00:00.000Z')).toEqual([
+      expect.objectContaining({
+        id: relation.id,
+        schema_id: relationSchema.id,
+        in_entity_id: entityA.id,
+        out_entity_id: entityB.id,
+        owner: null,
+        version: 1,
+        data: { status: 'proposed' }
+      })
+    ]);
   });
 
   it('narrows relation-rooted temporal candidates without changing results (#2725)', async () => {
