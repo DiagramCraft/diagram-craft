@@ -300,3 +300,17 @@ export const resolveMapViewConfig = (
     })
   };
 };
+
+/** Resolves the seed-authored NAMES in the active view's config to live ids, whichever the view
+ *  is. Shared by the rendered embed and the configure dialog so both read the same config. */
+export const resolveActiveViewConfig = (
+  view: string,
+  viewConfig: unknown,
+  schemas: readonly EntitySchema[],
+  rootSchema: EntitySchema | undefined
+): unknown =>
+  view === 'relation-matrix'
+    ? resolveMatrixViewConfig(viewConfig, schemas, rootSchema)
+    : view === 'nested-map'
+      ? resolveMapViewConfig(viewConfig, schemas)
+      : resolveTableFieldIds(viewConfig, rootSchema);

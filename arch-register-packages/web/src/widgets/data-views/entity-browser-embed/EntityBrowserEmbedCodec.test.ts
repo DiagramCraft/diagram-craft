@@ -72,6 +72,18 @@ describe('EntityBrowserEmbedCodec', () => {
     expect(decoded).toEqual({ ...minimal, projectScope: undefined });
   });
 
+  it('round-trips a compare-dates target date', () => {
+    const config: EntityBrowserEmbedConfig = {
+      q: '',
+      conditions: [],
+      sort: 'name',
+      view: 'compare-dates',
+      viewConfigs: { 'compare-dates': { targetDate: '2026-12-31' } }
+    };
+    const decoded = entityBrowserEmbedCodec.decode(entityBrowserEmbedCodec.encode(config));
+    expect(decoded).toEqual({ ...config, projectScope: undefined });
+  });
+
   it('returns null for undefined input', () => {
     expect(entityBrowserEmbedCodec.decode(undefined)).toBeNull();
   });

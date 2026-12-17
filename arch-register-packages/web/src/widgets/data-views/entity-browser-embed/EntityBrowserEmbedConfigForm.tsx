@@ -4,6 +4,7 @@ import { useEffect, useMemo } from 'react';
 import { TbChevronLeft, TbChevronRight } from 'react-icons/tb';
 import { Button } from '@diagram-craft/app-components/Button';
 import { NumberInput } from '@diagram-craft/app-components/NumberInput';
+import { DateInput } from '@diagram-craft/app-components/DateInput';
 import { Select } from '@diagram-craft/app-components/Select';
 import { useMdxContext } from '../../../sections/markdown/MdxContext';
 import { useWorkspaceContext } from '../../../layouts/WorkspaceContext';
@@ -13,6 +14,10 @@ import {
   stripEmptyGroups,
   withLiveSearchText
 } from '../../../sections/entities/components/entityBrowserState';
+import {
+  getCompareDatesTargetDate,
+  withCompareDatesTargetDate
+} from '../../../sections/entities/components/compareDatesConfig';
 import { useEntityBrowserLocalState } from '../../../sections/entities/components/useEntityBrowserLocalState';
 import { useEntityBrowserData } from '../../../sections/entities/components/useEntityBrowserData';
 import { useEntityBrowserPagination } from '../../../sections/entities/components/useEntityBrowserPagination';
@@ -32,9 +37,9 @@ import { resolveConfigVariables } from '../../../sections/dashboard/resolveSideb
 import { EntityBrowserEmbedAdvancedConfig } from './EntityBrowserEmbedAdvancedConfig';
 import { resolveMapOverlays } from '../../../sections/entities/components/mapOverlays';
 import {
+  resolveActiveViewConfig,
   resolveEmbedSchema,
   resolveEntityQuery,
-  resolveMapViewConfig,
   resolveSort
 } from './EntityBrowserEmbedFieldResolution';
 import { FormGroup } from '../../../components/FormGroup';
@@ -149,12 +154,12 @@ export const EntityBrowserEmbedConfigForm = ({ config, onChange }: Props) => {
     [previewEntityQuery, q]
   );
 
-  // A seeded map names its level schemas; resolve them to live ids (as the rendered embed does)
-  // so the Hierarchy section shows the selected types. Edits then save the resolved ids.
+  // A seeded view config names its fields and schemas; resolve them to live ids (as the rendered
+  // embed does) so the field controls, matrix column schema and map Hierarchy show the selected
+  // values. Edits then save the resolved ids.
   const resolvedActiveViewConfig = useMemo(
-    () =>
-      view === 'nested-map' ? resolveMapViewConfig(activeViewConfig, schemas) : activeViewConfig,
-    [view, activeViewConfig, schemas]
+    () => resolveActiveViewConfig(view, activeViewConfig, schemas, rootSchema),
+    [view, activeViewConfig, schemas, rootSchema]
   );
   const mapOverlays = useMemo(
     () => (view === 'nested-map' ? resolveMapOverlays(config.overlays, rootSchema) : undefined),
@@ -171,6 +176,15 @@ export const EntityBrowserEmbedConfigForm = ({ config, onChange }: Props) => {
       ),
     [schemas, typeFilter, projectId, entityQuery?.projections]
   );
+  // Compare dates fetches its own data, so it needs the type scope as an explicit condition.
+  const compareConditions = useMemo(
+    () =>
+      typeFilter && !conditions.some(c => c.fieldId === '_schemaId')
+        ? [...conditions, { fieldId: '_schemaId', op: 'equals' as const, value: typeFilter }]
+        : conditions,
+    [conditions, typeFilter]
+  );
+  const fetchesOwnData = view === 'nested-map' || view === 'tree' || view === 'compare-dates';
   const displayView = DISPLAY_FIELD_VIEWS.has(view)
     ? (view as 'table' | 'cards' | 'tree' | 'relation-columns' | 'nested-map')
     : null;
@@ -204,7 +218,7 @@ export const EntityBrowserEmbedConfigForm = ({ config, onChange }: Props) => {
       view,
       pageIndex,
       pageSize,
-      activeViewConfig,
+      activeViewConfig: resolvedActiveViewConfig,
       entityQuery: previewEntityQuery,
       enabled: !missingSchema
     });
@@ -250,6 +264,16 @@ export const EntityBrowserEmbedConfigForm = ({ config, onChange }: Props) => {
               }
             />
           </FormGrid.Row>
+          {view === 'compare-dates' && (
+            <FormGrid.Row label="Compare against">
+              <DateInput
+                value={getCompareDatesTargetDate(activeViewConfig) ?? ''}
+                onChange={value =>
+                  setActiveViewConfig(withCompareDatesTargetDate(activeViewConfig, value))
+                }
+              />
+            </FormGrid.Row>
+          )}
           {(view === 'table' || view === 'cards') && (
             <FormGrid.Row label="Search & pagination">
               <Checkbox
@@ -286,30 +310,34 @@ export const EntityBrowserEmbedConfigForm = ({ config, onChange }: Props) => {
         selectedDisplayFieldIds={
           displayView
             ? filterDisplayFieldIdsForContext(
-                getDisplayFieldIds(displayView, activeViewConfig),
+                getDisplayFieldIds(displayView, resolvedActiveViewConfig),
                 !!projectId
               )
             : undefined
         }
         onDisplayFieldsChange={
           displayView
-            ? ids => setActiveViewConfig(withDisplayFieldIds(activeViewConfig, ids))
+            ? ids => setActiveViewConfig(withDisplayFieldIds(resolvedActiveViewConfig, ids))
             : undefined
         }
         columnRenderers={
           view === 'table'
-            ? (activeViewConfig as { columnRenderers?: Record<string, ColumnRenderConfig> } | null)
-                ?.columnRenderers
+            ? (
+                resolvedActiveViewConfig as {
+                  columnRenderers?: Record<string, ColumnRenderConfig>;
+                } | null
+              )?.columnRenderers
             : undefined
         }
         onColumnRenderersChange={
           view === 'table'
-            ? renderers => setActiveViewConfig(withColumnRenderers(activeViewConfig, renderers))
+            ? renderers =>
+                setActiveViewConfig(withColumnRenderers(resolvedActiveViewConfig, renderers))
             : undefined
         }
         onDisplayFieldsReset={
           displayView
-            ? () => setActiveViewConfig(withoutDisplayFieldIds(activeViewConfig))
+            ? () => setActiveViewConfig(withoutDisplayFieldIds(resolvedActiveViewConfig))
             : undefined
         }
       />
@@ -333,12 +361,14 @@ export const EntityBrowserEmbedConfigForm = ({ config, onChange }: Props) => {
             ownerFilter={ownerFilter}
             statusFilter={statusFilter}
             activeViewConfig={resolvedActiveViewConfig}
-            // The map and tree fetch their own data, so they need the resolved query and conditions.
-            conditions={view === 'nested-map' || view === 'tree' ? conditions : undefined}
-            entityQuery={view === 'nested-map' || view === 'tree' ? previewEntityQuery : undefined}
-            executionEntityQuery={
-              view === 'nested-map' || view === 'tree' ? previewExecutionEntityQuery : undefined
+            diffTargetDate={getCompareDatesTargetDate(activeViewConfig)}
+            // The map, tree and date comparison fetch their own data, so they need the resolved
+            // query and conditions.
+            conditions={
+              view === 'compare-dates' ? compareConditions : fetchesOwnData ? conditions : undefined
             }
+            entityQuery={fetchesOwnData ? previewEntityQuery : undefined}
+            executionEntityQuery={fetchesOwnData ? previewExecutionEntityQuery : undefined}
             mapOverlays={mapOverlays}
             mapDimOwnerIds={config.dimOwnerIds}
             sort={effectiveSort}

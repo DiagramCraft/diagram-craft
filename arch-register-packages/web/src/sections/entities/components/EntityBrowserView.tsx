@@ -209,6 +209,11 @@ export const EntityBrowserView = ({
           schemas={schemas}
           lifecycleStates={lifecycleStates}
           teams={teams ?? []}
+          missingDateSubtitle={
+            mode.kind === 'configure' || mode.kind === 'published'
+              ? 'Set a date to compare against in the widget settings.'
+              : undefined
+          }
         />
       );
     case 'nested-map':

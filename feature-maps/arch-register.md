@@ -1111,7 +1111,9 @@
           are excluded by default (an "include overdue changes" toggle brings them back in). Field values from
           access-restricted field groups are scrubbed from added/removed entities and from changed-entity field
           diffs for viewers without view access to that group; an entity whose only changes are restricted shows an
-          undifferentiated "Restricted changes" indicator rather than being silently omitted.
+          undifferentiated "Restricted changes" indicator rather than being silently omitted. Entity browser dashboard
+          widgets and wiki embeds set a fixed "Compare against" date in their settings, and the published widget
+          compares against it.
 
         - @id:ar.entity-views.matrix Users can inspect relationship density and coverage in a matrix view, filterable
           by a specific relation field where typed relation instances are included alongside generic
