@@ -33,8 +33,8 @@ import { resolveConfigVariables } from '../../../sections/dashboard/resolveSideb
 import { EntityBrowserEmbedAdvancedConfig } from './EntityBrowserEmbedAdvancedConfig';
 import { resolveMapOverlays } from '../../../sections/entities/components/mapOverlays';
 import {
+  resolveActiveViewConfig,
   resolveEntityQuery,
-  resolveMapViewConfig,
   resolveSort
 } from './EntityBrowserEmbedFieldResolution';
 import { FormGroup } from '../../../components/FormGroup';
@@ -146,12 +146,18 @@ export const EntityBrowserEmbedConfigForm = ({ config, onChange }: Props) => {
     );
   }, [entityQuery, schemas, relationSchemas, typeFilter]);
 
-  // A seeded map names its level schemas; resolve them to live ids (as the rendered embed does)
-  // so the Hierarchy section shows the selected types. Edits then save the resolved ids.
+  // A seeded view config names its fields and schemas; resolve them to live ids (as the rendered
+  // embed does) so the field controls, matrix column schema and map Hierarchy show the selected
+  // values. Edits then save the resolved ids.
   const resolvedActiveViewConfig = useMemo(
     () =>
-      view === 'nested-map' ? resolveMapViewConfig(activeViewConfig, schemas) : activeViewConfig,
-    [view, activeViewConfig, schemas]
+      resolveActiveViewConfig(
+        view,
+        activeViewConfig,
+        schemas,
+        typeFilter ? schemas.find(schema => schema.id === typeFilter) : undefined
+      ),
+    [view, activeViewConfig, schemas, typeFilter]
   );
   const mapOverlays = useMemo(
     () =>
@@ -216,7 +222,7 @@ export const EntityBrowserEmbedConfigForm = ({ config, onChange }: Props) => {
       view,
       pageIndex,
       pageSize,
-      activeViewConfig,
+      activeViewConfig: resolvedActiveViewConfig,
       entityQuery: previewEntityQuery
     });
 
@@ -285,30 +291,34 @@ export const EntityBrowserEmbedConfigForm = ({ config, onChange }: Props) => {
         selectedDisplayFieldIds={
           displayView
             ? filterDisplayFieldIdsForContext(
-                getDisplayFieldIds(displayView, activeViewConfig),
+                getDisplayFieldIds(displayView, resolvedActiveViewConfig),
                 !!projectId
               )
             : undefined
         }
         onDisplayFieldsChange={
           displayView
-            ? ids => setActiveViewConfig(withDisplayFieldIds(activeViewConfig, ids))
+            ? ids => setActiveViewConfig(withDisplayFieldIds(resolvedActiveViewConfig, ids))
             : undefined
         }
         columnRenderers={
           view === 'table'
-            ? (activeViewConfig as { columnRenderers?: Record<string, ColumnRenderConfig> } | null)
-                ?.columnRenderers
+            ? (
+                resolvedActiveViewConfig as {
+                  columnRenderers?: Record<string, ColumnRenderConfig>;
+                } | null
+              )?.columnRenderers
             : undefined
         }
         onColumnRenderersChange={
           view === 'table'
-            ? renderers => setActiveViewConfig(withColumnRenderers(activeViewConfig, renderers))
+            ? renderers =>
+                setActiveViewConfig(withColumnRenderers(resolvedActiveViewConfig, renderers))
             : undefined
         }
         onDisplayFieldsReset={
           displayView
-            ? () => setActiveViewConfig(withoutDisplayFieldIds(activeViewConfig))
+            ? () => setActiveViewConfig(withoutDisplayFieldIds(resolvedActiveViewConfig))
             : undefined
         }
       />
