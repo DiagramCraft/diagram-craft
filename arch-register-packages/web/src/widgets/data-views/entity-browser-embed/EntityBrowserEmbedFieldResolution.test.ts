@@ -3,6 +3,7 @@ import type { EntitySchema } from '@arch-register/api-types/schemaContract';
 import type { EntityQuery } from '@arch-register/api-types/entityQueryIR';
 import type { RelationSchema } from '@arch-register/api-types/relationSchemaContract';
 import {
+  resolveActiveViewConfig,
   resolveMatrixViewConfig,
   resolveEntityQuery,
   resolveMapViewConfig,
@@ -422,5 +423,27 @@ describe('resolveMapViewConfig', () => {
       levelConfigs: [{ schemaId: null, columns: 3 }]
     });
     expect(resolveMapViewConfig(undefined, schemas)).toBeUndefined();
+  });
+});
+
+describe('resolveActiveViewConfig', () => {
+  const risk = { id: 'uuid-1', name: 'Risk', fields: [] } as unknown as EntitySchema;
+  const schemas = [risk, rootSchema];
+
+  it('dispatches on the view', () => {
+    expect(
+      resolveActiveViewConfig('table', { fieldIds: ['Categories'] }, schemas, rootSchema)
+    ).toEqual({ fieldIds: ['field-categories-real-id'] });
+    expect(
+      resolveActiveViewConfig('relation-matrix', { colSchemaId: 'Risk' }, schemas, rootSchema)
+    ).toEqual({ colSchemaId: 'uuid-1' });
+    expect(
+      resolveActiveViewConfig(
+        'nested-map',
+        { levelConfigs: [{ schemaId: 'Risk' }] },
+        schemas,
+        rootSchema
+      )
+    ).toEqual({ levelConfigs: [{ schemaId: 'uuid-1' }] });
   });
 });
