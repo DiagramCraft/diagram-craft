@@ -23,6 +23,8 @@ import { matchesFilterCondition } from '../../domain/catalog/dataHelpers';
 import type { FilterCondition } from '@arch-register/api-types/viewContract';
 import { countEntities, listEntitiesWithCount } from '../../domain/catalog/entityQueryOperations';
 import { buildEntityQueryForExecution, parseEntityQuery } from '../../domain/catalog/entityQuery';
+import { reconstructRelationsAsOf } from '../../domain/catalog/relationSnapshotReconstruction';
+import { relationToBaseState } from '../../domain/catalog/relationHelpers';
 
 const createSchema = async (
   db: DatabaseAdapter,
@@ -2939,6 +2941,16 @@ runContractSuiteAgainstBothDrivers('entityQueryIRCompiler', (getDb, driver) => {
       },
       applied_case_revision_id: null
     });
+    const legacy = await db.relation.createRelation({
+      id: randomUUID(),
+      workspace,
+      schema_id: relationSchema.id,
+      in_entity_id: entityB.id,
+      out_entity_id: entityA.id,
+      data: { status: 'current', removed: 'old value' },
+      created_at: relation.created_at,
+      updated_at: relation.updated_at
+    });
     const createCase = (effectiveDate: string, proposedState: Record<string, unknown>) =>
       db.changeCase.createCase({
         id: randomUUID(),
@@ -2951,15 +2963,13 @@ runContractSuiteAgainstBothDrivers('entityQueryIRCompiler', (getDb, driver) => {
         message: 'planned relation status change',
         created_by: user.id,
         created_at: new Date('2026-01-02T00:00:00.000Z'),
-        members: [
-          {
-            entity_id: relation.id,
-            base_version: 1,
-            base_state: { data: { status: 'current' } },
-            proposed_state: proposedState,
-            diff: {}
-          }
-        ]
+        members: [relation, legacy].map(row => ({
+          entity_id: row.id,
+          base_version: row.version,
+          base_state: { data: row.data },
+          proposed_state: proposedState,
+          diff: {}
+        }))
       });
     await createCase('2030-01-01', {
       schema_id: randomUUID(),
@@ -3004,17 +3014,139 @@ runContractSuiteAgainstBothDrivers('entityQueryIRCompiler', (getDb, driver) => {
 
     // asOf past the effective_date: the planned change is folded into the reconstructed state,
     // matching how the entity-rooted path already applies active_future_events (#2702).
-    expect(await runFor('2030-02-01T00:00:00.000Z')).toEqual([
-      expect.objectContaining({
-        id: relation.id,
+    const expected = [relation, legacy]
+      .map(row => ({
+        id: row.id,
         schema_id: relationSchema.id,
-        in_entity_id: entityA.id,
-        out_entity_id: entityB.id,
+        in_entity_id: row.in_entity_id,
+        out_entity_id: row.out_entity_id,
         owner: null,
         version: 1,
         data: { status: 'proposed' }
-      })
-    ]);
+      }))
+      .sort((a, b) => a.id.localeCompare(b.id));
+    const sql = await runFor('2030-02-01T00:00:00.000Z');
+    expect(sql.sort((a, b) => a.id.localeCompare(b.id))).toEqual(
+      expected.map(row => expect.objectContaining(row))
+    );
+    const reconstructed = await reconstructRelationsAsOf(
+      db,
+      workspace,
+      new Date('2030-02-01'),
+      null,
+      [relation.id, legacy.id]
+    );
+    expect(reconstructed.sort((a, b) => a.id.localeCompare(b.id))).toEqual(
+      expected.map(row => expect.objectContaining(row))
+    );
+    expect(
+      await reconstructRelationsAsOf(
+        db,
+        workspace,
+        new Date('2030-02-01'),
+        null,
+        [legacy.id],
+        false
+      )
+    ).toMatchObject([{ id: legacy.id, data: { status: 'current', removed: 'old value' } }]);
+  });
+
+  it('reconstructs only legacy relations that existed at the requested date and have no history', async () => {
+    const db = getDb();
+    const workspace = await createFixtureWorkspace(db);
+    const createdAt = new Date('2026-01-01');
+    const asOf = new Date('2026-02-01');
+    const later = new Date('2026-03-01');
+    const schema = await createSchema(db, workspace, { name: 'System' });
+    const relationSchema = await db.relation.createRelationSchema({
+      id: randomUUID(),
+      workspace,
+      name: 'Depends on',
+      description: '',
+      in_schema_ids: [schema.id],
+      out_schema_ids: [schema.id],
+      fields: [{ id: 'status', name: 'Status', type: 'text' }],
+      groups: [],
+      shared_field_group_links: [],
+      color: null,
+      icon: null,
+      created_at: createdAt,
+      updated_at: createdAt
+    });
+    const source = await createFixtureEntity(db, workspace, schema.id, { created_at: createdAt });
+    const createRelation = async (date: Date, status: string) => {
+      const target = await createFixtureEntity(db, workspace, schema.id, { created_at: createdAt });
+      return db.relation.createRelation({
+        id: randomUUID(),
+        workspace,
+        schema_id: relationSchema.id,
+        in_entity_id: source.id,
+        out_entity_id: target.id,
+        data: { status },
+        created_at: date,
+        updated_at: date
+      });
+    };
+    const legacy = await createRelation(createdAt, 'legacy');
+    const future = await createRelation(later, 'future');
+    const laterHistory = await createRelation(createdAt, 'later history');
+    const deleted = await createRelation(createdAt, 'deleted');
+    const deletedWithHistory = await createRelation(createdAt, 'deleted with history');
+    await db.relation.deleteRelation(workspace, deleted.id);
+    await db.relation.deleteRelation(workspace, deletedWithHistory.id);
+
+    for (const [relation, date, kind] of [
+      [laterHistory, later, 'autosave'],
+      [deletedWithHistory, createdAt, 'deleted']
+    ] as const) {
+      await db.catalog.createEntityVersion({
+        id: randomUUID(),
+        workspace,
+        record_id: relation.id,
+        version_number: relation.version,
+        kind,
+        commit_message: null,
+        created_at: date,
+        created_by: null,
+        state: relationToBaseState(relation),
+        applied_case_revision_id: null
+      });
+    }
+    const query: EntityQuery = {
+      root_kind: 'relation',
+      asOf: asOf.toISOString(),
+      schemaId: relationSchema.id,
+      root: { kind: 'predicate', path: [], fieldId: 'status', op: 'not_empty', value: null }
+    };
+    const compiled = compileEntityQueryIR(
+      query,
+      new Map([[schema.id, schema]]),
+      driver,
+      workspace,
+      {},
+      null,
+      new Map([[relationSchema.id, relationSchema]])
+    );
+    const sql = await db.relation.runCompiledRelationQuery(compiled.sql, compiled.params);
+    const reconstructed = await reconstructRelationsAsOf(db, workspace, asOf, null);
+    expect(sql.map(row => row.id)).toEqual([legacy.id]);
+    expect(reconstructed.map(row => row.id)).toEqual([legacy.id]);
+    expect(reconstructed[0]!.data).toEqual({ status: 'legacy' });
+    expect(
+      await reconstructRelationsAsOf(db, workspace, asOf, null, [
+        legacy.id,
+        future.id,
+        laterHistory.id,
+        deleted.id,
+        deletedWithHistory.id
+      ])
+    ).toMatchObject([{ id: legacy.id }]);
+    expect(await reconstructRelationsAsOf(db, workspace, asOf, null, [])).toEqual([]);
+    expect(
+      (await reconstructRelationsAsOf(db, workspace, later, null, [laterHistory.id])).map(
+        row => row.id
+      )
+    ).toEqual([laterHistory.id]);
   });
 
   it('narrows relation-rooted temporal candidates without changing results (#2725)', async () => {

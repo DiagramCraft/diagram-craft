@@ -307,6 +307,19 @@ export class PostgresRelationDatabase extends PostgresDatabaseBase implements Re
     return rows[0] ? relationMappers.relation(rows[0]) : null;
   }
 
+  async listUnversionedRelationsAsOf(workspace: string, asOf: Date, relationIds?: string[]) {
+    if (relationIds?.length === 0) return [];
+    const filter = relationIds ? 'AND r.id = ANY($3::uuid[])' : '';
+    const rows = await this.sql.unsafe<DatabaseRow[]>(
+      `${RELATION_SELECT_SQL} WHERE r.workspace = $1 AND r.created_at <= $2 ${filter}
+       AND NOT EXISTS (
+         SELECT 1 FROM record_version v WHERE v.workspace = r.workspace AND v.record_id = r.id
+       )`,
+      [workspace, asOf.toISOString(), ...(relationIds ? [relationIds] : [])]
+    );
+    return mapDatabaseRows(rows, relationMappers.relation);
+  }
+
   async createRelation(input: RelationDbCreate) {
     try {
       await this.sql`

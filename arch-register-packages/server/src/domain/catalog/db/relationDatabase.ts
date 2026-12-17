@@ -369,6 +369,12 @@ export type RelationDatabase = {
     pagination: RelationListDbPagination
   ): Promise<{ items: RelationDbResult[]; total: number }>;
   getRelation(ws: string, id: string): Promise<RelationDbResult | null>;
+  /** Active relations created by asOf that have no record version at any date. */
+  listUnversionedRelationsAsOf(
+    ws: string,
+    asOf: Date,
+    relationIds?: string[]
+  ): Promise<RelationDbResult[]>;
   createRelation(input: RelationDbCreate): Promise<RelationDbResult>;
   updateRelation(
     ws: string,

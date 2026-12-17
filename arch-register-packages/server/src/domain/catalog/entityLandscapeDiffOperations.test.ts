@@ -189,6 +189,7 @@ const db = {
   },
   relation: {
     listRelationSchemas: vi.fn(async () => []),
+    listUnversionedRelationsAsOf: vi.fn(async () => []),
     listRelationSchemaVersions: vi.fn(async () => []),
     getRelationSchema: vi.fn(
       async (workspace: string, id: string) =>

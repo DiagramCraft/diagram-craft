@@ -3,18 +3,10 @@ import type { EntityVersionDbResult } from './db/catalogDatabase';
 import type { RelationDbResult } from './db/relationDatabase';
 import type { WorkspaceAuthorizationContext } from '@arch-register/permissions';
 import { parseDate, resolveFutureUpdatesByRecord } from './entitySnapshotReconstruction';
-import { getRelationProposalData } from './relationHelpers';
+import { getRelationProposalData, relationToBaseState } from './relationHelpers';
 
-// Reconstructs relation instance state as it existed (or, for future dates, will exist) as of
-// `asOf`, mirroring `reconstructEntitiesAsOf` (entitySnapshotReconstruction.ts) but simpler in two
-// ways specific to relations:
-//
-// - No owner/lifecycle/slug/namespace/tags/links to resolve — a relation's only identity beyond
-//   its endpoints is its schema and field `data`.
-// - No "fallback to live state" branch. Every relation creation path (relationOperations.ts's
-//   createWorkspaceRelation) writes a `record_version` baseline unconditionally, unlike entities
-//   (which can predate versioning via CSV import/seed) — so unlike entities, a relation with no
-//   version history simply doesn't exist yet at any `asOf`, full stop.
+// Reconstructs relation state from recorded versions and planned changes. Legacy relations with
+// no version history use the same live-state fallback as temporal SQL queries.
 export const reconstructRelationsAsOf = async (
   db: DatabaseAdapter,
   workspace: string,
@@ -26,18 +18,20 @@ export const reconstructRelationsAsOf = async (
   excludeOverdueChangesBefore?: Date,
   candidateRevisionId?: string
 ): Promise<RelationDbResult[]> => {
-  const [baselineVersions, plannedChanges, relationSchemas] = await Promise.all([
-    db.catalog.listRelationVersionsAsOf(workspace, asOf, candidateRelationIds),
-    includePlannedChanges
-      ? db.catalog.listPlannedRelationChangesAsOf(
-          workspace,
-          asOf,
-          candidateRelationIds,
-          candidateRevisionId
-        )
-      : Promise.resolve([]),
-    db.relation.listRelationSchemas(workspace)
-  ]);
+  const [baselineVersions, plannedChanges, relationSchemas, unversionedRelations] =
+    await Promise.all([
+      db.catalog.listRelationVersionsAsOf(workspace, asOf, candidateRelationIds),
+      includePlannedChanges
+        ? db.catalog.listPlannedRelationChangesAsOf(
+            workspace,
+            asOf,
+            candidateRelationIds,
+            candidateRevisionId
+          )
+        : Promise.resolve([]),
+      db.relation.listRelationSchemas(workspace),
+      db.relation.listUnversionedRelationsAsOf(workspace, asOf, candidateRelationIds)
+    ]);
 
   const schemaNameMap = new Map(relationSchemas.map(s => [s.id, s.name]));
 
@@ -65,16 +59,27 @@ export const reconstructRelationsAsOf = async (
   >();
   for (const [relationId, baseline] of baselineByRelation) {
     if (baseline.kind === 'deleted') continue;
-    let state = baseline.state;
+    resolvedStateByRelation.set(relationId, {
+      state: baseline.state,
+      createdAt: baseline.created_at
+    });
+  }
+  for (const relation of unversionedRelations) {
+    if (baselineByRelation.has(relation.id)) continue;
+    resolvedStateByRelation.set(relation.id, {
+      state: relationToBaseState(relation),
+      createdAt: relation.created_at
+    });
+  }
+  for (const [relationId, resolved] of resolvedStateByRelation) {
     for (const update of futureUpdatesByRelation.get(relationId) ?? []) {
       // Planned relation members can only replace field data. Historical identity
-      // and metadata must come from the version baseline, even for legacy proposals.
+      // and metadata must come from the resolved baseline, including legacy live state.
       const data = getRelationProposalData(update.proposed_state);
       if (data !== undefined) {
-        state = { ...state, data };
+        resolved.state = { ...resolved.state, data };
       }
     }
-    resolvedStateByRelation.set(relationId, { state, createdAt: baseline.created_at });
   }
 
   // Endpoint entity names are resolved from *current* live state, not point-in-time — consistent

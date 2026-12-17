@@ -1638,7 +1638,8 @@
           imports. Entity and relation schema groups, field-group access controls, reusable shared fieldgroups,
           workspace
           capability bindings, their links, and schema-scoped entity drawer profiles are preserved with remapped
-          references; relation endpoints follow remapped entity IDs; imports
+          references; relation endpoints follow remapped entity IDs and imported relation changes are captured in
+          historical snapshots; imports
           preserve destination custom drawer profiles, report stale drawer references as non-fatal diagnostics, reject
           restricted values the importing caller cannot edit, redact restricted values from conflict previews, and
           report missing

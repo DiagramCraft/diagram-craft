@@ -50,8 +50,11 @@ import {
   assertRelationEndpointPairUniqueness,
   listDuplicateRelationEndpointPairs,
   assertTypedRelationCardinality,
+  relationToBaseState,
   validateRelationEndpoints
 } from '../catalog/relationHelpers';
+import type { RelationDbResult } from '../catalog/db/relationDatabase';
+import { RELATION_AUTOSAVE_KEEP_COUNT } from '../catalog/relationMutations';
 import { requireTypedRelationEdit } from '../catalog/relationAccessControl';
 import { listAllRelations } from '../catalog/relationOperations';
 import {
@@ -1006,6 +1009,7 @@ type RelationIdentityRecord = {
   in_entity_id: string;
   out_entity_id: string;
   data?: Record<string, unknown>;
+  version?: number;
 };
 
 export const importRelations = async (
@@ -1028,31 +1032,23 @@ export const importRelations = async (
       relation
     ])
   );
-  const mappedRelations = relations.flatMap(relation => {
-    if (
-      hasSkipResolution(resolutions, relation.id) ||
-      resolutions[relation.id]?.action === 'merge'
-    ) {
-      return [];
-    }
-    const nextId =
-      idMapping.relations.get(relation.id) ?? (preserveIds ? relation.id : randomUUID());
-    idMapping.relations.set(relation.id, nextId);
-    return [{ relation, nextId }];
-  });
+  const mappedRelations = relations.filter(
+    relation =>
+      !hasSkipResolution(resolutions, relation.id) && resolutions[relation.id]?.action !== 'merge'
+  );
 
   let created = 0;
   let updated = 0;
   const skipped = relations.length - mappedRelations.length;
 
   const preparedRelations: Array<{
-    relation: ExportRelation;
-    nextId: string;
     existing: RelationIdentityRecord | undefined;
     input: Parameters<DatabaseAdapter['relation']['createRelation']>[0];
   }> = [];
 
-  for (const { relation, nextId } of mappedRelations) {
+  for (const relation of mappedRelations) {
+    const nextId =
+      idMapping.relations.get(relation.id) ?? (preserveIds ? relation.id : randomUUID());
     const schemaId = resolveMappedId(idMapping.relation_schemas, relation.schema_id);
     const schema = await db.relation.getRelationSchema(workspace, schemaId!);
     httpAssert.present(schema, {
@@ -1082,7 +1078,15 @@ export const importRelations = async (
     const existing =
       existingById.get(nextId) ??
       existingByIdentity.get(relationIdentity(schema.id, mappedInEntityId, mappedOutEntityId));
-    if (existing && existing.id !== nextId) idMapping.relations.set(relation.id, existing.id);
+    const endpointChanged =
+      existing != null &&
+      (existing.schema_id !== schema.id ||
+        existing.in_entity_id !== mappedInEntityId ||
+        existing.out_entity_id !== mappedOutEntityId);
+    // Schema and endpoints are immutable. Replacements need a new ID because deleted records
+    // retain their original ID and version history.
+    const targetId = endpointChanged ? randomUUID() : (existing?.id ?? nextId);
+    idMapping.relations.set(relation.id, targetId);
     const mergedData = mergeImportedFieldData(
       authCtx,
       schema,
@@ -1093,7 +1097,7 @@ export const importRelations = async (
     const createdAt = new Date(relation.created_at);
     const updatedAt = new Date(relation.updated_at);
     const input = {
-      id: nextId,
+      id: targetId,
       workspace,
       schema_id: schema.id,
       in_entity_id: mappedInEntityId,
@@ -1105,15 +1109,27 @@ export const importRelations = async (
       updated_at: Number.isNaN(updatedAt.getTime()) ? now : updatedAt
     };
 
-    preparedRelations.push({ relation, nextId, existing, input });
+    preparedRelations.push({ existing, input });
     // Keep identity resolution consistent for duplicate rows in the same import batch. The
     // original one-pass importer updated these indexes immediately after each write; doing the
     // same during preparation lets the cardinality check remain a separate preflight phase.
+    if (endpointChanged) {
+      existingById.delete(existing.id);
+      const oldIdentity = relationIdentity(
+        existing.schema_id,
+        existing.in_entity_id,
+        existing.out_entity_id
+      );
+      if (existingByIdentity.get(oldIdentity)?.id === existing.id) {
+        existingByIdentity.delete(oldIdentity);
+      }
+    }
     const stored: RelationIdentityRecord = {
-      id: existing?.id ?? input.id,
+      id: input.id,
       schema_id: input.schema_id,
       in_entity_id: input.in_entity_id,
-      out_entity_id: input.out_entity_id
+      out_entity_id: input.out_entity_id,
+      data: input.data
     };
     existingById.set(stored.id, stored);
     existingByIdentity.set(
@@ -1141,7 +1157,8 @@ export const importRelations = async (
           relationSchemaId: input.schema_id,
           inEntityId: input.in_entity_id,
           outEntityId: input.out_entity_id,
-          delta: 1
+          delta: 1,
+          relationId: input.id
         }
       ];
     }
@@ -1160,42 +1177,80 @@ export const importRelations = async (
   await assertTypedRelationCardinality(db, workspace, cardinalityChanges);
   await assertRelationEndpointPairUniqueness(db, workspace, cardinalityChanges);
 
+  const importedAt = new Date();
+  const recordVersion = async (
+    row: RelationDbResult,
+    versionNumber = row.version,
+    kind: 'autosave' | 'deleted' = 'autosave',
+    createdAt = importedAt,
+    createdBy: string | null = authCtx.userId
+  ) => {
+    await db.catalog.createEntityVersion({
+      id: randomUUID(),
+      workspace,
+      record_id: row.id,
+      version_number: versionNumber,
+      kind,
+      commit_message: null,
+      created_at: createdAt,
+      created_by: createdBy,
+      state: relationToBaseState(row),
+      applied_case_revision_id: null
+    });
+  };
+
   for (const { existing, input } of preparedRelations) {
+    let row: RelationDbResult;
     if (existing) {
-      if (
-        existing.schema_id !== input.schema_id ||
-        existing.in_entity_id !== input.in_entity_id ||
-        existing.out_entity_id !== input.out_entity_id
-      ) {
-        await db.relation.deleteRelation(workspace, existing.id);
+      const previous = await db.relation.getRelation(workspace, existing.id);
+      httpAssert.present(previous, { status: 409, message: 'Relation changed during import' });
+      // Prepared rows for subsequent updates in the same batch have no original version yet.
+      // For persisted rows, reject concurrent edits to the data used during preflight.
+      httpAssert.true(existing.version == null || existing.version === previous.version, {
+        status: 409,
+        message: 'Relation changed during import'
+      });
+      const versions = await db.catalog.listEntityVersions(workspace, previous.id);
+      const nextVersion =
+        versions.reduce((max, version) => Math.max(max, version.version_number), previous.version) +
+        1;
+
+      // Preserve the implicit baseline that temporal queries used for a legacy relation before
+      // its first recorded import update. Its original author is unknown.
+      if (versions.length === 0 && previous.created_at <= importedAt) {
+        await recordVersion(previous, previous.version, 'autosave', previous.created_at, null);
+      }
+
+      if (existing.id !== input.id) {
+        const deleted = await db.relation.deleteRelation(workspace, existing.id);
+        httpAssert.present(deleted, { status: 409, message: 'Relation changed during import' });
         await db.relation.releaseRelationEndpointPairKey?.(workspace, existing.id);
-        await db.relation.createRelation(input);
+        await recordVersion(deleted, nextVersion, 'deleted');
+        row = await db.relation.createRelation(input);
         await db.relation.reserveRelationEndpointPairKey?.(workspace, input);
       } else {
-        await db.relation.updateRelation(workspace, existing.id, {
-          data: input.data,
-          version: input.version ?? 1,
-          approval_policy_override: input.approval_policy_override,
-          updated_at: input.updated_at
-        });
+        const updatedRow = await db.relation.updateRelation(
+          workspace,
+          existing.id,
+          {
+            data: input.data,
+            version: nextVersion,
+            approval_policy_override: input.approval_policy_override,
+            updated_at: importedAt
+          },
+          previous.version
+        );
+        httpAssert.present(updatedRow, { status: 409, message: 'Relation changed during import' });
+        row = updatedRow;
       }
       updated++;
     } else {
-      await db.relation.createRelation(input);
+      row = await db.relation.createRelation(input);
       await db.relation.reserveRelationEndpointPairKey?.(workspace, input);
       created++;
     }
-    const stored: RelationIdentityRecord = {
-      id: existing?.id ?? input.id,
-      schema_id: input.schema_id,
-      in_entity_id: input.in_entity_id,
-      out_entity_id: input.out_entity_id
-    };
-    existingById.set(stored.id, stored);
-    existingByIdentity.set(
-      relationIdentity(stored.schema_id, stored.in_entity_id, stored.out_entity_id),
-      stored
-    );
+    await recordVersion(row);
+    await db.catalog.pruneAutosaveVersions(workspace, row.id, RELATION_AUTOSAVE_KEEP_COUNT);
   }
 
   return { created, updated, skipped };
