@@ -24,7 +24,8 @@ export const CompareDatesView = ({
   includeOverdueChanges,
   schemas,
   lifecycleStates,
-  teams
+  teams,
+  missingDateSubtitle = 'Use the date picker above to see what changes between now and a chosen date, including all planned changes across projects.'
 }: {
   workspaceId: string;
   projectId?: string;
@@ -39,6 +40,8 @@ export const CompareDatesView = ({
   schemas: EntitySchema[];
   lifecycleStates: WorkspaceLifecycleState[];
   teams: WorkspaceTeam[];
+  /** Shown when no target date is set; override where the date is not picked in the view itself. */
+  missingDateSubtitle?: string;
 }) => {
   const schemaMap = useMemo(
     () =>
@@ -118,10 +121,7 @@ export const CompareDatesView = ({
   if (!targetDate) {
     return (
       <div className={styles.wrap}>
-        <EmptyState
-          title="Pick a date to compare against"
-          subtitle="Use the date picker above to see what changes between now and a chosen date, including all planned changes across projects."
-        />
+        <EmptyState title="Pick a date to compare against" subtitle={missingDateSubtitle} />
       </div>
     );
   }

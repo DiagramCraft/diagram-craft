@@ -4,11 +4,16 @@ import { useEffect, useMemo } from 'react';
 import { TbChevronLeft, TbChevronRight } from 'react-icons/tb';
 import { Button } from '@diagram-craft/app-components/Button';
 import { NumberInput } from '@diagram-craft/app-components/NumberInput';
+import { DateInput } from '@diagram-craft/app-components/DateInput';
 import { useMdxContext } from '../../../sections/markdown/MdxContext';
 import { useWorkspaceContext } from '../../../layouts/WorkspaceContext';
 import { EntityBrowserToolbar } from '../../../sections/entities/components/EntityBrowserToolbar';
 import { EntityBrowserView } from '../../../sections/entities/components/EntityBrowserView';
 import { stripEmptyGroups } from '../../../sections/entities/components/entityBrowserState';
+import {
+  getCompareDatesTargetDate,
+  withCompareDatesTargetDate
+} from '../../../sections/entities/components/compareDatesConfig';
 import { useEntityBrowserLocalState } from '../../../sections/entities/components/useEntityBrowserLocalState';
 import { useEntityBrowserData } from '../../../sections/entities/components/useEntityBrowserData';
 import { useEntityBrowserPagination } from '../../../sections/entities/components/useEntityBrowserPagination';
@@ -169,6 +174,15 @@ export const EntityBrowserEmbedConfigForm = ({ config, onChange }: Props) => {
       ),
     [schemas, typeFilter, projectId, entityQuery?.projections]
   );
+  // Compare dates fetches its own data, so it needs the type scope as an explicit condition.
+  const compareConditions = useMemo(
+    () =>
+      typeFilter && !conditions.some(c => c.fieldId === '_schemaId')
+        ? [...conditions, { fieldId: '_schemaId', op: 'equals' as const, value: typeFilter }]
+        : conditions,
+    [conditions, typeFilter]
+  );
+  const fetchesOwnData = view === 'nested-map' || view === 'tree' || view === 'compare-dates';
   const displayView = DISPLAY_FIELD_VIEWS.has(view)
     ? (view as 'table' | 'cards' | 'tree' | 'relation-columns' | 'nested-map')
     : null;
@@ -225,6 +239,16 @@ export const EntityBrowserEmbedConfigForm = ({ config, onChange }: Props) => {
               }
             />
           </FormGrid.Row>
+          {view === 'compare-dates' && (
+            <FormGrid.Row label="Compare against">
+              <DateInput
+                value={getCompareDatesTargetDate(activeViewConfig) ?? ''}
+                onChange={value =>
+                  setActiveViewConfig(withCompareDatesTargetDate(activeViewConfig, value))
+                }
+              />
+            </FormGrid.Row>
+          )}
           {(view === 'table' || view === 'cards') && (
             <FormGrid.Row label="Search & pagination">
               <Checkbox
@@ -305,12 +329,14 @@ export const EntityBrowserEmbedConfigForm = ({ config, onChange }: Props) => {
           ownerFilter={ownerFilter}
           statusFilter={statusFilter}
           activeViewConfig={resolvedActiveViewConfig}
-          // The map and tree fetch their own data, so they need the resolved query and conditions.
-          conditions={view === 'nested-map' || view === 'tree' ? conditions : undefined}
-          entityQuery={view === 'nested-map' || view === 'tree' ? previewEntityQuery : undefined}
-          executionEntityQuery={
-            view === 'nested-map' || view === 'tree' ? previewEntityQuery : undefined
+          diffTargetDate={getCompareDatesTargetDate(activeViewConfig)}
+          // The map, tree and date comparison fetch their own data, so they need the resolved query
+          // and conditions.
+          conditions={
+            view === 'compare-dates' ? compareConditions : fetchesOwnData ? conditions : undefined
           }
+          entityQuery={fetchesOwnData ? previewEntityQuery : undefined}
+          executionEntityQuery={fetchesOwnData ? previewEntityQuery : undefined}
           mapOverlays={mapOverlays}
           mapDimOwnerIds={config.dimOwnerIds}
           sort={effectiveSort}

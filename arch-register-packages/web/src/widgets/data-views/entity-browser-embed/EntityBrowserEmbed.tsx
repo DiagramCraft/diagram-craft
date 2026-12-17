@@ -14,6 +14,7 @@ import {
 import { useEntityBrowserPagination } from '../../../sections/entities/components/useEntityBrowserPagination';
 import { useEntityBrowserData } from '../../../sections/entities/components/useEntityBrowserData';
 import { resolveMapOverlays } from '../../../sections/entities/components/mapOverlays';
+import { getCompareDatesTargetDate } from '../../../sections/entities/components/compareDatesConfig';
 import type { EntityBrowserEmbedConfig } from './EntityBrowserEmbedCodec';
 import styles from './EntityBrowserEmbed.module.css';
 import { EmptyState } from '../../../components/EmptyState';
@@ -179,7 +180,13 @@ export const EntityBrowserEmbed = ({ config }: Props) => {
 
   const viewConfig = resolvedActiveViewConfig ?? null;
   const allRows = rows as BrowserEntityRecord[];
-  const fetchesOwnTree = config.view === 'nested-map' || config.view === 'tree';
+  const fetchesOwnTree =
+    config.view === 'nested-map' || config.view === 'tree' || config.view === 'compare-dates';
+  // Date comparison only honours explicit conditions, so fold the `schemaName` scope in.
+  const compareConditions =
+    typeFilter && !config.conditions.some(c => c.fieldId === '_schemaId')
+      ? [...config.conditions, { fieldId: '_schemaId', op: 'equals' as const, value: typeFilter }]
+      : config.conditions;
   const browserRows = interactive
     ? serverPaged
       ? allRows
@@ -224,9 +231,16 @@ export const EntityBrowserEmbed = ({ config }: Props) => {
         ownerFilter={ownerFilter}
         statusFilter={statusFilter}
         activeViewConfig={viewConfig}
-        // The map and tree fetch their own (tree) data, so they need the resolved query and
-        // conditions that the row-based views get through `useEntityBrowserData` above.
-        conditions={fetchesOwnTree ? config.conditions : undefined}
+        diffTargetDate={getCompareDatesTargetDate(viewConfig)}
+        // The map, tree and date comparison fetch their own data, so they need the resolved query
+        // and conditions that the row-based views get through `useEntityBrowserData` above.
+        conditions={
+          config.view === 'compare-dates'
+            ? compareConditions
+            : fetchesOwnTree
+              ? config.conditions
+              : undefined
+        }
         entityQuery={fetchesOwnTree ? resolvedEntityQuery : undefined}
         executionEntityQuery={fetchesOwnTree ? resolvedEntityQuery : undefined}
         mapOverlays={mapOverlays}
