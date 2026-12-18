@@ -92,10 +92,11 @@ export const reconstructRelationsAsOf = async (
     if (typeof inId === 'string') entityIds.add(inId);
     if (typeof outId === 'string') entityIds.add(outId);
   }
+  // One batched lookup (chunked by the adapter) instead of one query per endpoint.
   const entityNameById = new Map(
-    (await Promise.all([...entityIds].map(id => db.catalog.getEntity(workspace, id))))
-      .filter((entity): entity is NonNullable<typeof entity> => entity != null)
-      .map(entity => [entity.id, entity.name] as const)
+    (await db.catalog.listEntitiesByIds(workspace, [...entityIds])).map(
+      entity => [entity.id, entity.name] as const
+    )
   );
 
   const buildResult = (

@@ -166,13 +166,17 @@ const makeDb = ({
       unversioned.filter(r => isCandidate(r.id, relationIds) && r.created_at <= asOf)
   );
 
+  const listEntitiesByIds = vi.fn(async (_workspace: string, ids: string[]) =>
+    entities.filter(e => ids.includes(e.id))
+  );
+  const getEntity = vi.fn(async () => null);
+
   return {
     catalog: {
       listLatestRelationVersionsAsOf,
       listPlannedRelationChangesAsOf,
-      getEntity: vi.fn(
-        async (_workspace: string, id: string) => entities.find(e => e.id === id) ?? null
-      )
+      listEntitiesByIds,
+      getEntity
     },
     relation: {
       listRelationSchemas: vi.fn(async () => relationSchemas),
@@ -190,6 +194,8 @@ const makeDb = ({
     catalog: {
       listLatestRelationVersionsAsOf: typeof listLatestRelationVersionsAsOf;
       listPlannedRelationChangesAsOf: typeof listPlannedRelationChangesAsOf;
+      listEntitiesByIds: typeof listEntitiesByIds;
+      getEntity: typeof getEntity;
     };
     relation: { listUnversionedRelationsAsOf: typeof listUnversionedRelationsAsOf };
   };
@@ -779,6 +785,35 @@ describe('reconstructRelationsAsOf', () => {
         schema_name: 'rel-schema-gone',
         in_entity_name: 'In Entity',
         out_entity_id: 'entity-gone',
+        out_entity_name: 'entity-gone'
+      });
+    });
+
+    it('resolves all endpoint names with a single batched lookup', async () => {
+      const db = makeDb({
+        versions: [
+          baseVersion({ id: 'v-1', record_id: 'relation-1', state: relationState() }),
+          baseVersion({
+            id: 'v-2',
+            record_id: 'relation-2',
+            state: relationState({ id: 'relation-2', out_entity_id: 'entity-gone' })
+          })
+        ],
+        unversioned: [makeLiveRelation({ id: 'relation-legacy' })]
+      });
+
+      const relations = await reconstructRelationsAsOf(db, 'ws-1', date('2026-02-01'), null);
+
+      expect(relations).toHaveLength(3);
+      expect(db.catalog.listEntitiesByIds).toHaveBeenCalledTimes(1);
+      expect([...db.catalog.listEntitiesByIds.mock.calls[0]![1]].sort()).toEqual([
+        'entity-gone',
+        'entity-in',
+        'entity-out'
+      ]);
+      expect(db.catalog.getEntity).not.toHaveBeenCalled();
+      expect(relations.find(r => r.id === 'relation-2')).toMatchObject({
+        in_entity_name: 'In Entity',
         out_entity_name: 'entity-gone'
       });
     });

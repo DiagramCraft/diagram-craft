@@ -185,7 +185,8 @@ const db = {
         (await db.catalog.listSchemas(workspace)).find(schema => schema.id === id) ?? null
     ),
     listSchemaVersions: vi.fn(async () => []),
-    getEntity: vi.fn(async () => null)
+    getEntity: vi.fn(async () => null),
+    listEntitiesByIds: vi.fn(async () => [])
   },
   relation: {
     listRelationSchemas: vi.fn(async () => []),
@@ -206,6 +207,7 @@ beforeEach(() => {
   vi.mocked(db.catalog.listSchemas).mockResolvedValue([] as never);
   vi.mocked(db.catalog.listSchemaVersions).mockResolvedValue([] as never);
   vi.mocked(db.catalog.getEntity).mockResolvedValue(null as never);
+  vi.mocked(db.catalog.listEntitiesByIds).mockResolvedValue([] as never);
   vi.mocked(db.relation.listRelationSchemas).mockResolvedValue([] as never);
   vi.mocked(db.relation.listRelationSchemaVersions).mockResolvedValue([] as never);
   vi.mocked(reconstructRelationsAsOf).mockResolvedValue([]);
@@ -1071,6 +1073,9 @@ describe('diffEntityLandscapes', () => {
         ] as never);
         vi.mocked(db.catalog.getEntity).mockImplementation(
           async (_ws, id) => ({ id, name: id, schema_id: 'owner-schema' }) as never
+        );
+        vi.mocked(db.catalog.listEntitiesByIds).mockImplementation(
+          async (_ws, ids) => ids.map(id => ({ id, name: id, schema_id: 'owner-schema' })) as never
         );
         vi.mocked(db.project.projects.getProject).mockImplementation(
           async (_ws, id) => ({ id, owner: null }) as never

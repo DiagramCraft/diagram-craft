@@ -21,7 +21,8 @@ import type {
   EntityVersionDbCreate,
   EntityVersionKind,
   TimelineMarkerDbResult,
-  TimelineMarkerScope
+  TimelineMarkerScope,
+  EntityDbResult
 } from './catalogDatabase';
 import {
   ENTITY_SELECT_SQL,
@@ -440,15 +441,24 @@ export class SqliteCatalogDatabase extends SqliteDatabaseBase implements Catalog
   }
 
   async listEntitiesByIds(workspace: string, ids: string[]) {
-    if (ids.length === 0) return [];
-
-    const placeholders = ids.map(() => '?').join(', ');
-    return this.all(
-      `${ENTITY_JOINS_SQL}
-       WHERE e.workspace = ? AND e.deleted_at IS NULL AND e.id IN (${placeholders})`,
-      [workspace, ...ids],
-      catalogMappers.enrichedEntity
-    );
+    // Chunked so each statement stays under SQLite's host-parameter limit
+    // (SQLITE_MAX_VARIABLE_NUMBER, 999 on older builds), including the workspace parameter.
+    const ENTITY_ID_LOOKUP_CHUNK_SIZE = 500;
+    const uniqueIds = [...new Set(ids)];
+    const results: EntityDbResult[] = [];
+    for (let offset = 0; offset < uniqueIds.length; offset += ENTITY_ID_LOOKUP_CHUNK_SIZE) {
+      const chunk = uniqueIds.slice(offset, offset + ENTITY_ID_LOOKUP_CHUNK_SIZE);
+      const placeholders = chunk.map(() => '?').join(', ');
+      results.push(
+        ...this.all(
+          `${ENTITY_JOINS_SQL}
+           WHERE e.workspace = ? AND e.deleted_at IS NULL AND e.id IN (${placeholders})`,
+          [workspace, ...chunk],
+          catalogMappers.enrichedEntity
+        )
+      );
+    }
+    return results;
   }
 
   async runCompiledEntityQuery(sql: string, params: unknown[]) {

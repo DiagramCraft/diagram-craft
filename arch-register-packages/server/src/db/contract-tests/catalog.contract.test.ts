@@ -321,6 +321,25 @@ runContractSuiteAgainstBothDrivers('CatalogDatabase', getDb => {
       expect(await db.catalog.listEntitiesByIds(workspace, [])).toEqual([]);
     });
 
+    it('looks up more IDs than fit in one statement, returning each match once', async () => {
+      const db = getDb();
+      const workspace = await createFixtureWorkspace(db);
+      const schema = await createFixtureSchema(db, workspace);
+      const first = await createFixtureEntity(db, workspace, schema, { name: 'First' });
+      const last = await createFixtureEntity(db, workspace, schema, { name: 'Last' });
+
+      const unknownIds = Array.from({ length: 1200 }, () => randomUUID());
+      const rows = await db.catalog.listEntitiesByIds(workspace, [
+        first.id,
+        ...unknownIds,
+        first.id,
+        last.id
+      ]);
+
+      expect(rows).toHaveLength(2);
+      expect(rows).toEqual(expect.arrayContaining([first, last]));
+    });
+
     it('updates an entity and returns the response shape identical to getEntity', async () => {
       const db = getDb();
       const workspace = await createFixtureWorkspace(db);
