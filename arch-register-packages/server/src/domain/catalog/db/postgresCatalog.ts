@@ -443,9 +443,7 @@ export class PostgresCatalogDatabase extends PostgresDatabaseBase implements Cat
 
   async listEntitiesByIds(workspace: string, ids: string[]) {
     // PostgreSQL accepts alternate UUID spellings, but this lookup matches exact internal IDs.
-    const canonicalIds = [
-      ...new Set(ids.filter(id => isUuidLike(id) && id === id.toLowerCase()))
-    ];
+    const canonicalIds = [...new Set(ids.filter(id => isUuidLike(id) && id === id.toLowerCase()))];
 
     // Chunked to keep each statement small and well under PostgreSQL's bind-parameter limit.
     const ENTITY_ID_LOOKUP_CHUNK_SIZE = 500;
