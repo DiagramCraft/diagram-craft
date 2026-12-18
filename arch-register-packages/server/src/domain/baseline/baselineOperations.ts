@@ -197,7 +197,7 @@ const listSnapshotVersions = async (
       effectiveAt,
       snapshot.entities.map(entity => entity.id)
     ),
-    db.catalog.listRelationVersionsAsOf(
+    db.catalog.listLatestRelationVersionsAsOf(
       workspace,
       effectiveAt,
       snapshot.relations.map(relation => relation.id)

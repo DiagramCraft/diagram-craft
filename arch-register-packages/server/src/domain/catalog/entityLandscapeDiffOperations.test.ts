@@ -178,7 +178,7 @@ const db = {
   catalog: {
     listEntitiesPaginated: vi.fn(async () => []),
     listSchemas: vi.fn(async () => []),
-    listRelationVersionsAsOf: vi.fn(async () => []),
+    listLatestRelationVersionsAsOf: vi.fn(async () => []),
     listPlannedRelationChangesAsOf: vi.fn(async () => []),
     getSchema: vi.fn(
       async (workspace: string, id: string) =>
@@ -1079,7 +1079,7 @@ describe('diffEntityLandscapes', () => {
           { id: 'project-a', owner: null },
           { id: 'project-b', owner: null }
         ] as never);
-        vi.mocked(db.catalog.listRelationVersionsAsOf).mockResolvedValue([
+        vi.mocked(db.catalog.listLatestRelationVersionsAsOf).mockResolvedValue([
           {
             record_id: relation.id,
             kind: 'autosave',

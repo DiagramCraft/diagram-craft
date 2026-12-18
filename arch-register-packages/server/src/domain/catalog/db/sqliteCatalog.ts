@@ -1102,17 +1102,25 @@ export class SqliteCatalogDatabase extends SqliteDatabaseBase implements Catalog
     );
   }
 
-  async listRelationVersionsAsOf(workspace: string, asOf: Date, relationIds?: string[]) {
+  async listLatestRelationVersionsAsOf(workspace: string, asOf: Date, relationIds?: string[]) {
     if (relationIds != null && relationIds.length === 0) return [];
     const filter =
       relationIds != null ? `AND v.record_id IN (${relationIds.map(() => '?').join(',')})` : '';
     return this.all(
       `SELECT v.*, u.display_name AS created_by_name
-       FROM record_version v
-       JOIN catalog_record cr ON cr.id = v.record_id AND cr.kind = 'relation'
+       FROM (
+         SELECT v.*,
+                ROW_NUMBER() OVER (
+                  PARTITION BY v.record_id
+                  ORDER BY v.created_at DESC, v.version_number DESC, v.id DESC
+                ) AS row_number
+         FROM record_version v
+         JOIN catalog_record cr ON cr.id = v.record_id AND cr.kind = 'relation'
+         WHERE v.workspace = ? AND v.created_at <= ? ${filter}
+       ) v
        LEFT JOIN users u ON u.id = v.created_by
-       WHERE v.workspace = ? AND v.created_at <= ? ${filter}
-       ORDER BY v.record_id, v.created_at ASC, v.version_number ASC, v.id ASC`,
+       WHERE v.row_number = 1
+       ORDER BY v.record_id`,
       [workspace, asOf.toISOString(), ...(relationIds ?? [])],
       catalogMappers.entityVersion
     );

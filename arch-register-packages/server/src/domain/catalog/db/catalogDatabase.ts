@@ -803,12 +803,14 @@ export type CatalogDatabase = {
     entityIds?: string[]
   ): Promise<EntityVersionDbResult[]>;
   /**
-   * Relation counterpart of listEntityVersionsAsOf, for relation landscape-diff reconstruction
-   * (relationSnapshotReconstruction.ts). Shares the `record_version` table and
-   * `EntityVersionDbResult` shape but must independently filter to `catalog_record.kind =
-   * 'relation'` — the two are mutually exclusive, unlike the untyped raw table.
+   * Latest relation version per relation at or before `asOf`, for relation snapshot
+   * reconstruction (relationSnapshotReconstruction.ts). Returns at most one row per relation,
+   * ordered by record_id: the latest by created_at, ties broken by version_number then id.
+   * Deletion markers are returned like any other version. Shares the `record_version` table and
+   * `EntityVersionDbResult` shape with entities but must independently filter to
+   * `catalog_record.kind = 'relation'`.
    */
-  listRelationVersionsAsOf(
+  listLatestRelationVersionsAsOf(
     ws: string,
     asOf: Date,
     relationIds?: string[]
@@ -847,7 +849,7 @@ export type CatalogDatabase = {
     entityIds?: string[],
     candidateRevisionId?: string
   ): Promise<PlannedEntityChangeDbResult[]>;
-  /** Relation counterpart of listPlannedEntityChangesAsOf — see listRelationVersionsAsOf. */
+  /** Relation counterpart of listPlannedEntityChangesAsOf — see listLatestRelationVersionsAsOf. */
   listPlannedRelationChangesAsOf(
     ws: string,
     asOf: Date,

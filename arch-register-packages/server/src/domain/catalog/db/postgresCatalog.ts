@@ -1129,15 +1129,16 @@ export class PostgresCatalogDatabase extends PostgresDatabaseBase implements Cat
     return mapDatabaseRows(rows, catalogMappers.entityVersion);
   }
 
-  async listRelationVersionsAsOf(workspace: string, asOf: Date, relationIds?: string[]) {
+  async listLatestRelationVersionsAsOf(workspace: string, asOf: Date, relationIds?: string[]) {
     if (relationIds != null && relationIds.length === 0) return [];
     const rows = await this.sql<DatabaseRow[]>`
-      SELECT v.*, u.display_name AS created_by_name FROM record_version v
+      SELECT DISTINCT ON (v.record_id) v.*, u.display_name AS created_by_name
+      FROM record_version v
       JOIN catalog_record cr ON cr.id = v.record_id AND cr.kind = 'relation'
       LEFT JOIN users u ON u.id = v.created_by
       WHERE v.workspace = ${workspace} AND v.created_at <= ${asOf}
       ${relationIds != null ? this.sql`AND v.record_id = ANY(${relationIds})` : this.sql``}
-      ORDER BY v.record_id, v.created_at ASC, v.version_number ASC, v.id ASC
+      ORDER BY v.record_id, v.created_at DESC, v.version_number DESC, v.id DESC
     `;
     return mapDatabaseRows(rows, catalogMappers.entityVersion);
   }

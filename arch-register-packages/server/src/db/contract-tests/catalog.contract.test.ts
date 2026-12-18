@@ -1461,41 +1461,150 @@ runContractSuiteAgainstBothDrivers('CatalogDatabase', getDb => {
       return { relation, relationSchemaId, inEntity, outEntity };
     };
 
-    it('lists relation version rows as of a date, excluding entity versions', async () => {
-      const db = getDb();
-      const workspace = await createFixtureWorkspace(db);
-      const schema = await createFixtureSchema(db, workspace);
-      const entity = await createFixtureEntity(db, workspace, schema);
-      const { relation } = await setupRelation(db, workspace, schema);
-      const now = new Date();
+    describe('listLatestRelationVersionsAsOf', () => {
+      const addVersion = (
+        db: DatabaseAdapter,
+        workspace: string,
+        recordId: string,
+        options: {
+          versionNumber: number;
+          createdAt: Date;
+          kind?: 'autosave' | 'saved_version' | 'deleted';
+        }
+      ) =>
+        db.catalog.createEntityVersion({
+          id: randomUUID(),
+          workspace,
+          record_id: recordId,
+          version_number: options.versionNumber,
+          kind: options.kind ?? 'autosave',
+          commit_message: null,
+          created_at: options.createdAt,
+          created_by: null,
+          state: { version: options.versionNumber },
+          applied_case_revision_id: null
+        });
 
-      await db.catalog.createEntityVersion({
-        id: randomUUID(),
-        workspace,
-        record_id: relation.id,
-        version_number: 1,
-        kind: 'autosave',
-        commit_message: null,
-        created_at: now,
-        created_by: null,
-        state: { schema_id: relation.schema_id, data: {} },
-        applied_case_revision_id: null
-      });
-      await db.catalog.createEntityVersion({
-        id: randomUUID(),
-        workspace,
-        record_id: entity.id,
-        version_number: 1,
-        kind: 'autosave',
-        commit_message: null,
-        created_at: now,
-        created_by: null,
-        state: { schema_id: schema, data: {} },
-        applied_case_revision_id: null
+      const t = (iso: string) => new Date(iso);
+
+      it('excludes entity versions', async () => {
+        const db = getDb();
+        const workspace = await createFixtureWorkspace(db);
+        const schema = await createFixtureSchema(db, workspace);
+        const entity = await createFixtureEntity(db, workspace, schema);
+        const { relation } = await setupRelation(db, workspace, schema);
+        const now = new Date();
+
+        await addVersion(db, workspace, relation.id, { versionNumber: 1, createdAt: now });
+        await addVersion(db, workspace, entity.id, { versionNumber: 1, createdAt: now });
+
+        const versions = await db.catalog.listLatestRelationVersionsAsOf(workspace, new Date());
+        expect(versions.map(v => v.record_id)).toEqual([relation.id]);
       });
 
-      const versions = await db.catalog.listRelationVersionsAsOf(workspace, new Date());
-      expect(versions.map(v => v.record_id)).toEqual([relation.id]);
+      it('returns only the latest version at or before asOf per relation', async () => {
+        const db = getDb();
+        const workspace = await createFixtureWorkspace(db);
+        const schema = await createFixtureSchema(db, workspace);
+        const { relation } = await setupRelation(db, workspace, schema);
+
+        await addVersion(db, workspace, relation.id, {
+          versionNumber: 1,
+          createdAt: t('2026-01-01T00:00:00Z')
+        });
+        const v2 = await addVersion(db, workspace, relation.id, {
+          versionNumber: 2,
+          createdAt: t('2026-02-01T00:00:00Z')
+        });
+        await addVersion(db, workspace, relation.id, {
+          versionNumber: 3,
+          createdAt: t('2026-04-01T00:00:00Z')
+        });
+
+        const versions = await db.catalog.listLatestRelationVersionsAsOf(
+          workspace,
+          t('2026-03-01T00:00:00Z')
+        );
+        expect(versions.map(v => v.id)).toEqual([v2.id]);
+        expect(versions[0]!.state).toEqual({ version: 2 });
+
+        const atBoundary = await db.catalog.listLatestRelationVersionsAsOf(
+          workspace,
+          t('2026-02-01T00:00:00Z')
+        );
+        expect(atBoundary.map(v => v.id)).toEqual([v2.id]);
+      });
+
+      it('breaks created_at ties by version number', async () => {
+        const db = getDb();
+        const workspace = await createFixtureWorkspace(db);
+        const schema = await createFixtureSchema(db, workspace);
+        const { relation } = await setupRelation(db, workspace, schema);
+        const sameTime = t('2026-01-01T00:00:00Z');
+
+        const higherVersion = await addVersion(db, workspace, relation.id, {
+          versionNumber: 2,
+          createdAt: sameTime
+        });
+        await addVersion(db, workspace, relation.id, { versionNumber: 1, createdAt: sameTime });
+
+        const versions = await db.catalog.listLatestRelationVersionsAsOf(
+          workspace,
+          t('2026-02-01T00:00:00Z')
+        );
+        expect(versions.map(v => v.id)).toEqual([higherVersion.id]);
+      });
+
+      it('returns a deletion marker when it is the latest version', async () => {
+        const db = getDb();
+        const workspace = await createFixtureWorkspace(db);
+        const schema = await createFixtureSchema(db, workspace);
+        const { relation } = await setupRelation(db, workspace, schema);
+
+        await addVersion(db, workspace, relation.id, {
+          versionNumber: 1,
+          createdAt: t('2026-01-01T00:00:00Z')
+        });
+        const deletion = await addVersion(db, workspace, relation.id, {
+          versionNumber: 2,
+          createdAt: t('2026-02-01T00:00:00Z'),
+          kind: 'deleted'
+        });
+
+        const versions = await db.catalog.listLatestRelationVersionsAsOf(
+          workspace,
+          t('2026-03-01T00:00:00Z')
+        );
+        expect(versions.map(v => [v.id, v.kind])).toEqual([[deletion.id, 'deleted']]);
+      });
+
+      it('filters by candidate ids and workspace, ordered by record id', async () => {
+        const db = getDb();
+        const workspace = await createFixtureWorkspace(db);
+        const otherWorkspace = await createFixtureWorkspace(db);
+        const schema = await createFixtureSchema(db, workspace);
+        const otherSchema = await createFixtureSchema(db, otherWorkspace);
+        const { relation: first } = await setupRelation(db, workspace, schema);
+        const { relation: second } = await setupRelation(db, workspace, schema);
+        const { relation: foreign } = await setupRelation(db, otherWorkspace, otherSchema);
+        const createdAt = t('2026-01-01T00:00:00Z');
+        const asOf = t('2026-02-01T00:00:00Z');
+
+        await addVersion(db, workspace, first.id, { versionNumber: 1, createdAt });
+        await addVersion(db, workspace, second.id, { versionNumber: 1, createdAt });
+        await addVersion(db, otherWorkspace, foreign.id, { versionNumber: 1, createdAt });
+
+        expect(await db.catalog.listLatestRelationVersionsAsOf(workspace, asOf, [])).toEqual([]);
+
+        const subset = await db.catalog.listLatestRelationVersionsAsOf(workspace, asOf, [
+          second.id,
+          foreign.id
+        ]);
+        expect(subset.map(v => v.record_id)).toEqual([second.id]);
+
+        const all = await db.catalog.listLatestRelationVersionsAsOf(workspace, asOf);
+        expect(all.map(v => v.record_id)).toEqual([first.id, second.id].sort());
+      });
     });
 
     it('lists planned relation changes as of a date, excluding entity members', async () => {

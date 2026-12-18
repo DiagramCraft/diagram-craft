@@ -132,19 +132,22 @@ const makeDb = ({
 }: MakeDbOptions = {}) => {
   const isCandidate = (id: string, ids?: string[]) => ids == null || ids.includes(id);
 
-  // Mirrors the SQL contract: versions at or before asOf, ordered by
-  // (record_id, created_at, version_number, id).
-  const listRelationVersionsAsOf = vi.fn(
-    async (_workspace: string, asOf: Date, relationIds?: string[]) =>
-      versions
+  // Mirrors the SQL contract: the latest version per relation at or before asOf, by
+  // (created_at, version_number, id), ordered by record_id.
+  const listLatestRelationVersionsAsOf = vi.fn(
+    async (_workspace: string, asOf: Date, relationIds?: string[]) => {
+      const latest = new Map<string, EntityVersionDbResult>();
+      const eligible = versions
         .filter(v => isCandidate(v.record_id, relationIds) && v.created_at <= asOf)
         .sort(
           (a, b) =>
-            a.record_id.localeCompare(b.record_id) ||
             a.created_at.getTime() - b.created_at.getTime() ||
             a.version_number - b.version_number ||
             a.id.localeCompare(b.id)
-        )
+        );
+      for (const version of eligible) latest.set(version.record_id, version);
+      return [...latest.values()].sort((a, b) => a.record_id.localeCompare(b.record_id));
+    }
   );
 
   // A candidate revision is returned regardless of its date, as in the SQL implementation.
@@ -165,7 +168,7 @@ const makeDb = ({
 
   return {
     catalog: {
-      listRelationVersionsAsOf,
+      listLatestRelationVersionsAsOf,
       listPlannedRelationChangesAsOf,
       getEntity: vi.fn(
         async (_workspace: string, id: string) => entities.find(e => e.id === id) ?? null
@@ -185,7 +188,7 @@ const makeDb = ({
     }
   } as unknown as DatabaseAdapter & {
     catalog: {
-      listRelationVersionsAsOf: typeof listRelationVersionsAsOf;
+      listLatestRelationVersionsAsOf: typeof listLatestRelationVersionsAsOf;
       listPlannedRelationChangesAsOf: typeof listPlannedRelationChangesAsOf;
     };
     relation: { listUnversionedRelationsAsOf: typeof listUnversionedRelationsAsOf };
@@ -623,9 +626,11 @@ describe('reconstructRelationsAsOf', () => {
       ]);
 
       expect(result.map(r => r.id)).toEqual(['relation-2']);
-      expect(db.catalog.listRelationVersionsAsOf).toHaveBeenCalledWith('ws-1', date('2026-02-01'), [
-        'relation-2'
-      ]);
+      expect(db.catalog.listLatestRelationVersionsAsOf).toHaveBeenCalledWith(
+        'ws-1',
+        date('2026-02-01'),
+        ['relation-2']
+      );
       expect(db.catalog.listPlannedRelationChangesAsOf).toHaveBeenCalledWith(
         'ws-1',
         date('2026-02-01'),
