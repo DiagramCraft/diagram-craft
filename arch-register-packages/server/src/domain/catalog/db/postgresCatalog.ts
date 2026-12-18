@@ -21,7 +21,8 @@ import type {
   EntityVersionDbCreate,
   EntityVersionKind,
   TimelineMarkerDbResult,
-  TimelineMarkerScope
+  TimelineMarkerScope,
+  EntityDbResult
 } from './catalogDatabase';
 import {
   ENTITY_SELECT_SQL,
@@ -442,16 +443,24 @@ export class PostgresCatalogDatabase extends PostgresDatabaseBase implements Cat
 
   async listEntitiesByIds(workspace: string, ids: string[]) {
     // PostgreSQL accepts alternate UUID spellings, but this lookup matches exact internal IDs.
-    const canonicalIds = ids.filter(id => isUuidLike(id) && id === id.toLowerCase());
-    if (canonicalIds.length === 0) return [];
+    const canonicalIds = [
+      ...new Set(ids.filter(id => isUuidLike(id) && id === id.toLowerCase()))
+    ];
 
-    const placeholders = canonicalIds.map((_, index) => `$${index + 2}`).join(', ');
-    const rows = await this.sql.unsafe<DatabaseRow[]>(
-      `${ENTITY_SELECT_SQL}
-       WHERE e.workspace = $1 AND e.deleted_at IS NULL AND e.id IN (${placeholders})`,
-      [workspace, ...canonicalIds]
-    );
-    return mapDatabaseRows(rows, catalogMappers.enrichedEntity);
+    // Chunked to keep each statement small and well under PostgreSQL's bind-parameter limit.
+    const ENTITY_ID_LOOKUP_CHUNK_SIZE = 500;
+    const results: EntityDbResult[] = [];
+    for (let offset = 0; offset < canonicalIds.length; offset += ENTITY_ID_LOOKUP_CHUNK_SIZE) {
+      const chunk = canonicalIds.slice(offset, offset + ENTITY_ID_LOOKUP_CHUNK_SIZE);
+      const placeholders = chunk.map((_, index) => `$${index + 2}`).join(', ');
+      const rows = await this.sql.unsafe<DatabaseRow[]>(
+        `${ENTITY_SELECT_SQL}
+         WHERE e.workspace = $1 AND e.deleted_at IS NULL AND e.id IN (${placeholders})`,
+        [workspace, ...chunk]
+      );
+      results.push(...mapDatabaseRows(rows, catalogMappers.enrichedEntity));
+    }
+    return results;
   }
 
   async runCompiledEntityQuery(sql: string, params: unknown[]) {
