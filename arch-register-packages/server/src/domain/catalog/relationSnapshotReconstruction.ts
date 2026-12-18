@@ -20,7 +20,7 @@ export const reconstructRelationsAsOf = async (
 ): Promise<RelationDbResult[]> => {
   const [baselineVersions, plannedChanges, relationSchemas, unversionedRelations] =
     await Promise.all([
-      db.catalog.listRelationVersionsAsOf(workspace, asOf, candidateRelationIds),
+      db.catalog.listLatestRelationVersionsAsOf(workspace, asOf, candidateRelationIds),
       includePlannedChanges
         ? db.catalog.listPlannedRelationChangesAsOf(
             workspace,
@@ -35,12 +35,10 @@ export const reconstructRelationsAsOf = async (
 
   const schemaNameMap = new Map(relationSchemas.map(s => [s.id, s.name]));
 
-  // `listRelationVersionsAsOf` returns rows ordered by (record_id, created_at ASC, version_number
-  // ASC), so the last row seen per relation is its latest version baseline at or before `asOf`.
-  const baselineByRelation = new Map<string, EntityVersionDbResult>();
-  for (const version of baselineVersions) {
-    baselineByRelation.set(version.record_id, version);
-  }
+  // The database returns at most one row per relation: its latest version at or before `asOf`.
+  const baselineByRelation = new Map<string, EntityVersionDbResult>(
+    baselineVersions.map(version => [version.record_id, version])
+  );
 
   const futureUpdatesByRelation = await resolveFutureUpdatesByRecord(
     db,
